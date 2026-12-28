@@ -1,0 +1,2145 @@
+import '../services/batch_pdfs.dart';
+import 'package:crypto/crypto.dart' show sha256;
+import '../services/revision_reminders.dart';
+import '../services/paper_media.dart';
+import '../services/ranking_account.dart';
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../data/mock_data.dart';
+import '../data/milestone_test_02.dart';
+import '../models/edtech_models.dart';
+import '../services/api_service.dart';
+
+class AppState extends ChangeNotifier {
+  AppState() {
+    _restoreLocalState().then((_) => syncFromServer());
+  }
+
+  static const String _prefsKey = 'softprep_state_v1';
+  SharedPreferences? _prefs;
+  bool _restoring = false;
+
+  Future<void> _restoreLocalState() async {
+    _restoring = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _prefs = prefs;
+      final raw = prefs.getString(_prefsKey);
+      if (raw != null && raw.isNotEmpty) {
+        final m = jsonDecode(raw) as Map<String, dynamic>;
+        _hasChosenCohort = m['hasChosenCohort'] == true;
+        _isAuthenticated = m['isAuthenticated'] == true;
+        if (m['userName'] is String && (m['userName'] as String).isNotEmpty) {
+          _userName = m['userName'] as String;
+        }
+        if (m['userEmail'] is String && (m['userEmail'] as String).isNotEmpty) {
+          _userEmail = m['userEmail'] as String;
+        }
+        if (m['selectedExamId'] is String) {
+          _selectedExamId = m['selectedExamId'] as String;
+        }
+        if (m['themeMode'] is String) {
+          _themeMode = switch (m['themeMode']) {
+            'light' => ThemeMode.light,
+            'dark' => ThemeMode.dark,
+            _ => ThemeMode.system,
+          };
+        }
+        if (m['hapticsEnabled'] is bool) {
+          _hapticsEnabled = m['hapticsEnabled'] as bool;
+        }
+        if (m['revisionReminders'] is bool) {
+          _remindersEnabled = m['revisionReminders'] as bool;
+        }
+        if (m['showFloatingAi'] is bool) {
+          _showFloatingAi = m['showFloatingAi'] as bool;
+        }
+        if (m['isHindi'] is bool) _isHindi = m['isHindi'] as bool;
+        if (m['hasPassPro'] is bool) _hasPassPro = m['hasPassPro'] as bool;
+        if (m['streakFreezes'] is int) {
+          _streakFreezes = m['streakFreezes'] as int;
+        }
+        if (m['dailyGoalMinutes'] is int) {
+          _dailyGoalMinutes = m['dailyGoalMinutes'] as int;
+        }
+        if (m['serverUrl'] is String && (m['serverUrl'] as String).isNotEmpty) {
+          _api.baseUrl = m['serverUrl'] as String;
+        }
+        if (m['lecturePositions'] is Map) {
+          (m['lecturePositions'] as Map).forEach((key, value) {
+            if (value is num) {
+              _lecturePositions[key.toString()] = value.toDouble().clamp(
+                0.0,
+                1.0,
+              );
+            }
+          });
+        }
+        if (m['lastLectures'] is Map) {
+          (m['lastLectures'] as Map).forEach((key, value) {
+            if (value is String) _lastLectures[key.toString()] = value;
+          });
+        }
+        if (m['studyDay'] == _today) {
+          _studySeconds = (m['studySeconds'] as num?)?.toInt() ?? 0;
+        }
+        if (m['activityDays'] is List) {
+          _activityDays
+            ..clear()
+            ..addAll((m['activityDays'] as List).whereType<String>());
+        }
+        if (m['dppHistory'] is Map) {
+          _dppHistory.clear();
+          (m['dppHistory'] as Map).forEach((day, ids) {
+            if (ids is List) {
+              _dppHistory[day.toString()] = ids.whereType<String>().toSet();
+            }
+          });
+        }
+        if (m['completedLectureIds'] is List) {
+          _completedLectureIds
+            ..clear()
+            ..addAll(
+              (m['completedLectureIds'] as List).map((e) => e.toString()),
+            );
+        }
+        if (m['bookmarkedNoteIds'] is List) {
+          _bookmarkedNoteIds
+            ..clear()
+            ..addAll((m['bookmarkedNoteIds'] as List).map((e) => e.toString()));
+        }
+        if (m['solvedDppIds'] is List) {
+          _solvedDppIds
+            ..clear()
+            ..addAll((m['solvedDppIds'] as List).map((e) => e.toString()));
+        }
+        if (m['enrolledBatchIds'] is List) {
+          _enrolledBatchIds
+            ..clear()
+            ..addAll((m['enrolledBatchIds'] as List).map((e) => e.toString()));
+        }
+        if (m['pinnedSeriesIds'] is List) {
+          _pinnedSeriesIds
+            ..clear()
+            ..addAll((m['pinnedSeriesIds'] as List).map((e) => e.toString()));
+        }
+        if (m['upvotedDoubtIds'] is List) {
+          _upvotedDoubtIds
+            ..clear()
+            ..addAll((m['upvotedDoubtIds'] as List).map((e) => e.toString()));
+        }
+        if (m['readNotificationIds'] is List) {
+          final readSet = (m['readNotificationIds'] as List)
+              .map((e) => e.toString())
+              .toSet();
+          for (var i = 0; i < _notifications.length; i++) {
+            if (readSet.contains(_notifications[i].id)) {
+              _notifications[i] = _notifications[i].copyWith(isRead: true);
+            }
+          }
+        }
+        if (m['dismissedNotificationIds'] is List) {
+          final dismissed = (m['dismissedNotificationIds'] as List)
+              .map((e) => e.toString())
+              .toSet();
+          _dismissedNotificationIds
+            ..clear()
+            ..addAll(dismissed);
+          _notifications.removeWhere((n) => dismissed.contains(n.id));
+        }
+        if (m['downloads'] is List) {
+          _downloads.addAll(
+            (m['downloads'] as List)
+                .map(_parseRemoteTest)
+                .whereType<MockTest>(),
+          );
+        }
+        if (m['customTests'] is List) {
+          final parsedCustom = (m['customTests'] as List)
+              .map(_parseRemoteTest)
+              .whereType<MockTest>()
+              .toList();
+          if (parsedCustom.isNotEmpty) {
+            _customTests
+              ..clear()
+              ..addAll(parsedCustom);
+          }
+        }
+        if (m['mistakes'] is List) {
+          final loadedMistakes = <MistakeEntry>[];
+          for (final item in m['mistakes'] as List) {
+            if (item is! Map || item['question'] is! Map) continue;
+            final qm = item['question'] as Map;
+            final opts = (qm['options'] is List)
+                ? (qm['options'] as List).map((e) => e.toString()).toList()
+                : <String>[];
+            final type = QuestionType.values.firstWhere(
+              (value) => value.name == qm['type'],
+              orElse: () => QuestionType.mcq,
+            );
+            if (type != QuestionType.numeric && opts.length < 2) continue;
+            loadedMistakes.add(
+              MistakeEntry(
+                question: Question(
+                  id: qm['id']?.toString() ?? 'mq-${loadedMistakes.length}',
+                  subject: qm['subject']?.toString() ?? 'General',
+                  text: qm['text']?.toString() ?? '',
+                  textHi: qm['textHi'] as String?,
+                  optionsHi: (qm['optionsHi'] as List?)?.cast<String>(),
+                  chapter: qm['chapter'] as String? ?? '',
+                  difficulty: qm['difficulty'] as String? ?? '',
+                  imageUrl: qm['imageUrl'] as String?,
+                  optionImageUrls: (qm['optionImageUrls'] as List?)
+                      ?.cast<String?>(),
+                  explanationImageUrl: qm['explanationImageUrl'] as String?,
+                  imageBytes: qm['bytes'] == null
+                      ? null
+                      : base64Decode(qm['bytes']),
+                  explanationImageBytes: qm['solutionBytes'] == null
+                      ? null
+                      : base64Decode(qm['solutionBytes']),
+                  optionImages: (qm['optionBytes'] as List?)
+                      ?.map((b) => b == null ? null : base64Decode(b as String))
+                      .toList(),
+                  options: opts,
+                  type: type,
+                  numericAnswer: (qm['numericAnswer'] as num?)?.toDouble(),
+                  correctIndices: (qm['correctIndices'] as List?)
+                      ?.whereType<int>()
+                      .toList(),
+                  correctIndex: opts.isEmpty
+                      ? 0
+                      : ((qm['correctIndex'] as num?)?.toInt() ?? 0).clamp(
+                          0,
+                          opts.length - 1,
+                        ),
+                  explanation: qm['explanation']?.toString() ?? '',
+                  marks: (qm['marks'] as num?)?.toDouble() ?? 4,
+                  negativeMarks: (qm['negativeMarks'] as num?)?.toDouble() ?? 1,
+                ),
+                testTitle: item['testTitle']?.toString() ?? 'Mock Test',
+                stage: (item['stage'] as int? ?? 0).clamp(0, 4),
+                examId: item['examId'] as String? ?? '',
+                reviewAt: DateTime.tryParse(item['reviewAt']?.toString() ?? ''),
+                tag: item['tag']?.toString() ?? 'Concept Gap',
+                userAnswerLabel:
+                    item['userAnswerLabel']?.toString() ?? 'Skipped',
+                loggedAt:
+                    DateTime.tryParse(item['loggedAt']?.toString() ?? '') ??
+                    DateTime.now(),
+              ),
+            );
+          }
+          _mistakes
+            ..clear()
+            ..addAll(loadedMistakes);
+        }
+        if (m['customFlashcards'] is List) {
+          final loadedCards = <Flashcard>[];
+          for (final item in m['customFlashcards'] as List) {
+            if (item is! Map || item['front'] is! String) continue;
+            loadedCards.add(
+              Flashcard(
+                id: item['id']?.toString() ?? 'fc-${loadedCards.length}',
+                subject: item['subject']?.toString() ?? 'General',
+                topic: item['topic']?.toString() ?? 'Concept',
+                front: item['front'].toString(),
+                formula: item['formula']?.toString() ?? 'Key Rule',
+                back: item['back']?.toString() ?? '',
+              ),
+            );
+          }
+          _customFlashcards
+            ..clear()
+            ..addAll(loadedCards);
+        }
+        if (m['savedTestSession'] is Map) {
+          _sessionPaper = _parseRemoteTest(m['sessionPaper']);
+          _savedTestSession = Map<String, dynamic>.from(
+            m['savedTestSession'] as Map,
+          );
+        }
+        if (m['planDate'] == _today && m['planChecks'] is Map) {
+          (m['planChecks'] as Map).forEach((exam, checks) {
+            if (checks is List) {
+              _planChecks[exam.toString()] = checks.whereType<int>().toSet();
+            }
+          });
+        } else if (m['dailyMissions'] is List) {
+          final legacy = m['dailyMissions'] as List;
+          _planChecks[selectedExamId] = {
+            for (final (i, task) in legacy.indexed)
+              if (task is Map && task['done'] == true) i,
+          };
+        }
+        if (m['aiMessages'] is List) {
+          _aiMessages.clear();
+          for (final item in m['aiMessages'] as List) {
+            if (item is Map &&
+                item['role'] is String &&
+                item['content'] is String &&
+                (item['content'] as String).trim().isNotEmpty) {
+              _aiMessages.add((
+                role: item['role'] as String,
+                content: item['content'] as String,
+              ));
+            }
+          }
+        }
+        if (m['attempts'] is List) {
+          final loaded = <TestAttempt>[];
+          for (final item in m['attempts'] as List) {
+            if (item is! Map) continue;
+            final ansMap = <int, int>{};
+            if (item['answers'] is Map) {
+              (item['answers'] as Map).forEach((k, v) {
+                final ki = int.tryParse(k.toString());
+                final vi = int.tryParse(v.toString());
+                if (ki != null && vi != null) ansMap[ki] = vi;
+              });
+            }
+            final numeric = <int, String>{};
+            final multiple = <int, Set<int>>{};
+            if (item['numericAnswers'] is Map) {
+              (item['numericAnswers'] as Map).forEach((key, value) {
+                final i = int.tryParse(key.toString());
+                if (i != null && value != null) numeric[i] = value.toString();
+              });
+            }
+            if (item['multiAnswers'] is Map) {
+              (item['multiAnswers'] as Map).forEach((key, value) {
+                final i = int.tryParse(key.toString());
+                if (i != null && value is List) {
+                  multiple[i] = value.whereType<int>().toSet();
+                }
+              });
+            }
+            loaded.add(
+              TestAttempt(
+                timed: item['timed'] != false,
+                sectionTimers: item['sectionTimers'] != false,
+                accountId: item['accountId'] as String?,
+                mode: item['mode']?.toString() ?? 'legacy',
+                negative: item['negative'] != false,
+                questionSeconds: {
+                  if (item['questionSeconds'] is Map)
+                    for (final entry
+                        in (item['questionSeconds'] as Map).entries)
+                      if (int.tryParse(entry.key.toString()) != null &&
+                          entry.value is int)
+                        int.parse(entry.key.toString()): entry.value as int,
+                },
+                marked:
+                    (item['marked'] as List?)?.whereType<int>().toSet() ?? {},
+                numericAnswers: numeric,
+                multiAnswers: multiple,
+                testId: item['testId']?.toString() ?? 'unknown',
+                testTitle: item['testTitle']?.toString() ?? 'Mock Test',
+                completedAt:
+                    DateTime.tryParse(item['completedAt']?.toString() ?? '') ??
+                    DateTime.now(),
+                score: (item['score'] as num?)?.toDouble() ?? 0,
+                totalMarks: (item['totalMarks'] as num?)?.toDouble() ?? 0,
+                correct: (item['correct'] as num?)?.toInt() ?? 0,
+                incorrect: (item['incorrect'] as num?)?.toInt() ?? 0,
+                unanswered: (item['unanswered'] as num?)?.toInt() ?? 0,
+                timeTakenSeconds:
+                    (item['timeTakenSeconds'] as num?)?.toInt() ?? 0,
+                answers: ansMap,
+                violations: (item['violations'] as num?)?.toInt() ?? 0,
+              ),
+            );
+          }
+          if (loaded.isNotEmpty) {
+            _attempts
+              ..clear()
+              ..addAll(loaded);
+            for (final attempt in loaded) {
+              _recordActivity(attempt.completedAt);
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore corrupt or unavailable local prefs (e.g. headless widget tests).
+    } finally {
+      _restoring = false;
+      _syncReminders();
+      notifyListeners();
+    }
+  }
+
+  Map<String, dynamic> _paperMap(MockTest t) => {
+    'id': t.id,
+    'title': t.title,
+    'examId': t.examId,
+    'subExam': t.subExam,
+    'tier': t.tier,
+    'seriesTitle': t.seriesTitle,
+    'yearTag': t.yearTag,
+    'shiftTag': t.shiftTag,
+    'isPro': t.isPro,
+    if (t.unlockAt != null) 'unlockAt': t.unlockAt!.toIso8601String(),
+    if (t.sectionalMinutes != null) 'sectionalMinutes': t.sectionalMinutes,
+    if (t.subjectCutoffs != null) 'subjectCutoffs': t.subjectCutoffs,
+    'category': t.category.name,
+    'durationMinutes': t.durationMinutes,
+    'totalMarks': t.totalMarks,
+    'difficulty': t.difficulty,
+    'attemptsLabel': t.attemptsLabel,
+    'syllabusTag': t.syllabusTag,
+    'questions': t.questions
+        .map(
+          (q) => {
+            'id': q.id,
+            'subject': q.subject,
+            'type': q.type.name,
+            'chapter': q.chapter,
+            'difficulty': q.difficulty,
+            'text': q.text,
+            if (q.textHi != null) 'textHi': q.textHi,
+            'options': q.options,
+            if (q.optionsHi != null) 'optionsHi': q.optionsHi,
+            'correctIndex': q.correctIndex,
+            if (q.correctIndices != null) 'correctIndices': q.correctIndices,
+            if (q.numericAnswer != null) 'numericAnswer': q.numericAnswer,
+            if (q.imageBytes != null) 'imageBytes': base64Encode(q.imageBytes!),
+            if (q.explanationImageBytes != null)
+              'explanationImageBytes': base64Encode(q.explanationImageBytes!),
+            if (q.optionImages != null)
+              'optionImages': [
+                for (final img in q.optionImages!)
+                  img == null ? null : base64Encode(img),
+              ],
+            if (q.imageUrl != null) 'imageUrl': q.imageUrl,
+            if (q.optionImageUrls != null) 'optionImageUrls': q.optionImageUrls,
+            if (q.explanationImageUrl != null)
+              'explanationImageUrl': q.explanationImageUrl,
+            'topperSeconds': q.topperSeconds,
+            'explanation': q.explanation,
+            'marks': q.marks,
+            'negativeMarks': q.negativeMarks,
+          },
+        )
+        .toList(),
+  };
+
+  void _persistSoon() {
+    if (_restoring) return;
+    final snapshot = {
+      'hasChosenCohort': _hasChosenCohort,
+      'isAuthenticated': _isAuthenticated,
+      'userName': _userName,
+      'userEmail': _userEmail,
+      'selectedExamId': _selectedExamId,
+      'themeMode': switch (_themeMode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      },
+      'hapticsEnabled': _hapticsEnabled,
+      'revisionReminders': _remindersEnabled,
+      'showFloatingAi': _showFloatingAi,
+      'isHindi': _isHindi,
+      'hasPassPro': _hasPassPro,
+      'streakFreezes': _streakFreezes,
+      'dailyGoalMinutes': _dailyGoalMinutes,
+      'serverUrl': _api.baseUrl,
+      'lecturePositions': _lecturePositions,
+      'lastLectures': _lastLectures,
+      'studyDay': _studyDay,
+      'studySeconds': _studySeconds,
+      'activityDays': _activityDays.toList(),
+      'dppHistory': _dppHistory.map((day, ids) => MapEntry(day, ids.toList())),
+      'completedLectureIds': _completedLectureIds.toList(),
+      'bookmarkedNoteIds': _bookmarkedNoteIds.toList(),
+      'solvedDppIds': _solvedDppIds.toList(),
+      'enrolledBatchIds': _enrolledBatchIds.toList(),
+      'pinnedSeriesIds': _pinnedSeriesIds.toList(),
+      'upvotedDoubtIds': _upvotedDoubtIds.toList(),
+      'readNotificationIds': _notifications
+          .where((n) => n.isRead)
+          .map((n) => n.id)
+          .toList(),
+      'dismissedNotificationIds': _dismissedNotificationIds.toList(),
+      'planDate': _planDate,
+      'planChecks': _planChecks.map(
+        (exam, checks) => MapEntry(exam, checks.toList()),
+      ),
+      // Save the LATEST 30 messages (not the oldest 30).
+      'aiMessages': _aiMessages
+          .skip(_aiMessages.length > 30 ? _aiMessages.length - 30 : 0)
+          .map((m) => {'role': m.role, 'content': m.content})
+          .toList(),
+      'downloads': _downloads.map(_paperMap).toList(),
+      'customTests': _customTests.take(25).map(_paperMap).toList(),
+      if (_sessionPaper != null) 'sessionPaper': _paperMap(_sessionPaper!),
+      'mistakes': _mistakes
+          .map(
+            (me) => {
+              'testTitle': me.testTitle,
+              'tag': me.tag,
+              'stage': me.stage,
+              'examId': me.examId,
+              'reviewAt': me.due.toIso8601String(),
+              'userAnswerLabel': me.userAnswerLabel,
+              'loggedAt': me.loggedAt.toIso8601String(),
+              'question': {
+                'id': me.question.id,
+                'subject': me.question.subject,
+                'text': me.question.text,
+                'textHi': me.question.textHi,
+                'optionsHi': me.question.optionsHi,
+                'imageUrl': me.question.imageUrl,
+                'optionImageUrls': me.question.optionImageUrls,
+                'chapter': me.question.chapter,
+                'difficulty': me.question.difficulty,
+                'explanationImageUrl': me.question.explanationImageUrl,
+                if (me.question.imageBytes != null)
+                  'bytes': base64Encode(me.question.imageBytes!),
+                if (me.question.explanationImageBytes != null)
+                  'solutionBytes': base64Encode(
+                    me.question.explanationImageBytes!,
+                  ),
+                'optionBytes': me.question.optionImages
+                    ?.map((b) => b == null ? null : base64Encode(b))
+                    .toList(),
+                'options': me.question.options,
+                'correctIndex': me.question.correctIndex,
+                'type': me.question.type.name,
+                'numericAnswer': me.question.numericAnswer,
+                'correctIndices': me.question.correctIndices,
+                'explanation': me.question.explanation,
+                'marks': me.question.marks,
+                'negativeMarks': me.question.negativeMarks,
+              },
+            },
+          )
+          .toList(),
+      'customFlashcards': _customFlashcards
+          .take(30)
+          .map(
+            (c) => {
+              'id': c.id,
+              'subject': c.subject,
+              'topic': c.topic,
+              'front': c.front,
+              'formula': c.formula,
+              'back': c.back,
+            },
+          )
+          .toList(),
+      'savedTestSession': _savedTestSession,
+      'attempts': _attempts
+          .take(25)
+          .map(
+            (a) => {
+              'testId': a.testId,
+              'timed': a.timed,
+              'sectionTimers': a.sectionTimers,
+              'accountId': a.accountId,
+              'mode': a.mode,
+              'negative': a.negative,
+              'testTitle': a.testTitle,
+              'completedAt': a.completedAt.toIso8601String(),
+              'score': a.score,
+              'totalMarks': a.totalMarks,
+              'correct': a.correct,
+              'incorrect': a.incorrect,
+              'unanswered': a.unanswered,
+              'timeTakenSeconds': a.timeTakenSeconds,
+              'violations': a.violations,
+              'questionSeconds': a.questionSeconds.map(
+                (k, v) => MapEntry('$k', v),
+              ),
+              'marked': a.marked.toList(),
+              'numericAnswers': a.numericAnswers.map(
+                (k, v) => MapEntry('$k', v),
+              ),
+              'multiAnswers': a.multiAnswers.map(
+                (k, v) => MapEntry('$k', v.toList()),
+              ),
+              'answers': a.answers.map((k, v) => MapEntry('$k', v)),
+            },
+          )
+          .toList(),
+    };
+    final encoded = jsonEncode(snapshot);
+    final p = _prefs;
+    if (p != null) {
+      p.setString(_prefsKey, encoded);
+    } else {
+      SharedPreferences.getInstance()
+          .then((prefs) {
+            _prefs = prefs;
+            prefs.setString(_prefsKey, encoded);
+          })
+          .catchError((_) {});
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    _persistSoon();
+    super.notifyListeners();
+  }
+
+  static const String _defaultServerUrl = String.fromEnvironment(
+    'SOFTPREP_API_URL',
+    defaultValue: 'http://192.168.1.51:3000',
+  );
+  late final ApiService _api = ApiService(baseUrl: _defaultServerUrl);
+  late final pdfs = BatchPdfs(_api,()=>localProfile,()=>userEmail,()=>isAuthenticated)
+    ..addListener(_updatePaidBatches);
+  String _verifiedBatches='';
+  void _updatePaidBatches(){
+    final current=MockData.batches.where((b)=>!b.isFree && pdfs.allowed(b.id)).map((b)=>b.id).join(',');
+    if(current!=_verifiedBatches){
+      _verifiedBatches=current;
+      super.notifyListeners();
+    }
+  }
+  @override
+  void dispose(){
+    pdfs.dispose();
+    super.dispose();
+  }
+  String get serverUrl => _api.baseUrl;
+  bool _serverOnline = false;
+  bool get serverOnline => _serverOnline;
+
+  final List<MockTest> _downloads = [];
+  bool downloaded(MockTest test) =>
+      _downloads.any(
+        (t) =>
+            t.id == test.id &&
+            jsonEncode(_paperMap(t)) == jsonEncode(_paperMap(test)),
+      ) &&
+      PaperMedia.urls(test).every((url) => PaperMedia.local(url) != null);
+  void keepOffline(MockTest test) {
+    _downloads.removeWhere((t) => t.id == test.id);
+    _downloads.add(test);
+    notifyListeners();
+  }
+
+  final List<MockTest> _remoteTests = [];
+  int get remoteTestsCount => _remoteTests.length;
+
+  void setServerUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return;
+    _api.baseUrl = trimmed.startsWith('http') ? trimmed : 'http://$trimmed';
+    notifyListeners();
+    syncFromServer();
+  }
+
+  String _resolveMediaUrl(dynamic raw) {
+    final s = raw?.toString().trim() ?? '';
+    if (s.isEmpty) return '';
+    if (s.startsWith('asset://')) return s;
+    if (s.startsWith('http://') || s.startsWith('https://')) return s;
+    if (s.startsWith('/')) return '${_api.baseUrl}$s';
+    return s;
+  }
+
+  Uint8List? _inlineMedia(dynamic value) {
+    if (value is! String || value.isEmpty || value.length > 17 * 1024 * 1024) {
+      return null;
+    }
+    try {
+      if (value.startsWith('data:image/')) {
+        return UriData.parse(value).contentAsBytes();
+      }
+      return base64Decode(value);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  MockTest? _parseRemoteTest(dynamic raw) {
+    if (raw is! Map) return null;
+    final rawQs = raw['questions'] ?? raw['qs'];
+    if (rawQs is! List || rawQs.isEmpty) return null;
+    final questions = <Question>[];
+    for (var i = 0; i < rawQs.length; i++) {
+      final q = rawQs[i];
+      if (q is! Map) continue;
+      final rawOpts = q['options'] ?? q['opts'];
+      final opts = (rawOpts is List)
+          ? rawOpts.map((e) => e.toString()).toList()
+          : <String>[];
+      final rawType = (q['type'] ?? 'mcq').toString().toLowerCase();
+      final qType = switch (rawType) {
+        'numeric' || 'numerical' || 'integer' => QuestionType.numeric,
+        'multicorrect' ||
+        'multi_correct' ||
+        'multi' => QuestionType.multiCorrect,
+        _ => QuestionType.mcq,
+      };
+      if (qType != QuestionType.numeric && opts.length < 2) continue;
+      final safeOpts = opts.isNotEmpty || qType == QuestionType.numeric
+          ? opts
+          : const ['Numeric'];
+      List<int>? correctIndices;
+      if (q['correctIndices'] is List) {
+        correctIndices = (q['correctIndices'] as List)
+            .map((e) => int.tryParse(e.toString()))
+            .whereType<int>()
+            .where((idx) => idx >= 0 && idx < safeOpts.length)
+            .toList();
+      }
+      List<String>? optionsHi;
+      if (q['optionsHi'] is List) {
+        optionsHi = (q['optionsHi'] as List).map((e) => e.toString()).toList();
+      }
+      final qImg = _resolveMediaUrl(q['imageUrl'] ?? q['img']);
+      List<String?>? optImgs;
+      final rawOptImgs = q['optionImageUrls'] ?? q['optImgs'];
+      if (rawOptImgs is List) {
+        optImgs = rawOptImgs.map((e) {
+          final u = _resolveMediaUrl(e);
+          return u.isEmpty ? null : u;
+        }).toList();
+      }
+      final embedded = q['optionImages'];
+      final optBytes = embedded is List
+          ? embedded.map(_inlineMedia).toList()
+          : optImgs
+                ?.map(
+                  (v) => v != null && v.startsWith('data:')
+                      ? _inlineMedia(v)
+                      : null,
+                )
+                .toList();
+      optImgs = optImgs
+          ?.map((v) => v != null && v.startsWith('data:') ? null : v)
+          .toList();
+      final expImg = _resolveMediaUrl(q['explanationImageUrl'] ?? q['expImg']);
+      final correctRaw = (q['correctIndex'] ?? q['ans']) as num?;
+      questions.add(
+        Question(
+          id: q['id']?.toString() ?? '${raw['id']}-q-$i',
+          chapter: (q['chapter'] ?? q['topic'] ?? '').toString(),
+          difficulty: (q['difficulty'] ?? '').toString(),
+          subject: (q['subject'] ?? q['subj'] ?? 'General').toString(),
+          text: (q['text'] ?? q['q'] ?? 'Question ${i + 1}').toString(),
+          textHi: q['textHi']?.toString(),
+          options: safeOpts,
+          optionsHi: optionsHi,
+          correctIndex: (correctRaw?.toInt() ?? 0).clamp(
+            0,
+            safeOpts.isEmpty ? 0 : safeOpts.length - 1,
+          ),
+          correctIndices: correctIndices,
+          numericAnswer: (q['numericAnswer'] as num?)?.toDouble(),
+          type: qType,
+          explanation:
+              (q['explanation'] ?? q['exp'] ?? 'Synced from PaperOne server.')
+                  .toString(),
+          marks: (q['marks'] as num?)?.toDouble() ?? 4,
+          negativeMarks: (q['negativeMarks'] as num?)?.toDouble() ?? 1,
+          topperSeconds: (q['topperSeconds'] as num?)?.toInt() ?? 24,
+          imageBytes: _inlineMedia(
+            q['imageBytes'] ?? (qImg.startsWith('data:') ? qImg : null),
+          ),
+          explanationImageBytes: _inlineMedia(
+            q['explanationImageBytes'] ??
+                (expImg.startsWith('data:') ? expImg : null),
+          ),
+          optionImages: optBytes?.any((e) => e != null) == true
+              ? optBytes
+              : null,
+          imageUrl: qImg.isEmpty || qImg.startsWith('data:') ? null : qImg,
+          optionImageUrls: optImgs,
+          explanationImageUrl: expImg.isEmpty || expImg.startsWith('data:')
+              ? null
+              : expImg,
+        ),
+      );
+    }
+    if (questions.isEmpty) return null;
+    final catStr = (raw['category'] ?? raw['cat'] ?? 'full')
+        .toString()
+        .toLowerCase();
+    final cat = switch (catStr) {
+      'live' => TestCategory.live,
+      'pyq' => TestCategory.pyq,
+      'sectional' || 'drill' => TestCategory.sectional,
+      _ => TestCategory.fullMock,
+    };
+    Map<String, int>? sectionalMinutes;
+    if (raw['sectionalMinutes'] is Map) {
+      final map = <String, int>{};
+      (raw['sectionalMinutes'] as Map).forEach((k, v) {
+        final mins = int.tryParse(v.toString());
+        if (mins != null && mins > 0) map[k.toString()] = mins;
+      });
+      if (map.isNotEmpty) sectionalMinutes = map;
+    }
+    Map<String, double>? subjectCutoffs;
+    if (raw['subjectCutoffs'] is Map) {
+      final map = <String, double>{};
+      (raw['subjectCutoffs'] as Map).forEach((k, v) {
+        final val = double.tryParse(v.toString());
+        if (val != null) map[k.toString()] = val;
+      });
+      if (map.isNotEmpty) subjectCutoffs = map;
+    }
+    final unlockStr = (raw['unlockAt'] ?? raw['schedule'] ?? '')
+        .toString()
+        .trim();
+    final unlockAt = unlockStr.isEmpty ? null : DateTime.tryParse(unlockStr);
+    return MockTest(
+      id:
+          raw['id']?.toString() ??
+          'rem-${DateTime.now().millisecondsSinceEpoch}',
+      title: raw['title']?.toString() ?? 'Synced Mock Test',
+      examId: (raw['examId'] ?? raw['exam'] ?? 'jee').toString().toLowerCase(),
+      subExam: (raw['subExam'] ?? raw['sub_exam'] ?? '').toString().trim(),
+      tier: (raw['tier'] ?? raw['stage'] ?? '').toString().trim(),
+      seriesTitle: (raw['seriesTitle'] ?? raw['series_title'] ?? '')
+          .toString()
+          .trim(),
+      yearTag: (raw['yearTag'] ?? raw['year_tag'] ?? '').toString().trim(),
+      shiftTag: (raw['shiftTag'] ?? raw['shift_tag'] ?? '').toString().trim(),
+      isPro: raw['isPro'] == true || raw['is_pro'] == 1,
+      unlockAt: unlockAt,
+      sectionalMinutes: sectionalMinutes,
+      subjectCutoffs: subjectCutoffs,
+      category: cat,
+      durationMinutes:
+          (raw['durationMinutes'] as num?)?.toInt() ??
+          (raw['mins'] as num?)?.toInt() ??
+          (questions.length * 2),
+      totalMarks:
+          (raw['totalMarks'] as num?)?.toInt() ??
+          (raw['marks'] as num?)?.toInt() ??
+          questions.fold<double>(0, (sum, q) => sum + q.marks).round(),
+      difficulty: (raw['difficulty'] ?? raw['level'] ?? 'Admin Set').toString(),
+      attemptsLabel: raw['attemptsLabel']?.toString() ?? 'Live synced',
+      syllabusTag: raw['syllabusTag']?.toString() ?? 'Admin Sync',
+      questions: questions,
+      isCustom: true,
+    );
+  }
+
+  final List<ExamTarget> _taxonomy = [];
+  List<ExamTarget> get availableExams =>
+      _taxonomy.isNotEmpty ? List.unmodifiable(_taxonomy) : MockData.exams;
+
+  ExamTarget examById(String id) => availableExams.firstWhere(
+    (e) => e.id == id,
+    orElse: () => availableExams.first,
+  );
+
+  List<String> subExamsFor(String examId) {
+    final target = examById(examId);
+    final merged = <String>{...target.subExams};
+    for (final t in allTests) {
+      if (t.examId == examId && t.subExam.trim().isNotEmpty) {
+        merged.add(t.subExam.trim());
+      }
+    }
+    return merged.toList();
+  }
+
+  List<String> stagesFor(String examId) {
+    final target = examById(examId);
+    final merged = <String>{...target.stages};
+    for (final t in allTests) {
+      if (t.examId == examId && t.tier.trim().isNotEmpty) {
+        merged.add(t.tier.trim());
+      }
+    }
+    return merged.toList();
+  }
+
+  final Set<String> _pinnedSeriesIds = {};
+  Set<String> get pinnedSeriesIds => _pinnedSeriesIds;
+  bool isSeriesPinned(String key) => _pinnedSeriesIds.contains(key);
+  void togglePinSeries(String key) {
+    triggerHaptic('select');
+    if (_pinnedSeriesIds.contains(key)) {
+      _pinnedSeriesIds.remove(key);
+    } else {
+      _pinnedSeriesIds.add(key);
+    }
+    notifyListeners();
+  }
+
+  Future<bool> saveTaxonomyExam({
+    required String id,
+    required String shortName,
+    required String name,
+    required String subtitle,
+    required List<String> subExams,
+    required List<String> stages,
+    int daysLeft = 90,
+    required String adminPin,
+  }) async {
+    final cleanId = id.toLowerCase().trim().replaceAll(
+      RegExp(r'[^a-z0-9_-]+'),
+      '-',
+    );
+    if (cleanId.isEmpty) return false;
+    final next = ExamTarget(
+      id: cleanId,
+      shortName: shortName.trim().isEmpty
+          ? cleanId.toUpperCase()
+          : shortName.trim(),
+      name: name.trim().isEmpty ? shortName.trim() : name.trim(),
+      subtitle: subtitle.trim().isEmpty ? 'Competitive Exam' : subtitle.trim(),
+      subExams: subExams.where((e) => e.trim().isNotEmpty).toList(),
+      stages: stages.where((e) => e.trim().isNotEmpty).toList(),
+      daysLeft: daysLeft,
+    );
+    final list = List<ExamTarget>.from(
+      _taxonomy.isNotEmpty ? _taxonomy : MockData.exams,
+    );
+    final idx = list.indexWhere((e) => e.id == cleanId);
+    if (idx >= 0) {
+      list[idx] = next;
+    } else {
+      list.add(next);
+    }
+    _taxonomy
+      ..clear()
+      ..addAll(list);
+    notifyListeners();
+    final res = await _api.postJson(
+      '/api/taxonomy',
+      {
+        'id': next.id,
+        'short': next.shortName,
+        'name': next.name,
+        'subtitle': next.subtitle,
+        'subExams': next.subExams,
+        'stages': next.stages,
+        'daysLeft': next.daysLeft,
+      },
+      headers: {'x-admin-pin': adminPin},
+    );
+    return res.status >= 200 && res.status < 300;
+  }
+
+  Future<bool> syncFromServer() async {
+    pdfs.refresh();
+    final boot = await _api.getJson('/api/bootstrap');
+    if (boot == null) {
+      if (_serverOnline) {
+        _serverOnline = false;
+        notifyListeners();
+      }
+      return false;
+    }
+    _serverOnline = true;
+    final rawTax = boot['taxonomy'];
+    if (rawTax is List && rawTax.isNotEmpty) {
+      final parsedTax = <ExamTarget>[];
+      for (final item in rawTax) {
+        if (item is! Map) continue;
+        final id = item['id']?.toString().trim() ?? '';
+        if (id.isEmpty) continue;
+        parsedTax.add(
+          ExamTarget(
+            id: id,
+            shortName: item['short']?.toString() ?? id.toUpperCase(),
+            name: item['name']?.toString() ?? id.toUpperCase(),
+            subtitle: item['subtitle']?.toString() ?? 'Competitive Exam',
+            daysLeft: (item['daysLeft'] as num?)?.toInt() ?? 90,
+            learners: item['learners']?.toString() ?? '',
+            subExams: (item['subExams'] is List)
+                ? (item['subExams'] as List).map((e) => e.toString()).toList()
+                : const [],
+            stages: (item['stages'] is List)
+                ? (item['stages'] as List).map((e) => e.toString()).toList()
+                : const [],
+          ),
+        );
+      }
+      if (parsedTax.isNotEmpty) {
+        _taxonomy
+          ..clear()
+          ..addAll(parsedTax);
+      }
+    }
+    final ann = boot['announcement'];
+    if (ann is String && ann.trim().isNotEmpty) {
+      _announcement = ann.trim();
+    }
+    final rawTests = boot['tests'];
+    if (rawTests is List) {
+      final parsedTests = rawTests
+          .map(_parseRemoteTest)
+          .whereType<MockTest>()
+          .toList();
+      _remoteTests
+        ..clear()
+        ..addAll(parsedTests);
+    }
+    final doubtsRes = await _api.getJson('/api/doubts');
+    final remoteDoubts = doubtsRes?['doubts'];
+    if (remoteDoubts is List && remoteDoubts.isNotEmpty) {
+      final parsed = <DoubtItem>[];
+      for (final item in remoteDoubts) {
+        if (item is! Map) continue;
+        final author = item['author']?.toString() ?? 'Student';
+        final initials = author
+            .trim()
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .take(2)
+            .map((w) => w[0].toUpperCase())
+            .join();
+        parsed.add(
+          DoubtItem(
+            id: item['id']?.toString() ?? 'd-${parsed.length}',
+            author: author,
+            authorInitials: initials.isEmpty ? 'ST' : initials,
+            subject: item['subject']?.toString() ?? 'General',
+            question: item['question']?.toString() ?? '',
+            answer: item['answer']?.toString() ?? 'Pending mentor reply.',
+            answeredBy: 'PaperOne Faculty',
+            timeAgo: 'Synced',
+            upvotes: 1,
+            isResolved: true,
+          ),
+        );
+      }
+      if (parsed.isNotEmpty) {
+        _doubts
+          ..clear()
+          ..addAll(parsed)
+          ..addAll(MockData.initialDoubts);
+      }
+    }
+    notifyListeners();
+    return true;
+  }
+
+  Future<({MockTest? test, String? error})> generateAiMockTest({
+    String? focus,
+    required String topic,
+    int count = 4,
+    String difficulty = 'Moderate',
+  }) async {
+    final res = await _api.postJson('/api/ai/generate-test', {
+      'focus': ?focus,
+      'topic': topic,
+      'exam': selectedExamId,
+      'count': count,
+      'difficulty': difficulty,
+    }, timeout: const Duration(seconds: 40));
+    final raw = res.data?['test'];
+    final test = _parseRemoteTest(raw);
+    if (test != null) {
+      _serverOnline = true;
+      _customTests.insert(0, test);
+      notifyListeners();
+      return (test: test, error: null);
+    }
+    return (
+      test: null,
+      error: res.error ?? 'Could not generate OneAI mock test.',
+    );
+  }
+
+  final List<({String role, String content})> _aiMessages = [];
+  List<({String role, String content})> get aiMessages =>
+      List.unmodifiable(_aiMessages);
+
+  bool _oneAiBusy = false;
+  bool get oneAiBusy => _oneAiBusy;
+  String? _oneAiError;
+  String? get oneAiError => _oneAiError;
+
+  void clearAiChat() {
+    if (_oneAiBusy) return;
+    _oneAiError = null;
+    triggerHaptic('light');
+    _aiMessages.clear();
+    notifyListeners();
+  }
+
+  final List<Flashcard> _customFlashcards = [];
+  List<Flashcard> get customFlashcards => List.unmodifiable(_customFlashcards);
+  List<Flashcard> get allFlashcards => [
+    ..._customFlashcards,
+    ...MockData.flashcards,
+  ];
+
+  Future<({int added, String? error})> generateAiFlashcards({
+    required String topic,
+    int count = 4,
+  }) async {
+    final res = await _api.postJson('/api/ai/generate-flashcards', {
+      'topic': topic,
+      'exam': selectedExam.shortName,
+      'count': count,
+    }, timeout: const Duration(seconds: 25));
+    final raw = res.data?['cards'];
+    if (raw is List && raw.isNotEmpty) {
+      final created = <Flashcard>[];
+      for (final item in raw) {
+        if (item is! Map || item['front'] is! String) continue;
+        created.add(
+          Flashcard(
+            id:
+                item['id']?.toString() ??
+                'ai-fc-${DateTime.now().millisecondsSinceEpoch}-${created.length}',
+            subject: item['subject']?.toString() ?? topic,
+            topic: item['topic']?.toString() ?? topic,
+            front: item['front'].toString(),
+            formula: item['formula']?.toString() ?? 'Key Concept',
+            back: item['back']?.toString() ?? '',
+          ),
+        );
+      }
+      if (created.isNotEmpty) {
+        _serverOnline = true;
+        _customFlashcards.insertAll(0, created);
+        notifyListeners();
+        return (added: created.length, error: null);
+      }
+    }
+    return (added: 0, error: res.error ?? 'Could not generate flashcards.');
+  }
+
+  MockTest? _sessionPaper;
+  Map<String, dynamic>? _savedTestSession;
+  Map<String, dynamic>? get savedTestSession => _savedTestSession;
+
+  void saveTestProgress({
+    required String testId,
+    required int index,
+    required int remainingSeconds,
+    required Map<int, int> answers,
+    required Set<int> marked,
+    Set<int> visited = const {},
+    Map<String, dynamic> settings = const {},
+    required Map<int, String> numericAnswers,
+    Map<int, Set<int>>? multiAnswers,
+    Map<int, int> questionSeconds = const {},
+    Map<String, int> sectionSeconds = const {},
+    int violations = 0,
+    bool refresh = false,
+  }) {
+    if (_sessionPaper?.id != testId) {
+      _sessionPaper = _remoteTests.where((t) => t.id == testId).firstOrNull;
+    }
+    _savedTestSession = {
+      'testId': testId,
+      'index': index,
+      'remainingSeconds': remainingSeconds,
+      'questionSeconds': questionSeconds.map((k, v) => MapEntry('$k', v)),
+      'sectionSeconds': Map.of(sectionSeconds),
+      'violations': violations,
+      'answers': answers.map((k, v) => MapEntry('$k', v)),
+      'marked': marked.toList(),
+      'visited': visited.toList(),
+      'settings': settings,
+      'numericAnswers': numericAnswers.map((k, v) => MapEntry('$k', v)),
+      if (multiAnswers != null && multiAnswers.isNotEmpty)
+        'multiAnswers': multiAnswers.map((k, v) => MapEntry('$k', v.toList())),
+      'savedAt': DateTime.now().toIso8601String(),
+    };
+    if (refresh) {
+      notifyListeners();
+    } else {
+      _persistSoon();
+    }
+  }
+
+  void clearSavedTestProgress() {
+    if (_savedTestSession == null) return;
+    _savedTestSession = null;
+    _sessionPaper = null;
+    notifyListeners();
+  }
+
+  Future<String?> sendAiMessage(
+    String text, {
+    bool retryExisting = false,
+  }) async {
+    if (_oneAiBusy || text.trim().isEmpty) return null;
+    _oneAiBusy = true;
+    _oneAiError = null;
+    try {
+      _oneAiError = await _requestAiReply(text.trim(), retryExisting);
+    } catch (_) {
+      if (_aiMessages.isNotEmpty &&
+          _aiMessages.last.role == 'assistant' &&
+          _aiMessages.last.content.isEmpty) {
+        _aiMessages.removeLast();
+      }
+      _oneAiError = 'OneAI is unavailable. Please try again.';
+    } finally {
+      _oneAiBusy = false;
+      notifyListeners();
+    }
+    return _oneAiError;
+  }
+
+  Future<String?> _requestAiReply(String clean, bool retryExisting) async {
+    final alreadyQueued =
+        retryExisting &&
+        _aiMessages.isNotEmpty &&
+        _aiMessages.last.role == 'user' &&
+        _aiMessages.last.content == clean;
+    if (!alreadyQueued) _aiMessages.add((role: 'user', content: clean));
+    final historyPayload = {
+      'exam': selectedExam.shortName,
+      'messages': _aiMessages
+          .map((m) => {'role': m.role, 'content': m.content})
+          .toList(),
+    };
+    final assistantIdx = _aiMessages.length;
+    _aiMessages.add((role: 'assistant', content: ''));
+    notifyListeners();
+
+    var streamedAny = false;
+    try {
+      await for (final delta in _api.streamPostChat(historyPayload)) {
+        if (assistantIdx >= _aiMessages.length ||
+            _aiMessages[assistantIdx].role != 'assistant') {
+          return null;
+        }
+        streamedAny = true;
+        _serverOnline = true;
+        final cur = _aiMessages[assistantIdx].content;
+        _aiMessages[assistantIdx] = (role: 'assistant', content: cur + delta);
+        super.notifyListeners();
+      }
+    } catch (_) {
+      // Fallback below
+    }
+
+    if (assistantIdx >= _aiMessages.length ||
+        _aiMessages[assistantIdx].role != 'assistant') {
+      return null;
+    }
+
+    if (streamedAny && _aiMessages[assistantIdx].content.trim().isNotEmpty) {
+      notifyListeners();
+      return null;
+    }
+
+    // Fallback to standard JSON endpoint if SSE stream is unavailable
+    _aiMessages.removeAt(assistantIdx);
+    final res = await _api.postJson('/api/ai/chat', historyPayload);
+    if (res.data?['reply'] is String) {
+      _serverOnline = true;
+      _aiMessages.add((
+        role: 'assistant',
+        content: res.data!['reply'] as String,
+      ));
+      notifyListeners();
+      return null;
+    }
+    notifyListeners();
+    return res.error ?? 'Could not get OneAI response.';
+  }
+
+  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDark {
+    if (_themeMode == ThemeMode.dark) return true;
+    if (_themeMode == ThemeMode.light) return false;
+    return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+        Brightness.dark;
+  }
+
+  bool _hapticsEnabled = true;
+  bool get hapticsEnabled => _hapticsEnabled;
+
+  bool _remindersEnabled = false;
+  bool get remindersEnabled => _remindersEnabled;
+
+  bool _showFloatingAi = true;
+  bool get showFloatingAi => _showFloatingAi;
+
+  bool _hasChosenCohort = false;
+  bool get hasChosenCohort => _hasChosenCohort;
+
+  void triggerHaptic([String kind = 'select']) {
+    if (!_hapticsEnabled) return;
+    switch (kind) {
+      case 'light':
+        HapticFeedback.lightImpact();
+      case 'medium':
+        HapticFeedback.mediumImpact();
+      case 'heavy':
+        HapticFeedback.heavyImpact();
+      default:
+        HapticFeedback.selectionClick();
+    }
+  }
+
+  void toggleHaptics([bool? on]) {
+    _hapticsEnabled = on ?? !_hapticsEnabled;
+    if (_hapticsEnabled) HapticFeedback.mediumImpact();
+    notifyListeners();
+  }
+
+  String? reminderIssue;
+  Future<void> toggleReminders([bool? on]) async {
+    triggerHaptic('select');
+    final wanted = on ?? !_remindersEnabled;
+    _remindersEnabled = wanted && await RevisionReminders.enable();
+    reminderIssue = wanted && !_remindersEnabled
+        ? 'Allow notifications for PaperOne in phone settings.'
+        : null;
+    if (!await RevisionReminders.refresh(
+      _remindersEnabled ? _mistakes : const [],
+      isHindi,
+    )) {
+      reminderIssue = 'Could not update reminders. Try again.';
+      _remindersEnabled = false;
+    }
+    notifyListeners();
+  }
+
+  void _syncReminders() {
+    if (_remindersEnabled && _isAuthenticated) {
+      RevisionReminders.refresh(_mistakes, isHindi);
+    }
+  }
+
+  void toggleFloatingAi([bool? on]) {
+    triggerHaptic('select');
+    _showFloatingAi = on ?? !_showFloatingAi;
+    notifyListeners();
+  }
+
+  void confirmCohort([String? examId]) {
+    triggerHaptic('medium');
+    if (examId != null) _selectedExamId = examId;
+    _hasChosenCohort = true;
+    notifyListeners();
+  }
+
+  void resetCohortOnboarding() {
+    triggerHaptic('medium');
+    _hasChosenCohort = false;
+    notifyListeners();
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    triggerHaptic('light');
+    _themeMode = mode;
+    notifyListeners();
+  }
+
+  static const _planTitles = [
+    'Watch a lecture',
+    'Solve today’s DPP',
+    'Revise one topic',
+  ];
+  String _planDate = _today;
+  final Map<String, Set<int>> _planChecks = {};
+  List<({String title, bool done})> get dailyMissions => [
+    for (final (i, title) in _planTitles.indexed)
+      (
+        title: title,
+        done:
+            _planDate == _today &&
+            (_planChecks[selectedExamId]?.contains(i) ?? false),
+      ),
+  ];
+
+  void toggleDailyMission(int idx) {
+    if (idx < 0 || idx >= _planTitles.length) return;
+    if (_planDate != _today) {
+      _planDate = _today;
+      _planChecks.clear();
+    }
+    final checks = _planChecks.putIfAbsent(selectedExamId, () => <int>{});
+    if (!checks.add(idx)) checks.remove(idx);
+    _recordActivity(DateTime.now());
+    triggerHaptic(checks.contains(idx) ? 'medium' : 'light');
+    notifyListeners();
+  }
+
+  int get examDaysLeft => selectedExam.daysLeft;
+
+  bool _isAuthenticated = false;
+  bool get isAuthenticated => _isAuthenticated;
+
+  String _userName = 'Aarav Sharma';
+  String get userName => _userName;
+
+  String _userEmail = 'aarav.prep@gmail.com';
+  String get userEmail => _userEmail;
+  String get localProfile =>
+      sha256.convert(utf8.encode(userEmail.trim().toLowerCase())).toString();
+
+  String _selectedExamId = 'jee';
+  String get selectedExamId => _selectedExamId;
+  ExamTarget get selectedExam => examById(_selectedExamId);
+
+  int _practiceTab = 0;
+  int get practiceTab => _practiceTab;
+
+  void openPractice(int tab) {
+    _practiceTab = tab;
+    _tabIndex = 3;
+    triggerHaptic('select');
+    notifyListeners();
+  }
+
+  int _tabIndex = 0;
+  int get tabIndex => _tabIndex;
+
+  final Set<String> _enrolledBatchIds = {'sprint-free'};
+  Set<String> get enrolledBatchIds => {for(final b in MockData.batches) if(isEnrolled(b.id)) b.id};
+
+  final Set<String> _completedLectureIds = {'lec-2', 'lec-3'};
+  Set<String> get completedLectureIds => _completedLectureIds;
+
+  final Set<String> _bookmarkedNoteIds = {'n-1'};
+  Set<String> get bookmarkedNoteIds => _bookmarkedNoteIds;
+
+  final List<TestAttempt> _attempts = [];
+  List<TestAttempt> get attempts => List.unmodifiable(_attempts);
+
+  final List<MockTest> _customTests = [];
+  List<MockTest> get customTests => List.unmodifiable(_customTests);
+  List<MockTest> get allTests {
+    final seen = <String>{};
+    final out = <MockTest>[];
+    for (final t in [
+      ?_sessionPaper,
+      ..._customTests,
+      ..._remoteTests,
+      ..._downloads,
+      MilestoneTest02.test,
+      ...MockData.mockTests,
+    ]) {
+      if (seen.add(t.id)) out.add(t);
+    }
+    return out;
+  }
+
+  final List<DoubtItem> _doubts = List<DoubtItem>.from(MockData.initialDoubts);
+  List<DoubtItem> get doubts => List.unmodifiable(_doubts);
+
+  final Set<String> _upvotedDoubtIds = {};
+  Set<String> get upvotedDoubtIds => _upvotedDoubtIds;
+
+  bool _isHindi = false;
+  bool get isHindi => _isHindi;
+
+  bool _hasPassPro = false;
+  bool get hasPassPro => _hasPassPro;
+
+  int _streakFreezes = 2;
+  int get streakFreezes => _streakFreezes;
+
+  String _announcement =
+      'Sunday 10 AM · All India Live Test #09 is open for registration!';
+  String get announcement => _announcement;
+
+  final List<MistakeEntry> _mistakes = [];
+  List<MistakeEntry> get mistakes => List.unmodifiable(_mistakes);
+
+  int get totalViolations =>
+      _attempts.fold<int>(0, (sum, a) => sum + a.violations);
+
+  int get totalLecturesCount {
+    final ids = <String>{};
+    for (final b in MockData.batches) {
+      for (final l in b.lectures) {
+        ids.add(l.id);
+      }
+    }
+    return ids.length;
+  }
+
+  int get completedLecturesCount => _completedLectureIds.length;
+
+  int get totalChaptersCount {
+    final chapters = <String>{};
+    for (final b in MockData.batches) {
+      for (final l in b.lectures) {
+        chapters.add(l.chapter);
+      }
+    }
+    return chapters.length;
+  }
+
+  int get completedChaptersCount {
+    final chapters = <String>{};
+    for (final b in MockData.batches) {
+      for (final l in b.lectures) {
+        if (_completedLectureIds.contains(l.id)) {
+          chapters.add(l.chapter);
+        }
+      }
+    }
+    return chapters.length;
+  }
+
+  int get totalWatchMinutes {
+    var total = 0;
+    final seen = <String>{};
+    for (final b in MockData.batches) {
+      for (final l in b.lectures) {
+        if (!_completedLectureIds.contains(l.id) || !seen.add(l.id)) continue;
+        final raw = l.duration.toLowerCase();
+        final h =
+            int.tryParse(
+              RegExp(r'(\d+)\s*h').firstMatch(raw)?.group(1) ?? '',
+            ) ??
+            0;
+        final m =
+            int.tryParse(
+              RegExp(r'(\d+)\s*m').firstMatch(raw)?.group(1) ?? '',
+            ) ??
+            0;
+        total += h * 60 + m;
+      }
+    }
+    total += _attempts.fold<int>(
+      0,
+      (sum, a) => sum + (a.timeTakenSeconds ~/ 60),
+    );
+    return total + studiedMinutesToday;
+  }
+
+  String get totalWatchTimeLabel {
+    final mins = totalWatchMinutes;
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    if (h == 0) return '${m}m';
+    return '${h}h ${m}m';
+  }
+
+  int get attendancePercent {
+    return (activeStudyDaysThisWeek / 7 * 100).round();
+  }
+
+  int get totalStudyDays => _activityDays.length;
+  int get presentDays => activeStudyDaysThisWeek;
+  int get activeStudyDaysThisWeek => List.generate(7, (i) {
+    final day = DateTime.now().subtract(Duration(days: 6 - i));
+    return hasStudyActivity(day);
+  }).where((active) => active).length;
+
+  String _dayKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  void _recordActivity(DateTime at) {
+    _activityDays.add(_dayKey(at));
+    final cutoff = DateTime.now().subtract(const Duration(days: 365));
+    _activityDays.removeWhere((day) {
+      final date = DateTime.tryParse(day);
+      return date == null || date.isBefore(cutoff);
+    });
+  }
+
+  bool hasStudyActivity(DateTime date) => _activityDays.contains(_dayKey(date));
+
+  int dppsSolvedOn(DateTime date) => _dppHistory[_dayKey(date)]?.length ?? 0;
+
+  void toggleLanguage() {
+    triggerHaptic('select');
+    _isHindi = !_isHindi;
+    notifyListeners();
+  }
+
+  void activatePassPro() {
+    triggerHaptic('medium');
+    _hasPassPro = true;
+    notifyListeners();
+  }
+
+  void setAnnouncement(String msg) {
+    _announcement = msg.trim();
+    notifyListeners();
+  }
+
+  bool useStreakFreeze() {
+    if (_streakFreezes <= 0) return false;
+    triggerHaptic('medium');
+    _streakFreezes--;
+    notifyListeners();
+    return true;
+  }
+
+  void recordMistakes(
+    MockTest test,
+    TestAttempt attempt,
+    Map<int, int> qSeconds,
+  ) {
+    for (var i = 0; i < test.questions.length; i++) {
+      final q = test.questions[i];
+      final grade = attempt.gradeAt(q, i);
+      final prior = _mistakes.indexWhere((m) => m.question.id == q.id);
+      if (grade.status == AnswerStatus.correct &&
+          prior >= 0 &&
+          _mistakes[prior].ready) {
+        final old = _mistakes[prior];
+        if (old.stage >= MistakeEntry.intervals.length - 1) {
+          _mistakes.removeAt(prior);
+        } else {
+          _mistakes[prior] = old.update(level: old.stage + 1);
+        }
+      }
+      if (grade.status == AnswerStatus.correct ||
+          grade.status == AnswerStatus.unavailable) {
+        continue;
+      }
+      final tag = switch (grade.status) {
+        AnswerStatus.skipped => 'Skipped',
+        AnswerStatus.partial => 'Partial credit',
+        _ => prior >= 0 ? _mistakes[prior].tag : 'Choose reason',
+      };
+      _mistakes.removeWhere((m) => m.question.id == q.id);
+      _mistakes.insert(
+        0,
+        MistakeEntry(
+          question: q,
+          examId: test.examId,
+          testTitle: test.title,
+          tag: tag,
+          userAnswerLabel: grade.response,
+          loggedAt: DateTime.now(),
+        ),
+      );
+    }
+    _syncReminders();
+    notifyListeners();
+  }
+
+  void tagMistake(String id, String reason) {
+    final i = _mistakes.indexWhere((m) => m.question.id == id);
+    if (i < 0) return;
+    _mistakes[i] = _mistakes[i].update(reason: reason);
+    notifyListeners();
+  }
+
+  Future<String> studyHelp(String prompt, {Question? imageQuestion}) async {
+    final images = <String>[];
+    if (imageQuestion != null) {
+      final q = imageQuestion;
+      try {
+        if (q.imageBytes != null || q.imageUrl?.isNotEmpty == true) {
+          images.add(await PaperMedia.dataUri(q.imageBytes, q.imageUrl));
+        }
+        for (var i = 0; i < q.options.length; i++) {
+          final bytes = i < (q.optionImages?.length ?? 0)
+              ? q.optionImages![i]
+              : null;
+          final url = i < (q.optionImageUrls?.length ?? 0)
+              ? q.optionImageUrls![i]
+              : null;
+          if (bytes != null || url?.isNotEmpty == true) {
+            images.add(await PaperMedia.dataUri(bytes, url));
+          }
+        }
+      } catch (_) {
+        return 'Could not read the question image. Download the paper and try again.';
+      }
+    }
+    final res = await _api.postJson('/api/ai/chat', {
+      if (images.isNotEmpty) 'images': images,
+      'exam': selectedExam.shortName,
+      'messages': [
+        {'role': 'user', 'content': prompt},
+      ],
+    });
+    return res.data?['reply']?.toString() ??
+        'OneAI unavailable. Check your server connection and try again.';
+  }
+
+  void clearMistake(String questionId) {
+    _mistakes.removeWhere((m) => m.question.id == questionId);
+    _syncReminders();
+    notifyListeners();
+  }
+
+  void addCustomTest(MockTest test) {
+    _customTests.removeWhere((t) => t.id == test.id);
+    _customTests.insert(0, test);
+    notifyListeners();
+  }
+
+  Future<bool> publishAdminTest(
+    MockTest test, {
+    required String adminPin,
+  }) async {
+    _customTests.insert(0, test);
+    notifyListeners();
+    final catToken = switch (test.category) {
+      TestCategory.live => 'live',
+      TestCategory.pyq => 'pyq',
+      TestCategory.sectional => 'sectional',
+      TestCategory.fullMock => 'full',
+    };
+    final res = await _api.postJson(
+      '/api/tests',
+      {
+        'id': test.id,
+        'exam': test.examId,
+        'subExam': test.subExam,
+        'tier': test.tier,
+        'level': test.difficulty,
+        'seriesTitle': test.seriesTitle,
+        'yearTag': test.yearTag,
+        'shiftTag': test.shiftTag,
+        'isPro': test.isPro,
+        if (test.unlockAt != null) 'unlockAt': test.unlockAt!.toIso8601String(),
+        if (test.sectionalMinutes != null)
+          'sectionalMinutes': test.sectionalMinutes,
+        if (test.subjectCutoffs != null) 'subjectCutoffs': test.subjectCutoffs,
+        'cat': catToken,
+        'title': test.title,
+        'durationMinutes': test.durationMinutes,
+        'totalMarks': test.totalMarks,
+        'difficulty': test.difficulty,
+        'attemptsLabel': 'Published via Admin',
+        'syllabusTag': test.syllabusTag,
+        'questions': test.questions
+            .map(
+              (q) => {
+                'id': q.id,
+                'subject': q.subject,
+                'type': q.type.name,
+                'text': q.text,
+                if (q.textHi != null) 'textHi': q.textHi,
+                'options': q.options,
+                if (q.optionsHi != null) 'optionsHi': q.optionsHi,
+                'correctIndex': q.correctIndex,
+                if (q.correctIndices != null)
+                  'correctIndices': q.correctIndices,
+                if (q.numericAnswer != null) 'numericAnswer': q.numericAnswer,
+                if (q.imageUrl != null) 'imageUrl': q.imageUrl,
+                if (q.optionImageUrls != null)
+                  'optionImageUrls': q.optionImageUrls,
+                if (q.explanationImageUrl != null)
+                  'explanationImageUrl': q.explanationImageUrl,
+                'topperSeconds': q.topperSeconds,
+                'explanation': q.explanation,
+                'marks': q.marks,
+                'negativeMarks': q.negativeMarks,
+              },
+            )
+            .toList(),
+      },
+      headers: {'x-admin-pin': adminPin},
+    );
+    if (res.status >= 200 && res.status < 300) {
+      _serverOnline = true;
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  void deleteCustomTest(String testId, {required String adminPin}) {
+    _customTests.removeWhere((t) => t.id == testId);
+    _remoteTests.removeWhere((t) => t.id == testId);
+    _downloads.removeWhere((t) => t.id == testId);
+    notifyListeners();
+    _api.deleteJson('/api/tests/$testId', headers: {'x-admin-pin': adminPin});
+  }
+
+  int _dailyGoalMinutes = 120;
+  int get dailyGoalMinutes => _dailyGoalMinutes;
+  static String get _today => DateTime.now().toIso8601String().split('T').first;
+  final Set<String> _activityDays = {};
+  final Map<String, Set<String>> _dppHistory = {};
+  String _studyDay = _today;
+  int _studySeconds = 0;
+  int get studiedMinutesToday => _studyDay == _today ? _studySeconds ~/ 60 : 0;
+
+  void logStudyTime(int seconds) {
+    if (seconds <= 0) return;
+    final firstStudyEventToday = _studyDay != _today || _studySeconds == 0;
+    if (_studyDay != _today) {
+      _studyDay = _today;
+      _studySeconds = 0;
+    }
+    _studySeconds += seconds;
+    _recordActivity(DateTime.now());
+    if (firstStudyEventToday || _studySeconds % 60 == 0) notifyListeners();
+  }
+
+  final Map<String, double> _lecturePositions = {};
+  final Map<String, String> _lastLectures = {};
+  String? get lastLectureId => _lastLectures[selectedExamId];
+  double lecturePosition(String id) => _lecturePositions[id] ?? 0;
+
+  void saveLecturePosition(String examId, String id, double position) {
+    _lastLectures[examId] = id;
+    _lecturePositions[id] = position;
+    notifyListeners();
+  }
+
+  void setDailyGoal(int minutes) {
+    final clamped = minutes.clamp(30, 360);
+    if (_dailyGoalMinutes == clamped) return;
+    triggerHaptic('select');
+    _dailyGoalMinutes = clamped;
+    notifyListeners();
+  }
+
+  int get totalXp =>
+      (_completedLectureIds.length * 120) +
+      (_attempts.length * 180) +
+      (dailyMissions.where((m) => m.done).length * 40) +
+      (_solvedDppIds.length * 35) +
+      (_bookmarkedNoteIds.length * 20);
+
+  String get studentLevelTitle {
+    final xp = totalXp;
+    if (xp >= 1200) return 'AIR Contender';
+    if (xp >= 700) return 'Consistent Pro';
+    if (xp >= 350) return 'Rising Scholar';
+    return 'Starter';
+  }
+
+  final Set<String> _solvedDppIds = {'dpp-1', 'dpp-3'};
+  Set<String> get solvedDppIds => _solvedDppIds;
+
+  bool isDppSolved(String dppId) => _solvedDppIds.contains(dppId);
+
+  void toggleDppSolved(String dppId) {
+    triggerHaptic(_solvedDppIds.contains(dppId) ? 'light' : 'medium');
+    if (_solvedDppIds.contains(dppId)) {
+      _solvedDppIds.remove(dppId);
+    } else {
+      _solvedDppIds.add(dppId);
+      final now = DateTime.now();
+      _dppHistory.putIfAbsent(_dayKey(now), () => <String>{}).add(dppId);
+      _recordActivity(now);
+    }
+    notifyListeners();
+  }
+
+  final Set<String> _dismissedNotificationIds = {};
+
+  final List<AppNotification> _notifications = [
+    AppNotification(
+      id: 'notif-1',
+      title: 'Live Classes · Coming Soon',
+      body:
+          'Interactive live classes with polls & chat are launching soon. Recorded lectures are ready now!',
+      category: 'Upcoming',
+      timeAgo: 'New',
+      targetTab: 1,
+    ),
+    AppNotification(
+      id: 'notif-2',
+      title: 'All India Live Test #09 Open',
+      body: 'Register & attempt Sunday 10 AM mock to get your predicted AIR.',
+      category: 'Tests',
+      timeAgo: '1h ago',
+      targetTab: 2,
+    ),
+    AppNotification(
+      id: 'notif-3',
+      title: 'New DPP #14 Uploaded',
+      body: '10 curated JEE Main numericals with video hints are ready.',
+      category: 'DPP',
+      timeAgo: '3h ago',
+      targetTab: 3,
+    ),
+    AppNotification(
+      id: 'notif-4',
+      title: 'PYQ Analysis Ready',
+      body:
+          'Your last score (11/16 · 75% accuracy) is now compared with toppers.',
+      category: 'Tests',
+      timeAgo: '1d ago',
+      targetTab: 2,
+      isRead: true,
+    ),
+    AppNotification(
+      id: 'notif-5',
+      title: '14-Day Streak Milestone 🔥',
+      body: 'Keep studying today to protect your 2-week consistency streak!',
+      category: 'Batch',
+      timeAgo: '2d ago',
+      targetTab: 4,
+      isRead: true,
+    ),
+  ];
+  List<AppNotification> get notifications => List.unmodifiable(_notifications);
+  int get unreadNotificationCount =>
+      _notifications.where((n) => !n.isRead).length;
+
+  void markNotificationRead(String id) {
+    final idx = _notifications.indexWhere((n) => n.id == id);
+    if (idx == -1 || _notifications[idx].isRead) return;
+    triggerHaptic('light');
+    _notifications[idx] = _notifications[idx].copyWith(isRead: true);
+    notifyListeners();
+  }
+
+  void markAllNotificationsRead() {
+    if (unreadNotificationCount == 0) return;
+    triggerHaptic('medium');
+    for (var i = 0; i < _notifications.length; i++) {
+      if (!_notifications[i].isRead) {
+        _notifications[i] = _notifications[i].copyWith(isRead: true);
+      }
+    }
+    notifyListeners();
+  }
+
+  void clearNotification(String id) {
+    triggerHaptic('light');
+    _dismissedNotificationIds.add(id);
+    _notifications.removeWhere((n) => n.id == id);
+    notifyListeners();
+  }
+
+  int get streakDays {
+    var day = DateTime.now();
+    if (!hasStudyActivity(day)) day = day.subtract(const Duration(days: 1));
+    var streak = 0;
+    while (streak < 366 && hasStudyActivity(day)) {
+      streak++;
+      day = day.subtract(const Duration(days: 1));
+    }
+    return streak;
+  }
+
+  String get userInitials {
+    final parts = _userName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'P1';
+    if (parts.length == 1) return parts[0].substring(0, 1).toUpperCase();
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  void toggleTheme([bool? dark]) {
+    final targetDark = dark ?? !isDark;
+    setThemeMode(targetDark ? ThemeMode.dark : ThemeMode.light);
+  }
+
+  void signIn({String? name, required String email}) {
+    if (name != null && name.trim().isNotEmpty) {
+      _userName = name.trim();
+    } else if (email.contains('@')) {
+      final raw = email
+          .split('@')
+          .first
+          .replaceAll(RegExp(r'[._0-9]+'), ' ')
+          .trim();
+      if (raw.isNotEmpty) {
+        _userName = raw
+            .split(RegExp(r'\s+'))
+            .map(
+              (w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}',
+            )
+            .join(' ');
+      }
+    }
+    _userEmail = email.trim().isEmpty ? 'aarav.prep@gmail.com' : email.trim();
+    _isAuthenticated = true;
+    pdfs.refresh();
+    _tabIndex = 0;
+    _syncReminders();
+    notifyListeners();
+  }
+
+  void signOut() {
+    pdfs.clearSession();
+    if (_remindersEnabled) RevisionReminders.refresh(const [], isHindi);
+    _isAuthenticated = false;
+    notifyListeners();
+  }
+
+  void setTab(int index) {
+    if (_tabIndex == index) return;
+    triggerHaptic('select');
+    _tabIndex = index;
+    notifyListeners();
+  }
+
+  void selectExam(String examId) {
+    if (_selectedExamId == examId) return;
+    triggerHaptic('select');
+    _selectedExamId = examId;
+    notifyListeners();
+  }
+
+  bool isEnrolled(String batchId) => batchId=='sprint-free' ? _enrolledBatchIds.contains(batchId) : pdfs.allowed(batchId);
+
+  void toggleEnroll(String batchId) {
+    if (batchId!='sprint-free'||_enrolledBatchIds.contains(batchId)) {
+      return;
+    }
+    triggerHaptic('medium');
+    _enrolledBatchIds.add(batchId);
+    notifyListeners();
+  }
+
+  bool isLectureCompleted(String lectureId) =>
+      _completedLectureIds.contains(lectureId);
+
+  void toggleLectureCompleted(String lectureId) {
+    triggerHaptic('light');
+    if (_completedLectureIds.contains(lectureId)) {
+      _completedLectureIds.remove(lectureId);
+    } else {
+      _completedLectureIds.add(lectureId);
+      _recordActivity(DateTime.now());
+    }
+    notifyListeners();
+  }
+
+  double batchProgress(BatchCourse batch) {
+    if (batch.lectures.isEmpty) return 0;
+    final done = batch.lectures
+        .where((l) => _completedLectureIds.contains(l.id))
+        .length;
+    return done / batch.lectures.length;
+  }
+
+  Future<Map<String, dynamic>> standings(MockTest test, TestAttempt a) async {
+    if (a.accountId == null || a.accountId != localProfile) {
+      return {
+        'error':
+            'Ranking is available for new Real Exam attempts on this profile.',
+      };
+    }
+    if (a.mode != 'exam' ||
+        test.id.startsWith('mistakes-') ||
+        test.id.startsWith('ai-test-') ||
+        test.id.startsWith('gen-')) {
+      return {'error': 'Only Real Exam attempts on shared papers are ranked.'};
+    }
+    try {
+      final envelope = await rankingAccount.signed({
+        'testId': test.id,
+        'responses': [
+          for (final (i, q) in test.questions.indexed)
+            switch (q.type) {
+              QuestionType.numeric => double.tryParse(
+                a.numericAnswers[i] ?? '',
+              ),
+              QuestionType.multiCorrect => a.multiAnswers[i]?.toList(),
+              QuestionType.mcq => a.answers[i],
+            },
+        ],
+      });
+      final res = await _api.postJson(
+        '/api/standings',
+        envelope,
+        timeout: const Duration(seconds: 8),
+      );
+
+      return res.data ??
+          {
+            'error':
+                'Could not reach the leaderboard. Your result is saved on this device.',
+          };
+    } catch (_) {
+      return {
+        'error':
+            'Could not access your ranking account. Unlock the device and retry.',
+      };
+    }
+  }
+
+  RankingAccount get rankingAccount => RankingAccount(userEmail);
+
+  void addAttempt(TestAttempt attempt) {
+    _attempts.insert(0, attempt);
+    _recordActivity(attempt.completedAt);
+    if (attempt.violations > 0) {
+      _api.postJson('/api/flags', {
+        'name': _userName,
+        'email': _userEmail,
+        'test': attempt.testTitle,
+        'reason': '${attempt.violations} Proctoring Warning(s)',
+      });
+    }
+    notifyListeners();
+  }
+
+  TestAttempt? latestAttemptFor(String testId) {
+    for (final a in _attempts) {
+      if (a.testId == testId) return a;
+    }
+    return null;
+  }
+
+  void toggleUpvote(String doubtId) {
+    final idx = _doubts.indexWhere((d) => d.id == doubtId);
+    if (idx == -1) return;
+    triggerHaptic('light');
+    final already = _upvotedDoubtIds.contains(doubtId);
+    if (already) {
+      _upvotedDoubtIds.remove(doubtId);
+      _doubts[idx] = _doubts[idx].copyWith(upvotes: _doubts[idx].upvotes - 1);
+    } else {
+      _upvotedDoubtIds.add(doubtId);
+      _doubts[idx] = _doubts[idx].copyWith(upvotes: _doubts[idx].upvotes + 1);
+    }
+    notifyListeners();
+  }
+
+  void postDoubt({required String subject, required String question}) {
+    final q = question.trim();
+    if (q.isEmpty) return;
+    triggerHaptic('medium');
+    _doubts.insert(
+      0,
+      DoubtItem(
+        id: 'd-${DateTime.now().millisecondsSinceEpoch}',
+        author: _userName,
+        authorInitials: userInitials,
+        subject: subject,
+        question: q,
+        answer:
+            'Posted to $subject mentors! Expected detailed video & step-by-step solution within 15 minutes.',
+        answeredBy: 'PaperOne Doubt Engine',
+        timeAgo: 'Just now',
+        upvotes: 1,
+        isResolved: false,
+      ),
+    );
+    notifyListeners();
+    _api.postJson('/api/doubts', {
+      'author': _userName,
+      'subject': subject,
+      'question': q,
+    });
+  }
+
+  bool isNoteSaved(String noteId) => _bookmarkedNoteIds.contains(noteId);
+
+  void toggleNoteSaved(String noteId) {
+    triggerHaptic('light');
+    if (_bookmarkedNoteIds.contains(noteId)) {
+      _bookmarkedNoteIds.remove(noteId);
+    } else {
+      _bookmarkedNoteIds.add(noteId);
+    }
+    notifyListeners();
+  }
+}
+
+class AppStateScope extends InheritedNotifier<AppState> {
+  const AppStateScope({
+    super.key,
+    required AppState state,
+    required super.child,
+  }) : super(notifier: state);
+
+  static AppState of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<AppStateScope>();
+    assert(scope != null, 'AppStateScope not found in context');
+    return scope!.notifier!;
+  }
+}

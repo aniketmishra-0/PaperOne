@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: softprep-server
+    runtime: docker
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: softprep-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: DB_PATH
+        value: /app/data/softprep.sqlite
+      - key: OPENROUTER_MODEL
+        value: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: ADMIN_PIN
+        sync: false

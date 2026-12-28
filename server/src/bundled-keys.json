@@ -1,0 +1,312 @@
+{
+  "test-jee-live": [
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 3.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-ssc-full": [
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-pyq-2025": [
+    {
+      "correctIndex": 0.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-sectional-phy": [
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-neet-grand": [
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-ssc-chsl-pyq": [
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-ssc-mts-drill": [
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 3.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "test-upsc-polity": [
+    {
+      "correctIndex": 1.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 4.0,
+      "negativeMarks": 1.0
+    }
+  ],
+  "milestone-test-02": [
+    {
+      "correctIndex": 0.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 0.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 3.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 2.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    },
+    {
+      "correctIndex": 1.0,
+      "marks": 1.0,
+      "negativeMarks": 0.0
+    }
+  ],
+  "banking-simulator-01": [
+    {
+      "correctIndex": 1,
+      "marks": 1,
+      "negativeMarks": 0.25
+    },
+    {
+      "correctIndex": 2,
+      "marks": 1,
+      "negativeMarks": 0.25
+    },
+    {
+      "correctIndex": 2,
+      "marks": 1,
+      "negativeMarks": 0.25
+    }
+  ],
+  "railway-simulator-01": [
+    {
+      "correctIndex": 3,
+      "marks": 1,
+      "negativeMarks": 0.3333333333333333
+    },
+    {
+      "correctIndex": 0,
+      "marks": 1,
+      "negativeMarks": 0.3333333333333333
+    },
+    {
+      "correctIndex": 1,
+      "marks": 1,
+      "negativeMarks": 0.3333333333333333
+    }
+  ],
+  "jee-simulator-01": [
+    {
+      "correctIndex": 0,
+      "marks": 4,
+      "negativeMarks": 1,
+      "numericAnswer": 6
+    }
+  ]
+}

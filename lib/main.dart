@@ -1,0 +1,119 @@
+import 'services/paper_media.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'screens/auth_screen.dart';
+import 'screens/cohort_onboarding_screen.dart';
+import 'screens/main_shell.dart';
+import 'state/app_state.dart';
+import 'theme/soft_theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  try {
+    await PaperMedia.init();
+  } catch (_) {
+    /* Downloads can retry on demand. */
+  }
+  runApp(const PaperOneApp());
+}
+
+class PaperOneApp extends StatefulWidget {
+  const PaperOneApp({super.key});
+
+  @override
+  State<PaperOneApp> createState() => _PaperOneAppState();
+}
+
+class _PaperOneAppState extends State<PaperOneApp> with WidgetsBindingObserver {
+  final AppState _state = AppState();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _state.isAuthenticated && !_state.pdfs.loading) {
+      _state.pdfs.refresh();
+    }
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (_state.themeMode == ThemeMode.system && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _state.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppStateScope(
+      state: _state,
+      child: ListenableBuilder(
+        listenable: _state,
+        builder: (context, _) {
+          final isDark = _state.isDark;
+          final palette = isDark ? SoftPalette.dark : SoftPalette.light;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            ),
+            child: SoftPaletteScope(
+              palette: palette,
+              child: MaterialApp(
+                title: 'PaperOne',
+                debugShowCheckedModeBanner: false,
+                scrollBehavior: const NativeScrollBehavior(),
+                theme: buildSoftTheme(SoftPalette.light),
+                darkTheme: buildSoftTheme(SoftPalette.dark),
+                themeMode: _state.themeMode,
+                builder: (context, child) {
+                  final keyboardOpen =
+                      MediaQuery.viewInsetsOf(context).bottom > 0;
+                  final body = child ?? const SizedBox.shrink();
+                  if (!keyboardOpen) return body;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                    child: body,
+                  );
+                },
+                home: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 360),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: !_state.hasChosenCohort
+                      ? const CohortOnboardingScreen(key: ValueKey('cohort'))
+                      : (_state.isAuthenticated
+                            ? const MainShell(key: ValueKey('main'))
+                            : const AuthScreen(key: ValueKey('auth'))),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
