@@ -153,6 +153,17 @@ class BatchPdfShelf extends StatefulWidget {
 
 class _BatchPdfShelfState extends State<BatchPdfShelf> {
   String? selected;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final store = AppStateScope.of(context).pdfs;
+      if (!store.loading) store.refresh();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppStateScope.of(context);
