@@ -91,7 +91,10 @@ export function Materials() {
               onChange={(e) => {
                 const f = e.target.files?.[0]
                 upload(f)
-                write(f?.name.replace(/\.pdf$/i, '').slice(0, 120) || '')
+                const previousName = file?.name.replace(/\.pdf$/i, '').slice(0, 120)
+                if (!title.trim() || title === previousName) {
+                  write(f?.name.replace(/\.pdf$/i, '').slice(0, 120) || '')
+                }
               }}
             />
           </Field>
