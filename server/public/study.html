@@ -1557,10 +1557,18 @@
       }, 1000);
     }
 
-    function beginProctoredExam(testId) {
+    function beginProctoredExam(testId, replaceSaved = false) {
       if (!preTestAgreed) { toast('Please agree to the exam instructions first'); return; }
       const raw = ALL_TESTS.find(t => t.id === testId);
       if (!raw || testAccess(raw)!=='open') return;
+      if (savedMock && !replaceSaved) {
+        if (savedMock.testId === testId) return resumeSavedMock();
+        openModal(`<h3 class="text-lg font-semibold">${tr('Replace unfinished test?', 'अधूरा टेस्ट बदलें?')}</h3>
+          <p class="mt-2">${tr('Starting this test will discard your saved answers.', 'नया टेस्ट शुरू करने से पुराने जवाब हट जाएँगे।')}</p>
+          <button class="primary-action w-full mt-4" onclick="closeModal();beginProctoredExam(preTest.id,true)">${tr('Start new test','नया टेस्ट शुरू करें')}</button>
+          <button class="w-full py-3 mt-1" onclick="closeModal()">${tr('Keep saved answers','जवाब सुरक्षित रखें')}</button>`);
+        return;
+      }
       const order = raw.qs.map((_, i) => i);
       if (proctorPolicy.shuffleQuestions) order.sort(() => Math.random() - 0.5);
       const test = { ...raw, order, qs: order.map(i => raw.qs[i]) };
