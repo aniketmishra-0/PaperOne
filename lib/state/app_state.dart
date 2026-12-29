@@ -588,6 +588,23 @@ class AppState extends ChangeNotifier {
   List<MockTest> get catalogTests =>
       layout.tests(allTests, savedTestSession?['testId']?.toString());
 
+  Iterable<MockTest> batchPapers(String examId) {
+    // Downloads can include drills saved before their first attempt.
+    final personalIds = _customTests.map((test) => test.id).toSet();
+    final generated = RegExp(r'^(gen|ai-test)-[0-9]+$');
+    final published = [
+      ?_sessionPaper,
+      ..._remoteTests,
+      for (final test in _downloads)
+        if (!personalIds.contains(test.id) && !generated.hasMatch(test.id)) test,
+      MilestoneTest02.test,
+      ...MockData.mockTests,
+    ];
+    final seen = <String>{};
+    final papers = published.where((test) => seen.add(test.id) && test.examId == examId);
+    return layout.tests(papers.toList(), null);
+  }
+
   Future<void> refreshLayout() async {
     final origin = serverUrl;
     final next = StudentLayout.parse(await _api.getJson('/api/layout'));

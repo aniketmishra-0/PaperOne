@@ -55,7 +55,7 @@ const pages = new Map<string, {modified:number, content:Promise<Buffer>}>();
 export async function htmlResponse(c: Context, path: string) {
   const file = Bun.file(path);
   if (!await file.exists()) return c.notFound();
-  const headers = new Headers({'Content-Type':'text/html; charset=utf-8', Vary:'Accept-Encoding'});
+  const headers = new Headers({'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-cache', Vary:'Accept-Encoding'});
   const accepts = c.req.header('accept-encoding')?.split(',') ?? [];
   if (!accepts.some(item => /^br$/i.test(item.trim()))) return new Response(file, {headers});
   let page = pages.get(path);

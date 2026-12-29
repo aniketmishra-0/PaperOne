@@ -355,6 +355,9 @@
     .catalog .course {padding:9px;text-align:left;width:100%}
     .course-copy {display:grid;gap:16px;padding:16px 10px 10px}
     .study-body {padding:19px;min-width:0;overflow-wrap:anywhere}
+    .lesson-subjects {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+    .lesson-plan select {background:var(--surface);color:var(--text);max-width:65%;font-weight:650;padding:8px 0}
+    .lesson-plan small {white-space:nowrap}
     .test-tile {position:relative}
     .test-tile .tile-link {position:absolute;inset:0;border-radius:inherit}
     .test-tile .analysis {position:relative;z-index:1;text-align:left;font-size:13px;font-weight:650;text-decoration:underline}
@@ -716,8 +719,8 @@
       el.textContent = value;
       return el.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#39;');
     }
-    function examTests() {
-      return listedPapers().filter(t => t.exam === selectedExam);
+    function examTests(exam = selectedExam) {
+      return listedPapers().filter(t => t.exam === exam);
     }
     function openExamTests() {
       testCat = 'all';
@@ -1230,6 +1233,7 @@
       catalogScroll=window.scrollY;
       batchFromHome = activeTab === 'home';
       activeBatchId = batchId;
+      lessonSubject = lessonChapter = '';
       batchTab = tab;
       setTab('batches');
       refreshPdfs();
@@ -1425,6 +1429,8 @@
         <button onclick="solveDoubt(this)" class="w-full py-3 rounded-full text-[13px] font-extrabold on-accent cursor-pointer" style="background:var(--accent)">Solve Step-by-Step →</button>`);
     }
     let batchFilter = 'all', batchQuery = '';
+    let lessonSubject = '', lessonChapter = '';
+    let briefingScroll = 0;
     let activeBatchId = null, batchTab = 'lectures';
     let playerState = null; // { batchId, lecId, playing, pct, speed }
     let testCat = 'all', onlyExamTests = true;
@@ -1515,9 +1521,13 @@
       } catch {}
     }
 
+    function rememberExamOrigin() {
+      if (activeResult && activeBatchId) return;
+      briefingOrigin = activeTab;
+      briefingScroll = window.scrollY;
+    }
     function openTestBriefing(testId) {
-      briefingOrigin=activeTab==='home'?'home':'tests';
-      catalogScroll=window.scrollY;
+      rememberExamOrigin();
       syncFromAdminPortal();
       const t = ALL_TESTS.find(x => x.id === testId);
       if (!t) return;
@@ -1551,10 +1561,18 @@
       }, 1000);
     }
 
-    function beginProctoredExam(testId) {
+    function beginProctoredExam(testId, replaceSaved = false) {
       if (!preTestAgreed) { toast('Please agree to the exam instructions first'); return; }
       const raw = ALL_TESTS.find(t => t.id === testId);
       if (!raw || testAccess(raw)!=='open') return;
+      if (savedMock && !replaceSaved) {
+        if (savedMock.testId === testId) return resumeSavedMock();
+        openModal(`<h3 class="text-lg font-semibold">${tr('Replace unfinished test?', 'अधूरा टेस्ट बदलें?')}</h3>
+          <p class="mt-2">${tr('Starting this test will discard your saved answers.', 'नया टेस्ट शुरू करने से पुराने जवाब हट जाएँगे।')}</p>
+          <button class="primary-action w-full mt-4" onclick="closeModal();beginProctoredExam(preTest.id,true)">${tr('Start new test','नया टेस्ट शुरू करें')}</button>
+          <button class="w-full py-3 mt-1" onclick="closeModal()">${tr('Keep saved answers','जवाब सुरक्षित रखें')}</button>`);
+        return;
+      }
       const order = raw.qs.map((_, i) => i);
       if (proctorPolicy.shuffleQuestions) order.sort(() => Math.random() - 0.5);
       const test = { ...raw, order, qs: order.map(i => raw.qs[i]) };
@@ -1575,6 +1593,7 @@
       if (!savedMock) return;
       let test = ALL_TESTS.find(t => t.id === savedMock.testId);
       if (!test) { clearSavedMock(); renderTab(); return; }
+      if (!preTest) rememberExamOrigin();
       activeTab = 'tests';
       renderNav(activeTab);
       const order = savedMock.order;
@@ -1834,7 +1853,7 @@
     }
 
     /* ---------- BATCH PLAYER ---------- */
-    function openBatch(id) { refreshPdfs(); catalogScroll=window.scrollY; batchFromHome = false; activeBatchId = id; batchTab = 'lectures'; renderTab(); window.scrollTo(0,0); }
+    function openBatch(id) { lessonSubject = lessonChapter = ''; refreshPdfs(); catalogScroll=window.scrollY; batchFromHome = false; activeBatchId = id; batchTab = 'lectures'; renderTab(); window.scrollTo(0,0); }
     for (const batch of BATCHES) {
       batch.enrolled = batch.free ? batch.enrolled || safeGet('softprep_enrolled_'+batch.id)==='true' : canReadPaid(batch.id);
       for (const lesson of batch.lectures) {
@@ -2060,6 +2079,7 @@
       const test = ALL_TESTS.find(t => t.id === testId);
       const a = attempts[testId];
       if (!test || !a) return;
+      rememberExamOrigin();
       activeTab = 'tests';
       activeTest = null;
       activeResult = { test, ...a };
@@ -2262,6 +2282,44 @@
       toast(tr('Enrolled in ','बैच में शामिल हुए · ')+batch.title);
       renderTab();
     }
+    function publishedPapers(batch) {
+      return examTests(batch.exam).filter(t => !t.unlisted && (!t.isCustom || syncedIds.has(t.id)));
+    }
+    function batchPapers(batch) {
+      const papers = publishedPapers(batch);
+      return `<h3>${escapeText(batch.exam.toUpperCase())} · ${tr('Test series','टेस्ट सीरीज़')}</h3>
+        ${papers.map(testCard).join('') || tr('No tests published for this exam yet.', 'अभी इस परीक्षा के लिए कोई टेस्ट नहीं है।')}`;
+    }
+    function batchLessons(b) {
+      const subjects = [...new Set(b.lectures.map(l => l.subject))];
+      const filtered = b.lectures.filter(l => !lessonSubject || lessonSubject === l.subject);
+      const chapters = [...new Set(filtered.map(l => l.ch))];
+      const lessons = filtered.filter(l => !lessonChapter || lessonChapter === l.ch);
+      const completed = lessons.filter(l => l.done).length;
+      return `<section class="soft-card study-body lesson-plan">
+        ${subjects.length > 1 ? `<div class="lesson-subjects">
+          ${['', ...subjects].map(subject => `<button class="result-filter ${lessonSubject===subject?'soft-raised':''}"
+            aria-pressed="${lessonSubject===subject}" value="${escapeText(subject)}"
+            onclick="lessonSubject=this.value;lessonChapter='';renderTab()">${escapeText(subject || tr('All subjects','सभी विषय'))}</button>`).join('')}
+        </div>` : ''}
+        <div class="pair">
+          ${chapters.length > 1 ? `<select aria-label="${tr('Chapter','अध्याय')}" onchange="lessonChapter=this.value;renderTab()">
+            <option value="">${tr('All chapters','सभी अध्याय')} (${chapters.length})</option>
+            ${chapters.map(ch => `<option ${lessonChapter===ch?'selected':''}>${escapeText(ch)}</option>`).join('')}
+          </select>` : `<strong>${escapeText(chapters[0] || tr('No classes yet','अभी कोई क्लास नहीं है'))}</strong>`}
+          <small>${completed}/${lessons.length} ${tr('complete','पूरे')}</small>
+        </div>
+        ${progressTrack(100 * completed / Math.max(1, lessons.length))}
+      </section>` + lessons.map(l => `<button onclick="openPlayer('${b.id}','${l.id}')" class="w-full text-left soft-card soft-tap rounded-[24px] p-4 flex items-center gap-3 cursor-pointer">
+                <div class="soft-well w-11 h-11 rounded-full flex items-center justify-center shrink-0" style="color:${l.done?'var(--success)':'var(--accent)'}">${l.done?ICONS.check(18):ICONS.play(14,'var(--accent)')}</div>
+                <div class="flex-1 min-w-0">
+                  <div class="text-[11px] font-bold ${l.live?'accent-text':'muted-text'}">${l.live?tr('Upcoming · ','आगामी · '):''}${escapeText(l.subject)} · ${escapeText(l.ch)}</div>
+                  <div class="text-[14px] font-bold main-text">${l.title}</div>
+                  <div class="text-[11.5px] sub-text">${l.dur} · ${l.done?tr("Completed","पूरा हुआ"):tr("Lecture","लेक्चर")}</div>
+                </div>
+                ${ICONS.chevR(16,'var(--muted)')}
+              </button>`).join('');
+    }
     function batchCard(b,detail=false) {
       const percent=Math.round(b.lectures.filter(l=>l.done).length/Math.max(1,b.lectures.length)*100);
       const action=b.enrolled?tr('Open batch','बैच खोलें'):tr('View batch','विवरण देखें');
@@ -2273,7 +2331,7 @@
             </div>
             <p class="mt-1">${detail?b.sub:b.students+' '+tr('learners','विद्यार्थी')}</p>
           </div>
-          ${metrics([[b.lectures.length,tr('Lectures','लेक्चर')],[b.dpps,'DPPs'],[b.tests,tr('Tests','टेस्ट')]])}
+          ${metrics([[b.lectures.length,tr('Lectures','लेक्चर')],[b.lectures.length,'DPPs'],[publishedPapers(b).length,tr('Tests','टेस्ट')]])}
           ${b.enrolled?`<div><div class="pair text-[13px]"><small>${tr('Batch progress','बैच की प्रगति')}</small><b>${percent}%</b></div>${progressTrack(percent)}</div>`:''}
           ${detail ? (b.enrolled?'':`<button onclick="enrollBatch('${b.id}')" class="primary-action soft-tap">
             ${b.free?tr('Enroll for free','मुफ़्त जुड़ें'):tr('Buy batch','बैच खरीदें')+' · ₹'+b.price}${ICONS.arrowR(17)}</button>`)
@@ -2411,10 +2469,22 @@
         <button class="primary-action w-full mt-4" onclick="clearSavedMock();closeModal();renderTab()">${tr('Discard','हटाएँ')}</button>
         <button class="w-full py-3 mt-1" onclick="closeModal()">${tr('Keep','रखें')}</button>`);
     }
+    function closeExam() {
+      if (activeTest) {
+        persistMock();
+        clearTestTimer();
+        disableProctoringGuards();
+        activeTest = null;
+      }
+      activeResult = null;
+      window._resTab = 'result';
+      if (activeBatchId && briefingOrigin === 'batches') return backFromBriefing();
+      renderTab();
+    }
     function backFromBriefing(){
       preTest=null;
       setTab(briefingOrigin);
-      window.scrollTo(0,catalogScroll);
+      window.scrollTo(0,briefingScroll);
     }
     function backFromBatch(){
       activeBatchId=null;
@@ -2425,7 +2495,8 @@
       const bySubject=new Map(), schemes=new Map();
       for(const q of t.qs) {
         const subject=q.subj||tr('General','सामान्य');
-        const row=bySubject.get(subject)||{count:0,marks:0};
+        const row=bySubject.get(subject)||{count:0,marks:0,chapters:new Set()};
+        if (q.chapter?.trim()) row.chapters.add(q.chapter.trim());
         const points=Number(q.marks??4), penalty=Number(q.negativeMarks??1);
         row.count++; row.marks+=points; bySubject.set(subject,row);
         const key=points+'/'+penalty;
@@ -2444,6 +2515,10 @@
             <div class="py-5 px-1">
               ${metrics([[t.qs.length,tr('Questions','प्रश्न')],[t.mins+' min',tr('Duration','समय')],[t.marks,tr('Marks','अंक')]])}
             </div>
+            ${attempts[t.id]?`<div class="soft-well pair rounded-[22px] p-4 mb-3">
+              <strong>${tr('Last score','पिछला स्कोर')}</strong>
+              <b>${Number(attempts[t.id].score)} / ${Number(attempts[t.id].total)}</b>
+            </div>`:''}
             ${t.desc?`<div class="px-3 pb-3"><h3>${tr('About this test','परीक्षा के बारे में')}</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px">${escapeText(t.desc)}</p></div>`:''}
           </section>
           <div class="catalog-stack exam-info">
@@ -2452,6 +2527,7 @@
               <table class="pattern">
                 <thead><tr><th>${tr('Subject','विषय')}</th><th>${tr('Qs','प्रश्न')}</th><th>${tr('Marks','अंक')}</th></tr></thead>
                 <tbody>${[...bySubject].map(([subject,data])=>`<tr><td>${escapeText(subject)}
+                  ${data.chapters.size?`<small class="block sub-text">${escapeText([...data.chapters].join(' · '))}</small>`:''}
                   ${t.subjectCutoffs?.[subject]!=null?`<small class="block">${tr('Cutoff','कटऑफ')} ${Number(t.subjectCutoffs[subject])}</small>`:''}</td>
                   <td>${data.count}</td><td>${+data.marks.toFixed(2)}</td></tr>`).join('')}</tbody>
               </table>
@@ -2575,17 +2651,9 @@
           <div class="study-layout detail-layout">
             ${batchCard(b,true)}
             <div class="catalog-stack">
-              ${catalogTabs([['lectures',tr('Lectures','लेक्चर')],['dpp','DPP'],['notes',tr('Notes','नोट्स')]],batchTab,'batchTab')}
-          ${batchTab === 'lectures'
-            ? b.lectures.map(l => `<button onclick="openPlayer('${b.id}','${l.id}')" class="w-full text-left soft-card soft-tap rounded-[24px] p-4 flex items-center gap-3 cursor-pointer">
-                <div class="soft-well w-11 h-11 rounded-full flex items-center justify-center shrink-0" style="color:${l.done?'var(--success)':'var(--accent)'}">${l.done?ICONS.check(18):ICONS.play(14,'var(--accent)')}</div>
-                <div class="flex-1 min-w-0">
-                  <div class="text-[11px] font-bold ${l.live?'accent-text':'muted-text'}">${l.live?tr('Upcoming · ','आगामी · '):''}${l.ch}</div>
-                  <div class="text-[14px] font-bold main-text">${l.title}</div>
-                  <div class="text-[11.5px] sub-text">${l.dur} · ${l.done?tr("Completed","पूरा हुआ"):tr("Lecture","लेक्चर")}</div>
-                </div>
-                ${ICONS.chevR(16,'var(--muted)')}
-              </button>`).join('')
+              ${catalogTabs([['lectures',tr('Lectures','लेक्चर')],['dpp','DPP'],['notes',tr('Notes','नोट्स')],['tests',tr('Tests','टेस्ट')]],batchTab,'batchTab')}
+              ${batchTab === 'lectures' ? batchLessons(b)
+            : batchTab === 'tests' ? batchPapers(b)
             : !b.free && !canReadPaid(b.id)
             ? `<button class="primary-action" onclick="enrollBatch('${b.id}')">Unlock batch · ₹${b.price}</button>`
             : batchTab === 'dpp'
@@ -2623,7 +2691,7 @@
         const isLast = qIdx === test.qs.length - 1;
         body.innerHTML = `<div class="exam-columns"><div class="exam-work q-enter">
           <div class="exam-header flex items-center gap-1.5">
-            <button aria-label="Leave exam" onclick="clearTestTimer();disableProctoringGuards();activeTest=null;renderTab();" class="soft-btn-circle w-9 h-9 rounded-full flex items-center justify-center main-text cursor-pointer shrink-0">${ICONS.close(16)}</button>
+            <button aria-label="Leave exam" onclick="closeExam()" class="soft-btn-circle w-9 h-9 rounded-full flex items-center justify-center main-text cursor-pointer shrink-0">${ICONS.close(16)}</button>
             <div class="soft-well px-2.5 py-1.5 rounded-full flex items-center gap-1 text-[12px] font-extrabold main-text tabular-nums shrink-0">
               <span class="accent-text">${ICONS.timer(13,'var(--accent)')}</span>
               <span id="mock-clock">${formatClock(Math.max(0, secsLeft))}</span>
@@ -2711,7 +2779,7 @@
         });
         body.innerHTML = `<div class="fade-up space-y-4">
           <div class="flex items-center gap-3">
-            <button onclick="activeResult=null;window._resTab='result';renderTab();" class="soft-btn-circle w-11 h-11 rounded-full flex items-center justify-center main-text cursor-pointer">${ICONS.arrowL()}</button>
+            <button onclick="closeExam()" class="soft-btn-circle w-11 h-11 rounded-full flex items-center justify-center main-text cursor-pointer">${ICONS.arrowL()}</button>
             <div class="flex-1 min-w-0">
               <h2 class="text-[19px] font-extrabold main-text">Test Analysis</h2>
               <p class="text-[11.5px] muted-text">${escapeText(t.attempts)} students attempted</p>

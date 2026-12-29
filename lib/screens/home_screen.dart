@@ -705,7 +705,7 @@ class _CompactBatchCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '${batch.facultyName} · ${batch.testCount} tests · ${batch.dppCount} DPPs',
+                  '${batch.facultyName} · ${AppStateScope.of(context).batchPapers(batch.examId).length} tests · ${batch.lectures.where((l) => l.hasDpp).length} DPPs',
                   style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -57,6 +57,7 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
     final app = AppStateScope.of(context);
     final hi = app.isHindi;
     final t = widget.test;
+    final attempt = app.latestAttemptFor(t.id);
     final mediaCount = PaperMedia.urls(t).length;
     final offline = app.downloaded(t);
     final restricted =
@@ -230,6 +231,15 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
                         ),
                       ),
                       const SizedBox(height: 18),
+                      if (attempt != null) ...[
+                        section(hi ? 'पिछला स्कोर' : 'Last score', [
+                          Text(
+                            '${formatMarks(attempt.score)} / ${formatMarks(attempt.totalMarks)}',
+                            style: theme.headlineSmall?.copyWith(color: p.accent),
+                          ),
+                        ]),
+                        const SizedBox(height: 18),
+                      ],
                       if (t.description.isNotEmpty) ...[
                         section(hi ? 'परीक्षा के बारे में' : 'About this test', [
                           const SizedBox(height: 10),
@@ -382,6 +392,10 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
                               ),
                             ),
                             detail: [
+                              ...entry.value
+                                  .map((q) => q.chapter.trim())
+                                  .where((chapter) => chapter.isNotEmpty)
+                                  .toSet(),
                               if (timed && limits?[entry.key] != null)
                                 '${limits![entry.key]} min',
                               if (t.subjectCutoffs?[entry.key] != null)

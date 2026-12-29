@@ -200,14 +200,6 @@ class _TestsScreenState extends State<TestsScreen> {
     }).toList();
   }
 
-  String _formatCountdown(DateTime unlockAt) {
-    final diff = unlockAt.difference(DateTime.now());
-    if (diff.isNegative) return 'Unlocked';
-    if (diff.inDays > 0) return 'Starts in ${diff.inDays}d ${diff.inHours % 24}h';
-    if (diff.inHours > 0) return 'Starts in ${diff.inHours}h ${diff.inMinutes % 60}m';
-    return 'Starts in ${diff.inMinutes.clamp(1, 59)}m';
-  }
-
   void _openSeriesSheet(BuildContext context, String seriesTitle, List<MockTest> items) {
     final p = SoftPalette.of(context);
     final app = AppStateScope.of(context);
@@ -278,7 +270,7 @@ class _TestsScreenState extends State<TestsScreen> {
                       shrinkWrap: true,
                       itemCount: items.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) => _buildTestCard(context, items[i], app, p),
+                      itemBuilder: (_, i) => ExamPaperCard(test: items[i]),
                     ),
                   ),
                 ],
@@ -379,166 +371,6 @@ class _TestsScreenState extends State<TestsScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildTestCard(BuildContext context, MockTest test, AppState app, SoftPalette p) {
-    final hi = app.isHindi;
-    final attempt = app.latestAttemptFor(test.id);
-    final pro = test.isPro && !app.hasPassPro;
-    final saved = app.savedTestSession;
-    final resume = saved?['testId'] == test.id;
-    final text = Theme.of(context).textTheme;
-    final type = switch (test.category) {
-      TestCategory.live => 'Live',
-      TestCategory.sectional => hi ? 'अभ्यास' : 'Drill',
-      TestCategory.fullMock => hi ? 'मॉक' : 'Full mock',
-      TestCategory.pyq => 'PYQ',
-    };
-    final meta = [type, test.subExam, test.tier].where((s) => s.isNotEmpty).join('  ·  ');
-    void open() {
-      FocusScope.of(context).unfocus();
-      if (test.isLocked) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_formatCountdown(test.unlockAt!))));
-      } else if (pro) {
-        _openPassProSheet(context);
-      } else {
-        Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => resume
-                ? MockTestScreen(test: test, resumeSession: saved)
-                : TestBriefingScreen(test: test),
-          ),
-        );
-      }
-    }
-
-    final action = test.isLocked
-        ? _formatCountdown(test.unlockAt!)
-        : pro
-        ? (hi ? 'अनलॉक' : 'Unlock')
-        : resume
-        ? (hi ? 'जारी रखें' : 'Resume')
-        : attempt != null
-        ? (hi ? 'दोबारा दें' : 'Retry')
-        : (hi ? 'विवरण देखें' : 'View details');
-    return SoftTap(
-      borderRadius: 27,
-      elevation: 0.8,
-      padding: const EdgeInsets.all(19),
-      onTap: open,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  meta.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    letterSpacing: 0.75,
-                    fontWeight: FontWeight.w800,
-                    color: p.textSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 7),
-              SoftChip(
-                label: test.isPro ? 'Pass Pro' : (hi ? 'मुफ़्त' : 'Free'),
-                icon: pro ? Icons.lock_outline_rounded : null,
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Text(test.title, style: text.titleLarge),
-          const SizedBox(height: 6),
-          Text(
-            test.description.isEmpty ? test.syllabusTag : test.description,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: text.bodySmall,
-          ),
-          const SizedBox(height: 15),
-          Wrap(
-            spacing: 15,
-            runSpacing: 8,
-            children: [
-              for (final item in [
-                (Icons.assignment_outlined, '${test.questions.length} ${hi ? "प्रश्न" : "Qs"}'),
-                (Icons.timer_outlined, '${test.durationMinutes} min'),
-                (Icons.outlined_flag_rounded, '${test.totalMarks} ${hi ? "अंक" : "marks"}'),
-              ])
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(item.$1, size: 16, color: p.textSecondary),
-                    const SizedBox(width: 4),
-                    Text(
-                      item.$2,
-                      style: text.bodySmall?.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          Divider(height: 1, color: p.divider),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: attempt == null
-                    ? Text(
-                        test.difficulty,
-                        style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-                      )
-                    : GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => TestResultScreen(test: test, attempt: attempt),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${formatMarks(attempt.score)} / ${formatMarks(attempt.totalMarks)}',
-                              style: text.titleMedium,
-                            ),
-                            Text(
-                              hi ? 'विश्लेषण' : 'Analysis',
-                              style: text.bodySmall?.copyWith(decoration: TextDecoration.underline),
-                            ),
-                          ],
-                        ),
-                      ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: CatalogAction(
-                    action,
-                    icon: test.isLocked
-                        ? Icons.schedule_rounded
-                        : pro
-                        ? Icons.lock_outline_rounded
-                        : Icons.arrow_forward_rounded,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -927,7 +759,7 @@ class _TestsScreenState extends State<TestsScreen> {
           ...tests.map(
             (test) => Padding(
               padding: const EdgeInsets.only(bottom: 16),
-              child: _buildTestCard(context, test, app, p),
+              child: ExamPaperCard(test: test),
             ),
           ),
         if (cohortAttempts.isNotEmpty) _WeakAreaCard(app: app, allTests: cohortTests),
@@ -935,16 +767,193 @@ class _TestsScreenState extends State<TestsScreen> {
       ],
     );
   }
+}
 
-  void _openPassProSheet(BuildContext context) {
-    final p = SoftPalette.of(context);
+class ExamPaperCard extends StatelessWidget {
+  const ExamPaperCard({super.key, required this.test});
+
+  final MockTest test;
+
+  String _formatCountdown(DateTime unlockAt) {
+    final diff = unlockAt.difference(DateTime.now());
+    if (diff.isNegative) return 'Unlocked';
+    if (diff.inDays > 0) return 'Starts in ${diff.inDays}d ${diff.inHours % 24}h';
+    if (diff.inHours > 0) return 'Starts in ${diff.inHours}h ${diff.inMinutes % 60}m';
+    return 'Starts in ${diff.inMinutes.clamp(1, 59)}m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final app = AppStateScope.of(context);
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: p.isDark ? 0.56 : 0.30),
-      builder: (_) => _PassProDialog(palette: p, app: app),
+    final p = SoftPalette.of(context);
+    final hi = app.isHindi;
+    final attempt = app.latestAttemptFor(test.id);
+    final pro = test.isPro && !app.hasPassPro;
+    final saved = app.savedTestSession;
+    final resume = saved?['testId'] == test.id;
+    final text = Theme.of(context).textTheme;
+    final type = switch (test.category) {
+      TestCategory.live => 'Live',
+      TestCategory.sectional => hi ? 'अभ्यास' : 'Drill',
+      TestCategory.fullMock => hi ? 'मॉक' : 'Full mock',
+      TestCategory.pyq => 'PYQ',
+    };
+    final meta = [type, test.subExam, test.tier].where((s) => s.isNotEmpty).join('  ·  ');
+    void open() {
+      FocusScope.of(context).unfocus();
+      if (test.isLocked) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_formatCountdown(test.unlockAt!))));
+      } else if (pro) {
+        _openPassProSheet(context);
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => resume
+                ? MockTestScreen(test: test, resumeSession: saved)
+                : TestBriefingScreen(test: test),
+          ),
+        );
+      }
+    }
+
+    final action = test.isLocked
+        ? _formatCountdown(test.unlockAt!)
+        : pro
+        ? (hi ? 'अनलॉक' : 'Unlock')
+        : resume
+        ? (hi ? 'जारी रखें' : 'Resume')
+        : attempt != null
+        ? (hi ? 'दोबारा दें' : 'Retry')
+        : (hi ? 'विवरण देखें' : 'View details');
+    return SoftTap(
+      borderRadius: 27,
+      elevation: 0.8,
+      padding: const EdgeInsets.all(19),
+      onTap: open,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  meta.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 0.75,
+                    fontWeight: FontWeight.w800,
+                    color: p.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              SoftChip(
+                label: test.isPro ? 'Pass Pro' : (hi ? 'मुफ़्त' : 'Free'),
+                icon: pro ? Icons.lock_outline_rounded : null,
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Text(test.title, style: text.titleLarge),
+          const SizedBox(height: 6),
+          Text(
+            test.description.isEmpty ? test.syllabusTag : test.description,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 15),
+          Wrap(
+            spacing: 15,
+            runSpacing: 8,
+            children: [
+              for (final item in [
+                (Icons.assignment_outlined, '${test.questions.length} ${hi ? "प्रश्न" : "Qs"}'),
+                (Icons.timer_outlined, '${test.durationMinutes} min'),
+                (Icons.outlined_flag_rounded, '${test.totalMarks} ${hi ? "अंक" : "marks"}'),
+              ])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(item.$1, size: 16, color: p.textSecondary),
+                    const SizedBox(width: 4),
+                    Text(
+                      item.$2,
+                      style: text.bodySmall?.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 15),
+          Divider(height: 1, color: p.divider),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: attempt == null
+                    ? Text(
+                        test.difficulty,
+                        style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                      )
+                    : GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => TestResultScreen(test: test, attempt: attempt),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${formatMarks(attempt.score)} / ${formatMarks(attempt.totalMarks)}',
+                              style: text.titleMedium,
+                            ),
+                            Text(
+                              hi ? 'विश्लेषण' : 'Analysis',
+                              style: text.bodySmall?.copyWith(decoration: TextDecoration.underline),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: CatalogAction(
+                    action,
+                    icon: test.isLocked
+                        ? Icons.schedule_rounded
+                        : pro
+                        ? Icons.lock_outline_rounded
+                        : Icons.arrow_forward_rounded,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
+}
+
+void _openPassProSheet(BuildContext context) {
+  final p = SoftPalette.of(context);
+  final app = AppStateScope.of(context);
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: p.isDark ? 0.56 : 0.30),
+    builder: (_) => _PassProDialog(palette: p, app: app),
+  );
 }
 
 class _PassProDialog extends StatefulWidget {

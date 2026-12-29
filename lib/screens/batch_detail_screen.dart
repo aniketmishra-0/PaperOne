@@ -1,4 +1,5 @@
 import 'batch_checkout.dart';
+import 'tests_screen.dart';
 import '../widgets/batch_pdf_shelf.dart';
 import 'pdf_reader_screen.dart';
 import 'dart:async';
@@ -22,7 +23,9 @@ class BatchDetailScreen extends StatefulWidget {
 }
 
 class _BatchDetailScreenState extends State<BatchDetailScreen> {
-  late int _tab = widget.showDpp ? 1 : 0; // 0 Classes, 1 DPPs, 2 Notes, 3 Info
+  late int _tab = widget.showDpp ? 1 : 0;
+  String? _subject;
+  String _chapter = '';
 
   static const _jeePractice = <({String id, String title, String topic, int qs})>[
     (id: 'dpp-1', title: 'DPP #01 · Electrostatics Core', topic: 'Physics · Gauss Law', qs: 10),
@@ -36,6 +39,15 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
     final p = SoftPalette.of(context);
     final app = AppStateScope.of(context);
     final batch = widget.batch;
+    final subjects = batch.lectures.map((lesson) => lesson.subject).toSet();
+    final subjectLessons = batch.lectures.where(
+      (lesson) => _subject == null || lesson.subject == _subject,
+    );
+    final chapters = subjectLessons.map((lesson) => lesson.chapter).toSet();
+    final lessons = subjectLessons.where(
+      (lesson) => _chapter.isEmpty || lesson.chapter == _chapter,
+    );
+    final papers = app.batchPapers(batch.examId);
     final notes = MockData.notes.where((n) => batch.subjects.contains(n.subject));
     final practice = batch.id == 'lakshya-jee'
         ? _jeePractice
@@ -111,10 +123,10 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                       const SizedBox(height: 20),
                       SoftSegmentedControl(
                         labels: hi
-                            ? const ['क्लास', 'DPPs', 'नोट्स', 'जानकारी']
-                            : const ['Classes', 'DPPs', 'Notes', 'Info'],
+                            ? const ['क्लास', 'DPPs', 'नोट्स', 'टेस्ट', 'जानकारी']
+                            : const ['Classes', 'DPPs', 'Notes', 'Tests', 'Info'],
                         selectedIndex: _tab,
-                        fontSize: 12,
+                        fontSize: 11,
                         onChanged: (i) {
                           app.triggerHaptic('select');
                           if(i==2) app.pdfs.refresh();
@@ -123,10 +135,60 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                       ),
                       const SizedBox(height: 18),
 
-                      if (_tab==1 && !batch.isFree && !app.isEnrolled(batch.id))
+                      if (_tab == 0) ...[
+                        if (subjects.length > 1)
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final subject in <String?>[null, ...subjects])
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8, bottom: 16),
+                                    child: SoftChip(
+                                      label: subject ?? (hi ? 'सभी विषय' : 'All subjects'),
+                                      isActive: _subject == subject,
+                                      onTap: () => setState(() {
+                                        _subject = subject;
+                                        _chapter = '';
+                                      }),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (chapters.length > 1)
+                          DropdownButton<String>(
+                            value: _chapter,
+                            isExpanded: true,
+                            dropdownColor: p.surfaceElevated,
+                            items: [
+                              DropdownMenuItem(
+                                value: '',
+                                child: Text(hi ? 'सभी अध्याय' : 'All chapters'),
+                              ),
+                              for (final chapter in chapters)
+                                DropdownMenuItem(value: chapter, child: Text(chapter)),
+                            ],
+                            onChanged: (value) => setState(() => _chapter = value ?? ''),
+                          ),
+                        _LectureProgress(lessons: lessons.toList()),
+                      ],
+                      if (_tab == 3) ...[
+                        Text(
+                          '${batch.examId.toUpperCase()} · ${hi ? "टेस्ट सीरीज़" : "Test series"}',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        if (papers.isEmpty)
+                          Text(hi ? 'अभी कोई टेस्ट नहीं है।' : 'No tests published for this exam yet.'),
+                        for (final paper in papers)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 16),
+                            child: ExamPaperCard(test: paper),
+                          ),
+                      ] else if (_tab==1 && !batch.isFree && !app.isEnrolled(batch.id))
                         TextButton.icon(onPressed:()=>openCheckout(context,batch.id),icon:const Icon(Icons.lock_outline),label:const Text('Unlock batch practice'))
                       else if (_tab == 0)
-                        ...batch.lectures.map((lec) {
+                        ...lessons.map((lec) {
                           final done = app.isLectureCompleted(lec.id);
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 12),
@@ -174,7 +236,7 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                                             ],
                                             Expanded(
                                               child: Text(
-                                                lec.chapter,
+                                                '${lec.subject} · ${lec.chapter}',
                                                 style: TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w600,
@@ -996,6 +1058,50 @@ class _TimestampRow extends StatelessWidget {
               title,
               style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.textPrimary),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class _LectureProgress extends StatelessWidget {
+  const _LectureProgress({required this.lessons});
+
+  final List<Lecture> lessons;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppStateScope.of(context);
+    final p = SoftPalette.of(context);
+    final done = lessons.where((l) => app.isLectureCompleted(l.id)).length;
+    final chapters = lessons.map((l) => l.chapter).toSet();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  chapters.length == 1
+                      ? chapters.first
+                      : app.isHindi
+                          ? '${chapters.length} अध्याय'
+                          : '${chapters.length} chapters',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              Text('$done/${lessons.length} ${app.isHindi ? "क्लास पूरी" : "classes complete"}'),
+            ],
+          ),
+          const SizedBox(height: 10),
+          LinearProgressIndicator(
+            value: lessons.isEmpty ? 0 : done / lessons.length,
+            backgroundColor: p.recessed,
+            color: p.accent,
+            borderRadius: BorderRadius.circular(6),
           ),
         ],
       ),

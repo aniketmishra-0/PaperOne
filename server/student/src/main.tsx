@@ -192,9 +192,16 @@ function App() {
   const results = tests
     ? papers.filter(
         (p) =>
-          matches(p.exam, p.title, p.tag || '', p.cat) && (!free || !p.isPro) && (!pyq || p.cat === 'pyq'),
+          matches(p.exam, p.title, p.tag || '', p.cat, ...p.topics) && (!free || !p.isPro) && (!pyq || p.cat === 'pyq'),
       )
-    : courses.filter((c) => matches(c.exam, c.title, c.sub, c.faculty, ...c.tags) && (!free || c.free))
+    : courses.filter((c) => matches(c.exam, c.title, c.sub, c.faculty, ...c.tags, ...c.lectures.flatMap((l) => [l.ch, l.title])) && (!free || c.free))
+  const suggestions = [...new Set(
+    tests
+      ? papers.filter((p) => (!exam || p.exam === exam) && (!free || !p.isPro) && (!pyq || p.cat === 'pyq'))
+          .flatMap((p) => p.topics)
+      : courses.filter((c) => (!exam || c.exam === exam) && (!free || c.free))
+          .flatMap((c) => c.lectures.map((l) => l.ch)),
+  )].slice(0, 6)
   const keywords = examSearch.toLowerCase().trim().split(/\s+/)
   const categories = exams.filter((e) => {
     const description = [e.short, e.name, e.sub, e.subtitle, ...(e.subExams || [])].join(' ').toLowerCase()
@@ -527,7 +534,7 @@ function App() {
                   type="search"
                   aria-label="Search catalog"
                   placeholder={
-                    tests ? t('Search tests', 'टेस्ट खोजें') : t('Search batches or subjects', 'बैच या विषय खोजें')
+                    tests ? t('Search tests or topics', 'टेस्ट या विषय खोजें') : t('Search batches or chapters', 'बैच या अध्याय खोजें')
                   }
                   value={query}
                   onChange={(e) => search(e.target.value)}
@@ -563,12 +570,23 @@ function App() {
                 </button>
               )}
             </div>
+            {!!suggestions.length && (
+              <div className="topic-row">
+                {suggestions.map((topic) => (
+                  <button key={topic} aria-pressed={query === topic}
+                    onClick={() => search(query === topic ? '' : topic)}>
+                    {topic}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="result-count" role="status">
               {results.length} {t(results.length === 1 ? 'result' : 'results', 'परिणाम')}
             </p>
             <div className="grid entries">
               {results.map((item) => {
                 const course = 'price' in item
+                const chapters = course ? new Set(item.lectures.map((l) => l.ch)).size : 0
                 const Icon = icons[item.exam] || BookOpen
                 const locked = !course && item.unlockAt && Date.parse(item.unlockAt) > Date.now()
                 return (
@@ -599,6 +617,12 @@ function App() {
                       <>
                         <p>{item.sub}</p>
                         <div className="timing">
+                          <MonitorPlay size={16} />
+                          {item.lectures.length} {t(item.lectures.length === 1 ? 'class' : 'classes', 'क्लास')}
+                          <BookOpen size={16} />
+                          {chapters} {t(chapters === 1 ? 'chapter' : 'chapters', 'अध्याय')}
+                        </div>
+                        <div className="timing">
                           <Layers size={16} />
                           {item.tags.join(' · ')}
                         </div>
@@ -611,6 +635,7 @@ function App() {
                           <Clock3 size={16} />
                           {item.mins} {t('min', 'मिनट')}
                         </div>
+                        {!!item.topics.length && <p className="description">{item.topics.slice(0, 4).join(' · ')}</p>}
                         {item.description && <p className="description">{item.description}</p>}
                       </>
                     )}
