@@ -1393,7 +1393,7 @@
         </button>`;
       }).join('');
     }
-    function chooseCohort(id) {
+    function chooseCohort(id, persist = true) {
       haptic('select');
       selectedExam = id;
       testCat = 'all';
@@ -1401,7 +1401,7 @@
       testStatus='all'; testQuery='';
       batchFilter = 'all';
       batchQuery = '';
-      safeSet('softprep_cohort', id);
+      if (persist) safeSet('softprep_cohort', id);
       const pill = document.getElementById('exam-pill-label');
       const found = EXAMS.find(e => e.id === id);
       if (pill && found) pill.textContent = found.short;
@@ -3940,10 +3940,8 @@
       entryBatch = batchId;
       document.getElementById('discover').classList.add('hidden');
       window.scrollTo(0, 0);
-      if (exam) {
-        chooseCohort(exam);
-        confirmCohort();
-      } else if (!hasChosenCohort) {
+      if (exam) chooseCohort(exam, false);
+      if (!exam && !hasChosenCohort) {
         document.getElementById('cohort-view').classList.remove('hidden');
         renderCohortView();
       } else {
