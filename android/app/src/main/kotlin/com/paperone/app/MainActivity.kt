@@ -1,4 +1,4 @@
-package com.edupulse.softprep
+package com.paperone.app
 
 import android.graphics.Color
 import android.os.Build
