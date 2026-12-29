@@ -108,6 +108,10 @@ class AppState extends ChangeNotifier {
         if (savedServer == _api.baseUrl) {
           _layout =
               StudentLayout.parse(m['presentation']) ?? StudentLayout.fallback;
+          final published = m['publishedPaperIds'];
+          if (published is List) {
+            _publishedPaperIds = published.whereType<String>().toSet();
+          }
           _lastCatalogSync = DateTime.tryParse(
             m['lastCatalogSync']?.toString() ?? '',
           );
@@ -439,6 +443,8 @@ class AppState extends ChangeNotifier {
       'serverUrl': _api.baseUrl,
       'presentation': _layout.json,
       'lastCatalogSync': _lastCatalogSync?.toIso8601String(),
+      if (_publishedPaperIds != null)
+        'publishedPaperIds': _publishedPaperIds!.toList(),
       'customServer': _api.baseUrl != _defaultServerUrl,
       'lecturePositions': _lecturePositions,
       'lastLectures': _lastLectures,
@@ -589,14 +595,17 @@ class AppState extends ChangeNotifier {
       layout.tests(allTests, savedTestSession?['testId']?.toString());
 
   Iterable<MockTest> batchPapers(String examId) {
-    // Downloads can include drills saved before their first attempt.
+    // Keep the most recent publication list across offline restarts. A null
+    // list means an older install has not yet received a catalog snapshot.
+    final publishedIds = _publishedPaperIds;
     final personalIds = _customTests.map((test) => test.id).toSet();
-    final generated = RegExp(r'^(gen|ai-test)-[0-9]+$');
+    final generated = RegExp(r'^(gen|ai-test|mistakes)-[0-9]+$');
     final published = [
-      ?_sessionPaper,
       ..._remoteTests,
-      for (final test in _downloads)
-        if (!personalIds.contains(test.id) && !generated.hasMatch(test.id)) test,
+      for (final test in [?_sessionPaper, ..._downloads])
+        if (publishedIds?.contains(test.id) ??
+            (!personalIds.contains(test.id) && !generated.hasMatch(test.id)))
+          test,
       MilestoneTest02.test,
       ...MockData.mockTests,
     ];
@@ -638,6 +647,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Set<String>? _publishedPaperIds;
   final List<MockTest> _remoteTests = [];
   int get remoteTestsCount => _remoteTests.length;
 
@@ -652,6 +662,8 @@ class AppState extends ChangeNotifier {
       }
       _layout = StudentLayout.fallback;
       _lastCatalogSync = null;
+      _remoteTests.clear();
+      _publishedPaperIds = <String>{};
       _serverOnline = false;
     }
     _api.baseUrl = target;
@@ -1008,6 +1020,7 @@ class AppState extends ChangeNotifier {
           .map(_parseRemoteTest)
           .whereType<MockTest>()
           .toList();
+      _publishedPaperIds = parsedTests.map((test) => test.id).toSet();
       _remoteTests
         ..clear()
         ..addAll(parsedTests);
@@ -1786,6 +1799,7 @@ class AppState extends ChangeNotifier {
   void deleteCustomTest(String testId, {required String adminPin}) {
     _customTests.removeWhere((t) => t.id == testId);
     _remoteTests.removeWhere((t) => t.id == testId);
+    _publishedPaperIds?.remove(testId);
     _downloads.removeWhere((t) => t.id == testId);
     notifyListeners();
     _api.deleteJson('/api/tests/$testId', headers: {'x-admin-pin': adminPin});
