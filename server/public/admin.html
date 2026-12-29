@@ -222,11 +222,6 @@
             <h1 class="text-[22px] font-extrabold tracking-tight main-text">Studio Sign In</h1>
             <p class="text-[12px] muted-text mt-0.5">Faculty portal · Private admin PIN</p>
           </div>
-          <div class="soft-well p-1 rounded-full flex items-center text-[11.5px]">
-            <button onclick="setRole('Super Admin')" data-r="Super Admin" class="rb flex-1 py-1.5 rounded-full font-bold cursor-pointer">Super Admin</button>
-            <button onclick="setRole('Faculty')" data-r="Faculty" class="rb flex-1 py-1.5 rounded-full font-bold cursor-pointer">Faculty</button>
-            <button onclick="setRole('Reviewer')" data-r="Reviewer" class="rb flex-1 py-1.5 rounded-full font-bold cursor-pointer">Reviewer</button>
-          </div>
           <div class="space-y-2.5 text-left">
             <div class="soft-input rounded-full px-4 py-2.5">
               <div class="text-[10px] muted-text">Security PIN</div>
@@ -335,7 +330,6 @@
     const TESTS_KEY = 'softprep_published_tests';
     const POLICY_KEY = 'softprep_proctor_policy';
     const ANNOUNCE_KEY = 'softprep_announcement';
-    const FLAGS_KEY = 'softprep_flagged_students';
     const MATH_SYMS = ['∫','∑','√','x²','α','β','θ','π','Δ','→','≤','≥','≠','ε₀','Ω','μ'];
 
     const NAV_META = [
@@ -358,7 +352,7 @@
 
     let themeMode = safeGet('softprep_admin_theme', 'system');
     let isDark = themeMode === 'dark' || (themeMode === 'system' && getSysDark());
-    let role = 'Super Admin';
+    let role = 'Reviewer';
     let tab = 'overview';
     let statusMsg = '';
     let apiOnline = false;
@@ -374,20 +368,21 @@
     let published = loadJson(TESTS_KEY, []);
     let policy = loadJson(POLICY_KEY, { autoFullscreen: true, blockScreenshots: true, tabSwitchLimit: 3, watermark: true, disableCopy: true, shuffleQuestions: true });
     let announcement = safeGet(ANNOUNCE_KEY, 'Sunday 10 AM · All India Live Test #09 is open for registration!');
-    let flagged = loadJson(FLAGS_KEY, [
-      { name: 'Rohan K.', email: 'rohan.k@gmail.com', test: 'JEE Main Live Test #08', reason: '3 Tab Switches (Auto-Submitted)', time: '2h ago' },
-      { name: 'Vivek M.', email: 'vivek.m@gmail.com', test: 'SSC CGL Rapid Mock #14', reason: 'Screenshot Attempt (PrintScreen)', time: 'Yesterday' }
-    ]);
+    let flagged = [];
+    let studioSession = 0;
+    function canOpen(key) {
+      if (role === 'Super Admin' || key === 'overview' || key === 'manage') return true;
+      if (role === 'Faculty') return ['import','review','pdfs'].includes(key);
+      return key === 'reports';
+    }
+    function reportText(value) {
+      const span = document.createElement('span');
+      span.textContent = value;
+      return span.innerHTML;
+    }
 
     function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), 2200); }
 
-    function setRole(r) {
-      haptic(10); role = r;
-      document.querySelectorAll('.rb').forEach(b => {
-        const on = b.dataset.r === r;
-        b.className = `rb flex-1 py-1.5 rounded-full font-bold cursor-pointer ${on ? 'soft-raised main-text' : 'muted-text'}`;
-      });
-    }
     function syncTheme() {
       const sun = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`;
       const moon = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
@@ -420,15 +415,20 @@
     function toggleTheme(ev) { setThemeMode(isDark ? 'light' : 'dark', ev); }
     try { const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)'); if (mq) { const cb = () => { if (themeMode === 'system') applyTheme(); }; mq.addEventListener ? mq.addEventListener('change', cb) : mq.addListener && mq.addListener(cb); } } catch {}
 
-    function _apiSync(path, method, body) {
+    async function syncChange(path, method, body) {
       try {
-        if (!/^https?:/.test(window.location.protocol)) return;
         const headers = { 'x-admin-pin': adminPin() };
         if (body) headers['content-type'] = 'application/json';
-        fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }).catch(() => {});
+        const result = await fetch(path, {
+          method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(12000)
+        });
+        if (result.ok) return true;
       } catch {}
+      toast('Could not confirm the change. Refresh and retry.');
+      return false;
     }
     async function hydrateApi() {
+      const session = studioSession;
       const st = document.getElementById('sync-status-desk');
       const link = document.getElementById('open-student-link');
       if (!/^https?:/.test(window.location.protocol)) {
@@ -437,7 +437,8 @@
         return;
       }
       try {
-        const [bRes, fRes] = await Promise.all([fetch('/api/bootstrap', { cache: 'no-store' }), fetch('/api/flags', { cache: 'no-store' })]);
+        const [bRes, fRes] = await Promise.all([fetch('/api/bootstrap', { cache: 'no-store', signal:AbortSignal.timeout(10000) }), role === 'Faculty' ? null : fetch('/api/flags', { cache: 'no-store', headers:{'x-admin-pin':adminPin()}, signal:AbortSignal.timeout(10000) })]);
+        if (session !== studioSession) return;
         if (bRes.ok) {
           const b = await bRes.json();
           if (Array.isArray(b.taxonomy) && b.taxonomy.length) taxonomy = b.taxonomy;
@@ -446,9 +447,10 @@
           if (b.announcement) { announcement = b.announcement; safeSet(ANNOUNCE_KEY, announcement); }
           apiOnline = true;
         }
-        if (fRes.ok) {
+        if (fRes?.ok) {
           const f = await fRes.json();
-          if (Array.isArray(f.flags) && f.flags.length) flagged = f.flags;
+          if (session !== studioSession) return;
+          if (Array.isArray(f.flags)) flagged = f.flags;
         }
         if (st) st.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:var(--success)"></span><span>Bun + Hono Live DB</span>`;
         if (tab !== 'pdfs' && !document.getElementById('studio').classList.contains('hidden')) render();
@@ -462,7 +464,11 @@
       if (/^https?:/.test(location.protocol)) {
         try {
           const res=await fetch('/api/admin/check',{method:'POST',headers:{'x-admin-pin':adminPin()}});
+          if (res.status === 429) return toast('Wait a minute before retrying.');
           if (!res.ok) return toast('Invalid admin PIN');
+          role = (await res.json()).role;
+          tab = 'overview';
+          studioSession++;
         } catch { return toast('Cannot reach PaperOne Studio'); }
       } else return toast('Open Studio from the PaperOne server');
       haptic(18);
@@ -473,13 +479,17 @@
       render();
     }
     function logoutAdmin() {
+      studioSession++;
+      flagged = [];
+      drafts = [];
+      document.getElementById('kpis').replaceChildren();
       document.getElementById('adm-pin').value='';
       document.getElementById('panel').replaceChildren();
       haptic(10);
       document.getElementById('studio').classList.add('hidden');
       document.getElementById('gate').classList.remove('hidden');
     }
-    function setTab(t) { haptic(10); tab = t; render(); try { window.scrollTo(0, 0); } catch {} }
+    function setTab(t) { if (!canOpen(t)) return; haptic(10); tab = t; render(); try { window.scrollTo(0, 0); } catch {} }
 
     const htmlText=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     function detectDuplicates(){
@@ -809,21 +819,43 @@
       if(!response.ok)throw new Error('Publish failed. Drafts retained.');
       published.unshift(item); saveJson(TESTS_KEY, published); sectionTimes=Object.create(null);drafts=[]; statusMsg=''; tab='manage'; toast('Published & synced to Student App!'); render();
     }
-    function deletePublished(i) {
+    async function deletePublished(i) {
       const t = published[i];
       if (!t || !confirm(`Delete “${t.title || 'this test'}” from the published catalog?`)) return;
-      published.splice(i, 1); saveJson(TESTS_KEY, published);
-      if (t && t.id) _apiSync('/api/tests/' + encodeURIComponent(t.id), 'DELETE');
+      if (t.id && !await syncChange('/api/tests/' + encodeURIComponent(t.id), 'DELETE')) return;
+      published = published.filter(item => item.id !== t.id);
+      saveJson(TESTS_KEY, published);
       toast('Deleted test'); render();
+    }
+    let savingPolicy = false;
+    async function changePolicy(changes) {
+      if (savingPolicy) return;
+      savingPolicy = true;
+      const previous = policy;
+      policy = {...policy, ...changes};
+      render();
+      if (await syncChange('/api/policy', 'PUT', policy)) {
+        saveJson(POLICY_KEY, policy);
+        toast('Policy updated');
+      } else {
+        policy = previous;
+        render();
+      }
+      savingPolicy = false;
     }
     function togglePolicy(k) {
       haptic(10);
-      policy[k] = !policy[k]; saveJson(POLICY_KEY, policy); _apiSync('/api/policy', 'PUT', policy);
-      toast('Policy updated!'); render();
+      changePolicy({[k]: !policy[k]});
     }
     function setPolicyLimit(v) {
-      policy.tabSwitchLimit = parseInt(v, 10); saveJson(POLICY_KEY, policy); _apiSync('/api/policy', 'PUT', policy);
-      toast('Limit saved!'); render();
+      changePolicy({tabSwitchLimit: Number(v)});
+    }
+    let publishedTimer;
+    function queuePublishedSearch(input) {
+      clearTimeout(publishedTimer);
+      publishedTimer = setTimeout(() => {
+        if (input.isConnected) filterPublishedTests(input.value);
+      }, 180);
     }
     function filterPublishedTests(query) {
       const q=String(query||'').trim().toLowerCase(); let visible=0;
@@ -831,10 +863,11 @@
       const empty=document.getElementById('published-filter-empty');
       if(empty){empty.classList.toggle('hidden',visible>0);empty.textContent=q?'No published tests match this search.':'No custom tests published yet.';}
     }
-    function broadcast() {
+    async function broadcast() {
       haptic(14);
       const val = document.getElementById('ann-txt').value.trim();
-      announcement = val; safeSet(ANNOUNCE_KEY, val); _apiSync('/api/announcement', 'PUT', { announcement: val });
+      if (!await syncChange('/api/announcement', 'PUT', {announcement:val})) return;
+      announcement = val; safeSet(ANNOUNCE_KEY, val);
       toast('Announcement broadcasted live!');
     }
     function exportReportCsv() {
@@ -914,7 +947,7 @@
       async function refreshAccess(reset=true){
         const seq=++requestId;
         const batch=batchId.value;
-        access.hidden=!batch||batch==='sprint-free';
+        access.hidden=role!=='Super Admin'||!batch||batch==='sprint-free';
         if(reset){
           access.querySelector('form').reset();
           access.querySelector('[data-issued]').hidden=true;
@@ -993,6 +1026,7 @@
           row.firstChild.textContent=m.title;
           row.querySelector('p').textContent=m.pages+' pages · '+Math.ceil(m.bytes/1024)+' KB · '+new Date(m.createdAt).toLocaleDateString();
           const button=row.querySelector('button');
+          button.hidden = role !== 'Super Admin';
           button.onclick=async()=>{
             if (!confirm('Unpublish “'+m.title+'”? Paid offline copies may still open for up to 24 hours.')) return;
             button.disabled=true;
@@ -1040,7 +1074,7 @@
         const controls=form.querySelectorAll('input,select,button');
         controls.forEach(el=>el.disabled=true);
         try {
-          const res=await fetch('/api/materials?'+params,{method:'POST',body:file,headers:{'Content-Type':'application/pdf','x-admin-pin':adminPin()}});
+          const res=await fetch('/api/materials?'+params,{method:'POST',body:file,signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/pdf','x-admin-pin':adminPin()}});
           const data=await res.json();
           if (!res.ok) {status.textContent=data.error;return;}
           materials.unshift(data.material); showList();
@@ -1060,7 +1094,7 @@
           <input type="search" class="soft-input" placeholder="Search tools" aria-label="Search tools">
         </div>
         <div class="tool-grid">
-          ${NAV_META.slice(1).map(([key, label, title, description, icon]) => `
+          ${NAV_META.slice(1).filter(([key]) => canOpen(key)).map(([key, label, title, description, icon]) => `
             <button class="soft-card" onclick="setTab('${key}')" title="${title}">
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
@@ -1080,6 +1114,9 @@
     }
 
     function render() {
+      for (const button of document.querySelectorAll('.dnav,.stab')) {
+        button.style.display = canOpen(button.dataset.t) ? '' : 'none';
+      }
       // Desktop Sidebar & Top Bar
       const curMeta = NAV_META.find(x => x[0] === tab) || NAV_META[0];
       const dt = document.getElementById('desk-title'), ds = document.getElementById('desk-sub'), da = document.getElementById('desk-actions');
@@ -1227,7 +1264,7 @@
         </div>`;
       } else if (tab === 'reports') {
         panel.innerHTML = `
-          <div class="soft-card rounded-[28px] p-5 space-y-3">
+          <div ${role === 'Super Admin' ? '' : 'hidden'} class="soft-card rounded-[28px] p-5 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h3 class="text-[15.5px] font-extrabold main-text">Live Student Broadcast</h3>
@@ -1244,6 +1281,7 @@
               <h3 class="text-[15.5px] font-extrabold main-text">Flagged Cheating Alerts (${flagged.length})</h3>
               <button onclick="exportReportCsv()" class="soft-raised px-3.5 py-1.5 rounded-full text-[11.5px] font-bold main-text cursor-pointer lg:hidden">Export CSV</button>
             </div>
+            ${flagged.length ? '' : '<p class="muted-text">No flagged attempts.</p>'}
             <!-- Desktop Full Data Table -->
             <div class="reports-table-wrap overflow-x-auto">
               <table class="w-full text-left text-[13px] border-collapse">
@@ -1254,11 +1292,11 @@
                 </thead>
                 <tbody>
                   ${flagged.map(f=>`<tr class="border-b divider-line last:border-b-0">
-                    <td class="py-3 pr-4 font-bold main-text">${f.name}</td>
-                    <td class="py-3 pr-4 sub-text">${f.email}</td>
-                    <td class="py-3 pr-4 sub-text">${f.test}</td>
-                    <td class="py-3 pr-4"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold accent-text" style="background:var(--accent-soft)">${f.reason}</span></td>
-                    <td class="py-3 text-right muted-text whitespace-nowrap">${f.time}</td>
+                    <td class="py-3 pr-4 font-bold main-text">${reportText(f.name)}</td>
+                    <td class="py-3 pr-4 sub-text">${reportText(f.email)}</td>
+                    <td class="py-3 pr-4 sub-text">${reportText(f.test)}</td>
+                    <td class="py-3 pr-4"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold accent-text" style="background:var(--accent-soft)">${reportText(f.reason)}</span></td>
+                    <td class="py-3 text-right muted-text whitespace-nowrap">${reportText(f.time)}</td>
                   </tr>`).join('')}
                 </tbody>
               </table>
@@ -1266,8 +1304,8 @@
             <!-- Mobile Card List -->
             <div class="reports-cards-wrap">
               ${flagged.map(f=>`<div class="soft-well rounded-[18px] p-3 flex items-center justify-between gap-2">
-                <div class="min-w-0"><div class="text-[13px] font-bold main-text truncate">${f.name} · <span class="muted-text font-medium">${f.test}</span></div><div class="text-[11px] accent-text font-semibold">${f.reason}</div></div>
-                <span class="text-[10.5px] muted-text shrink-0">${f.time}</span>
+                <div class="min-w-0"><div class="text-[13px] font-bold main-text truncate">${reportText(f.name)} · <span class="muted-text font-medium">${reportText(f.test)}</span></div><div class="text-[11px] accent-text font-semibold">${reportText(f.reason)}</div></div>
+                <span class="text-[10.5px] muted-text shrink-0">${reportText(f.time)}</span>
               </div>`).join('')}
             </div>
           </div>`;
@@ -1287,7 +1325,7 @@
             </div>
           </div>
         ` + (published.length
-          ? `<div class="soft-input rounded-[18px] px-4 py-2.5 mb-4 flex items-center gap-2"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input aria-label="Search published tests" oninput="filterPublishedTests(this.value)" placeholder="Search title, exam or series" class="w-full bg-transparent outline-none text-[13px] font-semibold main-text"/></div><div id="published-grid" class="desk-cards desk-pub-grid">${published.map((t,i)=>`<div class="published-test-card soft-card rounded-[24px] p-4 flex flex-col justify-between gap-3">
+          ? `<div class="soft-input rounded-[18px] px-4 py-2.5 mb-4 flex items-center gap-2"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input aria-label="Search published tests" oninput="queuePublishedSearch(this)" placeholder="Search title, exam or series" class="w-full bg-transparent outline-none text-[13px] font-semibold main-text"/></div><div id="published-grid" class="desk-cards desk-pub-grid">${published.map((t,i)=>`<div class="published-test-card soft-card rounded-[24px] p-4 flex flex-col justify-between gap-3">
               <div>
                 <div class="flex items-center justify-between gap-2 mb-2">
                   <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold accent-text" style="background:var(--accent-soft)">${t.isPro?'PRO':'FREE'} · ${t.status||'LIVE'}</span>
@@ -1304,7 +1342,7 @@
           : `<div class="soft-card rounded-[28px] p-10 text-center space-y-2"><div class="text-[15px] font-extrabold main-text">No custom tests published yet</div><p class="text-[12.5px] muted-text">Import a .ZIP, .XLSX, or CSV from the Import Bulk tab to publish live.</p></div>`);
       }
     }
-    setRole('Super Admin'); syncTheme();
+    syncTheme();
   </script>
 </body>
 </html>

@@ -426,7 +426,13 @@
     @media(min-width:800px) {.exam-work {gap:22px}.exam-question-card {padding:36px}.result-layout {display:grid;grid-template-columns:minmax(0,1.08fr) minmax(320px,.92fr);gap:22px;align-items:start}.result-layout .result-main {grid-column:1}.result-layout .result-subjects {grid-column:2;grid-row:1 / span 2;position:sticky;top:20px}}
   </style>
 <style>
-    .paper-reader {margin:auto;width:min(100vw,880px);height:94dvh;max-height:100dvh;max-width:100vw;border:0;border-radius:22px;padding:0;background:var(--bg,#eee);color:var(--accent);overflow:hidden;}
+    .paper-reader {margin:auto;width:min(100vw,880px);height:94vh;height:94dvh;max-height:100dvh;max-width:100vw;border:0;border-radius:22px;padding:0;background:var(--bg,#eee);color:var(--accent);overflow:hidden;}
+    .reader-loading { margin:12px auto; width:min(96%,700px); height:90%; padding:30px; border-radius:8px;
+      background:linear-gradient(100deg,var(--surface) 25%,var(--recessed) 45%,var(--surface) 65%) 0 0/200% 100% }
+    @media (prefers-reduced-motion:no-preference) {
+      .reader-loading { animation:paper-load 1.3s linear infinite }
+      @keyframes paper-load { to { background-position:-200% 0 } }
+    }
     .paper-reader[open] {display:flex;flex-direction:column}
     .paper-reader::backdrop {background:#000b}
     .paper-reader header,.paper-reader footer {display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 14px;font-size:14px;}
@@ -509,7 +515,7 @@
 <body>
   <main id="discover">
     <nav class="site-nav page-width">
-      <a class="site-logo" href="/"><img src="/paperone.png" alt="">PaperOne</a>
+      <a class="site-logo" href="/"><img src="/paperone.png" width="40" height="40" alt="">PaperOne</a>
       <div class="site-links">
         <a class="course-link" href="#courses">All Courses ↓</a>
         <a href="#categories">Exams</a>
@@ -525,7 +531,7 @@
           <p>Join live classes, practise with mock tests and track your progress for JEE, NEET, SSC and UPSC.</p>
           <a class="site-action" href="#categories">Explore exams &nbsp; →</a>
         </div>
-        <img src="/students.webp" width="1200" height="800" alt="Two students with notebooks and backpacks">
+        <img fetchpriority="high" src="/students.webp" width="1200" height="800" alt="Two students with notebooks and backpacks">
       </div>
     </section>
     <section class="course-section page-width" id="categories">
@@ -1224,6 +1230,61 @@
       }
     }
 
+    async function verifyPdf(material, bytes) {
+      if (bytes?.byteLength !== material.bytes) throw Error('Incomplete PDF');
+      if (crypto.subtle) {
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const hash = Array.from(new Uint8Array(digest), v => v.toString(16).padStart(2,'0')).join('');
+        if (hash !== material.sha256) throw Error('PDF checksum mismatch');
+      }
+      return bytes;
+    }
+
+    async function downloadPdf(material, signal) {
+      const response = await fetch(pdfLink(material.id), {
+        headers: studyHeaders(), cache: 'no-store', redirect: 'error', signal
+      });
+      if (!response.ok) throw Error('PDF unavailable');
+      return verifyPdf(material, await response.arrayBuffer());
+    }
+
+    // Keep the worker available even in browsers that disable service workers.
+    // A failed worker import can otherwise poison PDF.js retries until reload.
+    let readerRuntime;
+    async function readerAsset(path) {
+      const cache = await window.caches?.open('paperone-reader-v3').catch(() => null);
+      const stored = await cache?.match(path);
+      if (stored) return stored;
+      const response = await fetch(path, {signal:AbortSignal.timeout(30000), redirect:'error'});
+      if (!response.ok || !response.headers.get('content-type')?.includes('javascript')) {
+        throw Error('Reader asset unavailable');
+      }
+      if (cache) await cache.put(path, response.clone()).catch(() => {});
+      return response;
+    }
+
+    async function loadReader() {
+      const [module, worker] = await Promise.all([
+        readerAsset('/reader/pdf.min.mjs'), readerAsset('/reader/pdf.worker.min.mjs')
+      ]);
+      const url = URL.createObjectURL(await module.blob());
+      try {
+        const lib = await import(url);
+        lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(await worker.blob());
+        return lib;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    function prepareReader() {
+      readerRuntime ??= loadReader().catch(error => {
+        readerRuntime = null;
+        throw error;
+      });
+      return readerRuntime;
+    }
+
     async function saveWebPdf(note,inLibrary){
       if(note.pending)return;
       note.pending=true;
@@ -1234,14 +1295,8 @@
         }else{
           toast('Saving PDF…');
           if(note.material.batchId!=='sprint-free'&&!crypto.subtle){toast('Use the app or HTTPS for offline access.');return;}
-          const res=await fetch(pdfLink(note.id),{headers:studyHeaders(),cache:'no-store'});
-          if(!res.ok)throw Error();
-          const bytes=await res.arrayBuffer();
-          if(bytes.byteLength!==note.material.bytes)throw Error();
-          if(crypto.subtle){
-            const digest=await crypto.subtle.digest('SHA-256',bytes);
-            if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!==note.material.sha256)throw Error();
-          }
+          await prepareReader();
+          const bytes = await downloadPdf(note.material, AbortSignal.timeout(60000));
           const sealed=note.material.batchId!=='sprint-free';
           const protectedBytes=await protectFile(note.material,bytes);
           await pdfStorage('save',note.id,{...note.material,sealed,owner:profileEmail()},protectedBytes);
@@ -1288,7 +1343,7 @@
       viewer.innerHTML=`<header><strong>${note.title}</strong>
         <button aria-label="Toggle page colour" data-theme>◐</button>
         <button aria-label="Close PDF" data-back>✕</button></header>
-        <section aria-live="polite">Loading…</section>
+        <section aria-live="polite"><div class="reader-loading">Loading PDF…</div></section>
         <footer><button aria-label="Previous page" disabled data-prev>‹</button>
         <span></span><button aria-label="Next page" disabled data-next>›</button>
         <button aria-label="Zoom out" data-out>−</button><button aria-label="Zoom in" data-in>+</button></footer>`;
@@ -1297,7 +1352,22 @@
       const body=el('section');
       let task,doc,rendering,index=1,zoom=1;
       body.classList.toggle('night',document.documentElement.classList.contains('theme-dark'));
-      viewer.addEventListener('close',()=>{rendering?.cancel();task?.destroy();viewer.remove();},{once:true});
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 60000);
+      viewer.addEventListener('close', () => {
+        controller.abort();
+        rendering?.cancel();
+        task?.destroy();
+        viewer.remove();
+      }, {once:true});
+      function showError(message) {
+        if (!viewer.open) return;
+        const retry = document.createElement('button');
+        retry.textContent = 'Retry';
+        retry.style.cssText = 'width:auto;padding:0 18px;margin:12px;font-size:16px';
+        retry.onclick = () => { viewer.close(); readPaper(id); };
+        body.replaceChildren(message, retry);
+      }
       viewer.showModal();
       el('[data-back]').onclick=()=>viewer.close();
       el('[data-theme]').onclick=()=>body.classList.toggle('night');
@@ -1312,7 +1382,9 @@
           if(current!==generation || !viewer.open) return;
           const canvas=document.createElement('canvas');
           const width=Math.min(760,body.clientWidth-16)*zoom;
-          const viewport=page.getViewport({scale:Math.min(2,devicePixelRatio)*width/page.getViewport({scale:1}).width});
+          const base = page.getViewport({scale:1});
+          const scale = Math.min(2, devicePixelRatio) * width / base.width;
+          const viewport = page.getViewport({scale:Math.min(scale, Math.sqrt(8000000 / (base.width * base.height)))});
           canvas.width=Math.ceil(viewport.width);
           canvas.height=Math.ceil(viewport.height);
           canvas.style.width=width+'px';
@@ -1330,7 +1402,7 @@
           el('[data-out]').disabled=zoom<=1;
           safeSet(key,String(index));
         } catch(e) {
-          if(e.name!=='RenderingCancelledException')body.textContent='Could not display this page.';
+          if(current===generation && e.name!=='RenderingCancelledException') showError('Could not display this page.');
         }
       }
       el('[data-prev]').onclick=()=>{if(index>1){index--;showPage();}};
@@ -1338,20 +1410,48 @@
       el('[data-in]').onclick=()=>{zoom=Math.min(3,zoom+.5);showPage();};
       el('[data-out]').onclick=()=>{zoom=Math.max(1,zoom-.5);showPage();};
       try {
-        const lib=await import('/reader/pdf.min.mjs');
+        const lib = await prepareReader();
         if(!viewer.open)return;
-        lib.GlobalWorkerOptions.workerSrc='/reader/pdf.worker.min.mjs';
         if(viewer.dataset.batch){
           await refreshPdfs();
           if(!canReadPaid(viewer.dataset.batch,id)){viewer.close();toast('Verify batch access to read this PDF.');return;}
         }
-        const local=note.material && note.saved ? await protectFile(note.material,await pdfStorage('read',id),true) : null;
-        if(!viewer.open)return;
-        task=lib.getDocument(local?{data:local}:note.material?{url:pdfLink(id),httpHeaders:studyHeaders()}:'/notes/n-'+id.slice(1)+'.pdf');
+        let data;
+        if (note.material) {
+          if (note.saved) {
+            try {
+              const stored = await pdfStorage('read', id);
+              data = await verifyPdf(note.material, await protectFile(note.material, stored, true));
+            } catch {
+              // A missing or damaged offline copy should not block a verified online read.
+              if (!viewer.open) return;
+            }
+          }
+          if (!data) data = await downloadPdf(note.material, controller.signal);
+        } else {
+          const response = await fetch('/notes/n-' + id.slice(1) + '.pdf', {signal:controller.signal});
+          if (!response.ok) throw Error('Note unavailable');
+          data = await response.arrayBuffer();
+        }
+        if (!viewer.open) return;
+        if (viewer.dataset.batch && !canReadPaid(viewer.dataset.batch,id)) {
+          viewer.close();
+          toast('Verify batch access to read this PDF.');
+          return;
+        }
+        task = lib.getDocument({
+          data, cMapUrl:location.origin + '/reader/cmaps/',
+          standardFontDataUrl:location.origin + '/reader/standard_fonts/',
+          wasmUrl:location.origin + '/reader/wasm/', isEvalSupported:false
+        });
         doc=await task.promise;
         index=Math.min(doc.numPages,Math.max(1,parseInt(safeGet(key,'1'),10)||1));
         await showPage();
-      } catch (_) { body.textContent='Could not open this PDF. Check your connection.'; }
+      } catch {
+        showError('Could not open this PDF. Check your connection or batch access.');
+      } finally {
+        clearTimeout(timeout);
+      }
     }
     function openStudyLibrary() {
       refreshPdfs();
@@ -1368,6 +1468,7 @@
       activeBatchId = batchId;
       batchTab = tab;
       setTab('batches');
+      refreshPdfs();
     }
     function haptic(kind = 'select') {
       if (!hapticsEnabled) return;
@@ -2771,10 +2872,10 @@
         ${ids.length?`<section class="soft-card result-question rounded-[27px] p-5 space-y-3">
           <div class="flex items-center gap-2"><span class="flex-1 text-[12px] font-extrabold muted-text">Q${i+1} · ${escapeText(q.subj||'General')}</span>${r.marked?.[i]?`<span class="warning-text">${ICONS.flag(14)} Marked</span>`:''}<span class="px-2.5 py-1 rounded-full text-[10.5px] font-extrabold ${grade.status==='correct'?'success-text':grade.status==='skipped'?'muted-text':'accent-text'}" style="background:var(--recessed)">${escapeText(grade.label)}</span></div>
           <div class="flex flex-wrap gap-2 text-[11px] font-bold muted-text"><span class="soft-well px-2.5 py-1 rounded-full">+${q.marks??4} marks</span><span class="soft-well px-2.5 py-1 rounded-full">Time ${formatClock(elapsed||0)}</span><span class="soft-well px-2.5 py-1 rounded-full">Target ${q.topperSec||24}s</span></div>
-          ${q.img?`<img src="${q.img}" alt="Question diagram" class="w-full rounded-[16px] max-h-[240px] object-contain" style="background:#F5F3EE" />`:''}
+          ${q.img?`<img loading="lazy" decoding="async" src="${q.img}" alt="Question diagram" class="w-full rounded-[16px] max-h-[240px] object-contain" style="background:#F5F3EE" />`:''}
           <p class="text-[15px] font-bold main-text leading-relaxed">${escapeText(q.q||'')}</p>
           <div class="soft-well answer-box space-y-2 text-[12.5px]"><div class="font-bold success-text">Correct answer · ${escapeText(String(grade.correct??''))}</div><div class="${skipped?'muted-text':'font-semibold accent-text'}">Your answer · ${escapeText(String(grade.response??'Not attempted'))}</div></div>
-          ${q.expImg?`<img src="${q.expImg}" alt="Solution diagram" class="w-full rounded-[14px] max-h-[220px] object-contain" style="background:#F5F3EE" />`:''}
+          ${q.expImg?`<img loading="lazy" decoding="async" src="${q.expImg}" alt="Solution diagram" class="w-full rounded-[14px] max-h-[220px] object-contain" style="background:#F5F3EE" />`:''}
           <div class="sub-text text-[13px] leading-relaxed">${escapeText(q.exp||'No explanation provided.')}</div>
         </section>`:`<div class="soft-well rounded-[24px] p-6 text-center sub-text">No questions match this filter.</div>`}
         <div class="flex items-center gap-2 pt-1"><button onclick="selectResultSolution(Math.max(0,window._resPage-1))" class="soft-raised px-4 py-3 rounded-full text-[12px] font-bold ${window._resPage?'main-text':'muted-text opacity-50'}" ${window._resPage?'':'disabled'}>← Prev</button><button onclick="openResultPalette(${JSON.stringify(ids)})" class="soft-well flex-1 py-3 rounded-full text-[12px] font-bold main-text">${ids.length?window._resPage+1:0} / ${ids.length} · Question list</button><button onclick="selectResultSolution(Math.min(${Math.max(0,ids.length-1)},window._resPage+1))" class="soft-raised px-4 py-3 rounded-full text-[12px] font-bold ${window._resPage+1<ids.length?'main-text':'muted-text opacity-50'}" ${window._resPage+1<ids.length?'':'disabled'}>Next →</button></div>
@@ -2836,11 +2937,18 @@
     function catalogTabs(options, value, setter) {
       return `<div class="soft-well catalog-tabs">${options.map(([id,label])=>
         `<button class="${id===value?'soft-raised':''}" aria-pressed="${id===value}"
-          onclick="${setter}='${id}';renderTab()">${label}</button>`).join('')}</div>`;
+          onclick="${setter}='${id}';renderTab()${setter==='batchTab' && id==='notes' ? ';refreshPdfs()' : ''}">${label}</button>`).join('')}</div>`;
     }
     function catalogSearch(hint) {
       return `<label class="soft-input catalog-search">${ICONS.search(19)}
-        <input type="search" aria-label="${hint}" placeholder="${hint}" id="catalog-query" oninput="updateCatalog(this.value)"></label>`;
+        <input type="search" aria-label="${hint}" placeholder="${hint}" id="catalog-query" oninput="queueSearch(this)"></label>`;
+    }
+    let searchTimer;
+    function queueSearch(input) {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (input.isConnected) updateCatalog(input.value);
+      }, 180);
     }
     function updateCatalog(value) {
       if (activeTab==='tests') { testQuery=value; showTests(); }
@@ -2965,7 +3073,8 @@
       if(savedMock?.testId===t.id)return resumeSavedMock();
       launchMock(t.id);
     }
-    function showTests() {
+    function showTests(page = 1) {
+      const pageSize = 12;
       const query=testQuery.trim().toLowerCase();
       const rows=ALL_TESTS.filter(t=>(!onlyExamTests||t.exam===selectedExam)
         && (testCat==='all'||t.cat===testCat)
@@ -2975,7 +3084,8 @@
         <h4>${tr('Showing '+rows.length+(rows.length===1?' test':' tests'),rows.length+' टेस्ट')}</h4>
         <button class="soft-raised rounded-full py-2 px-3 text-[12px] font-semibold" aria-pressed="${onlyExamTests}"
           onclick="onlyExamTests=!onlyExamTests;showTests()">${onlyExamTests?tr('Only ','केवल ')+selectedExam.toUpperCase():tr('All exams','सभी परीक्षाएँ')}</button></div>
-        ${rows.map(testCard).join('')||noResults(tr('No matching tests','कोई टेस्ट नहीं मिला'))}`;
+        ${rows.slice(0, page * pageSize).map(testCard).join('')||noResults(tr('No matching tests','कोई टेस्ट नहीं मिला'))}
+        ${rows.length > page * pageSize ? `<button class="primary-action" onclick="showTests(${page+1})">${tr('Show more tests','और टेस्ट देखें')}</button>` : ''}`;
     }
     function renderSeries(body,title,sub) {
       const tests=examTests(), done=tests.map(t=>attempts[t.id]).filter(Boolean);
@@ -3203,7 +3313,7 @@
                     <button onclick="adminDrafts.splice(${qi},1);renderTab();" class="soft-raised w-7 h-7 rounded-full flex items-center justify-center muted-text cursor-pointer" aria-label="Delete">${ICONS.trash(13)}</button>
                   </div>
                 </div>
-                ${d.img ? `<img src="${d.img}" alt="Q${qi+1}" class="w-full rounded-[16px] object-contain max-h-[190px]" style="background:#F5F3EE" />` : ''}
+                ${d.img ? `<img loading="lazy" decoding="async" src="${d.img}" alt="Q${qi+1}" class="w-full rounded-[16px] object-contain max-h-[190px]" style="background:#F5F3EE" />` : ''}
                 <textarea rows="2" oninput="adminDrafts[${qi}].q=this.value" class="soft-input w-full rounded-[16px] px-3 py-2 text-[13px] font-semibold main-text outline-none resize-none">${d.q}</textarea>
                 <div class="grid grid-cols-2 gap-2">
                   ${d.opts.map((opt, oi) => {
@@ -3218,7 +3328,7 @@
                           ${ICONS.img(12)}
                         </label>
                       </div>
-                      ${oImg ? `<img src="${oImg}" alt="Opt ${oi}" class="w-full rounded-[10px] max-h-[70px] object-contain" />` : ''}
+                      ${oImg ? `<img loading="lazy" decoding="async" src="${oImg}" alt="Opt ${oi}" class="w-full rounded-[10px] max-h-[70px] object-contain" />` : ''}
                     </div>`;
                   }).join('')}
                 </div>
@@ -3393,7 +3503,7 @@
             <div class="soft-well h-2 rounded-full overflow-hidden"><div class="h-full rounded-full transition-all" style="width:${(Object.keys(answers).length/test.qs.length)*100}%;background:var(--accent)"></div></div>
           </div>
           <div class="soft-card exam-question-card space-y-3">
-            ${q.img ? `<img src="${q.img}" alt="Question diagram" class="w-full rounded-[16px] object-contain max-h-[220px]" style="background:#F5F3EE" />` : ''}
+            ${q.img ? `<img loading="lazy" decoding="async" src="${q.img}" alt="Question diagram" class="w-full rounded-[16px] object-contain max-h-[220px]" style="background:#F5F3EE" />` : ''}
             <p class="text-[15.5px] font-bold main-text leading-relaxed">${q.q}</p>
           </div>
           <div class="space-y-2.5">
@@ -3410,7 +3520,7 @@
               return `<button aria-pressed="${on}" onclick="selectAnswer(${i})" class="w-full text-left px-4 py-3.5 rounded-[22px] flex items-center gap-3 cursor-pointer ${on?'soft-well':'soft-card soft-tap'}">
                 <span class="w-8 h-8 rounded-full flex items-center justify-center text-[12.5px] font-extrabold shrink-0" style="background:${on?'var(--accent)':'var(--recessed)'};color:${on?'var(--on-accent)':'var(--text-2)'}">${String.fromCharCode(65+i)}</span>
                 <div class="flex-1 min-w-0 space-y-1.5">
-                  ${oImg ? `<img src="${oImg}" alt="Option ${String.fromCharCode(65+i)}" class="max-h-[110px] rounded-[12px] object-contain" />` : ''}
+                  ${oImg ? `<img loading="lazy" decoding="async" src="${oImg}" alt="Option ${String.fromCharCode(65+i)}" class="max-h-[110px] rounded-[12px] object-contain" />` : ''}
                   <span class="block text-[14px] ${on?'font-bold':'font-medium'} main-text leading-snug">${opt}</span>
                 </div>
               </button>`;
@@ -3893,7 +4003,7 @@
     async function hydrateFromApi() {
       try {
         if (!/^https?:/.test(window.location.protocol)) return;
-        const r = await fetch('/api/bootstrap', { cache: 'no-store' });
+        const r = await fetch('/api/bootstrap', { cache: 'no-store', signal:AbortSignal.timeout(10000) });
         if (!r.ok) return;
         const data = await r.json();
         if (data.announcement) liveAnnouncement = data.announcement;

@@ -37,14 +37,14 @@ export function paidAccess(c:Context) {
   catch { return allowed; }
   if (!email) return allowed;
   const codes = (c.req.header('x-study-access')||'').split(',').slice(0,10);
-  for(const code of codes){
-    if (!/^[A-Za-z0-9_-]{32}$/.test(code)) continue;
-    const mode=process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_')?'live':'test';
-    const grant=db.query(`SELECT p.batchId FROM study_purchases p LEFT JOIN payment_orders o ON p.id=o.id
-      WHERE p.email=? AND p.digest=? AND p.revokedAt IS NULL AND (o.id IS NULL OR o.mode=?)`)
-      .get(email,digest(code),mode) as {batchId:string}|null;
-    if(grant) allowed.add(grant.batchId);
-  }
+  const hashes = codes.filter(code => /^[A-Za-z0-9_-]{32}$/.test(code)).map(digest);
+  if (!hashes.length) return allowed;
+  const mode = process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_') ? 'live' : 'test';
+  const grants = db.query(`SELECT p.batchId FROM study_purchases p LEFT JOIN payment_orders o ON p.id=o.id
+    WHERE p.email=? AND p.digest IN (SELECT value FROM json_each(?))
+    AND p.revokedAt IS NULL AND (o.id IS NULL OR o.mode=?)`)
+    .all(email, JSON.stringify(hashes), mode) as {batchId:string}[];
+  for (const grant of grants) allowed.add(grant.batchId);
   return allowed;
 }
 

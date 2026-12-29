@@ -4,7 +4,7 @@ import { materialRoutes } from './materials';
 import boards from './standings';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
+import { exceedsLimit, htmlResponse, latency, requestAI, trace } from './operations';
 import { basename, join } from 'node:path';
 import {
   DEFAULT_ANNOUNCEMENT,
@@ -30,17 +30,39 @@ function slugifyId(raw: string): string {
     .slice(0, 40);
 }
 
-function isAuthorizedAdmin(c: Context): boolean {
-  const headerPin = c.req.header('x-admin-pin')?.trim();
-  return headerPin === ADMIN_PIN;
+function studioRole(c: Context) {
+  const pin = c.req.header('x-admin-pin')?.trim();
+  if (!pin) return null;
+  if (pin === ADMIN_PIN) return 'Super Admin';
+  if (pin === process.env.FACULTY_PIN?.trim()) return 'Faculty';
+  if (pin === process.env.REVIEWER_PIN?.trim()) return 'Reviewer';
+  return null;
 }
 
-app.use('*', logger());
+function isAuthorizedAdmin(c: Context): boolean {
+  const role = studioRole(c);
+  if (role === 'Super Admin') return true;
+  if (role === 'Reviewer') return c.req.method === 'GET' && c.req.path === '/api/flags';
+  if (role !== 'Faculty') return false;
+  if (c.req.method === 'GET') return c.req.path === '/api/materials';
+  return c.req.method === 'POST' && ['/api/tests','/api/upload','/api/materials'].includes(c.req.path);
+}
+
+app.use('*', trace);
 app.use('/api/*', cors());
+app.use('/api/*', async (c, next) => {
+  const invalidPin = c.req.header('x-admin-pin') && !studioRole(c);
+  if ((invalidPin && exceedsLimit(c, 'pin', 15)) ||
+      (c.req.path.startsWith('/api/ai/') && exceedsLimit(c, 'ai', 60))) {
+    return c.json({error:'Please retry in a minute.'}, 429);
+  }
+  await next();
+});
+app.get('/api/admin/latency', c => isAuthorizedAdmin(c) ? c.json(latency()) : c.body(null,401));
 app.route('/',boards);
 app.route('/api/payments',payments);
 app.route('/api/materials',materialRoutes(isAuthorizedAdmin));
-app.post('/api/admin/check', c => isAuthorizedAdmin(c) ? c.json({ok:true}) : c.json({error:'Invalid PIN'},401));
+app.post('/api/admin/check', c => studioRole(c) ? c.json({ok:true,role:studioRole(c)}) : c.json({error:'Invalid PIN'},401));
 
 app.onError((err, c) => {
   console.error('[PaperOne API Error]', err);
@@ -212,9 +234,13 @@ app.get('/api/tests', (c) => {
     params.push(tier.toLowerCase());
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const limit = c.req.query('limit');
+  const offset = c.req.query('offset') ?? '0';
+  if ((limit !== undefined && (!/^[1-9]\d*$/.test(limit) || Number(limit) > 100)) ||
+      !/^\d{1,9}$/.test(offset)) return c.json({error:'Invalid page'},400);
   const rows = db
-    .query(`SELECT payload FROM published_tests ${where} ORDER BY created_at DESC`)
-    .all(...params) as { payload: string }[];
+    .query(`SELECT payload FROM published_tests ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
+    .all(...params, Number(limit ?? -1), Number(offset)) as { payload: string }[];
   return c.json({ tests: rows.map((r) => safeParsePayload(r.payload)).filter(Boolean) });
 });
 
@@ -345,6 +371,8 @@ app.put('/api/policy', async (c) => {
 
 // ---------- FLAGGED PROCTORING LOGS ----------
 app.get('/api/flags', (c) => {
+  c.header('Cache-Control','private, no-store');
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin login required.'},401);
   const rows = db
     .query('SELECT id, name, email, test_title AS test, reason, created_at AS time FROM flagged_attempts ORDER BY id DESC')
     .all();
@@ -453,7 +481,7 @@ app.post('/api/ai/chat', async (c) => {
         payload.reasoning = { effort: 'none' };
       }
 
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const response = await requestAI({
         method: 'POST',
         signal: AbortSignal.timeout(attempt.timeoutMs),
         headers: {
@@ -521,7 +549,7 @@ app.post('/api/ai/stream', async (c) => {
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
   const systemPrompt = `You are OneAI, the study assistant in PaperOne for Indian competitive exams (${exam}). Give clear, fast, concise step-by-step answers with exact formulas. Use short bullet points.`;
 
-  const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const upstream = await requestAI({
     method: 'POST',
     signal: AbortSignal.timeout(20000),
     headers: {
@@ -572,7 +600,7 @@ Output ONLY a raw JSON array (no markdown fences) where each item has:
 {"subject":"string","topic":"string","front":"short question","formula":"key formula/rule","back":"1-sentence intuition"}`;
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await requestAI({
       method: 'POST',
       signal: AbortSignal.timeout(15000),
       headers: {
@@ -661,7 +689,7 @@ Return ONLY a valid JSON array (no markdown fences, no commentary) where each it
         ],
       };
       if (attempt.noReasoning) payload.reasoning = { effort: 'none' };
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const response = await requestAI({
         method: 'POST',
         signal: AbortSignal.timeout(14000),
         headers: {
@@ -719,21 +747,23 @@ Return ONLY a valid JSON array (no markdown fences, no commentary) where each it
 });
 
 // ---------- SERVE SAME APP FOR DESKTOP & MOBILE WEBSITE ----------
-async function serveHtml(fileName: string) {
-  const file = Bun.file(join(publicDir, fileName));
-  if (!(await file.exists())) return null;
-  return new Response(file, {
-    headers: { 'content-type': 'text/html; charset=utf-8' },
-  });
-}
-
 app.get('/reader-sw.js', () => new Response(Bun.file(join(publicDir,'reader-sw.js')),
   {headers:{'content-type':'text/javascript','cache-control':'no-cache'}}));
 for (const name of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
   app.get('/reader/'+name, () => new Response(
-    Bun.file(join(import.meta.dir,'..','node_modules','pdfjs-dist','build',name)),
+    Bun.file(join(import.meta.dir,'..','node_modules','pdfjs-dist','legacy','build',name)),
     { headers: {'content-type':'text/javascript; charset=utf-8'} }
   ));
+}
+// Serve only the font, character map and decoder files used by PDF.js.
+for (const folder of ['cmaps', 'standard_fonts', 'wasm']) {
+  app.get('/reader/' + folder + '/:file', async c => {
+    const file = c.req.param('file') ?? '';
+    if (!/^[\w.-]+\.(bcmap|pfb|ttf|wasm|js)$/.test(file)) return c.notFound();
+    const asset = Bun.file(join(import.meta.dir, '..', 'node_modules', 'pdfjs-dist', folder, file));
+    if (!await asset.exists()) return c.notFound();
+    return new Response(asset, {headers: {'cache-control': 'public, max-age=86400'}});
+  });
 }
 app.get('/notes/:name', c => {
   const name=c.req.param('name');
@@ -754,8 +784,8 @@ app.get('/oneai.png', () => new Response(Bun.file(join(publicDir, 'oneai.png')),
 app.get('/paperone.png', () => new Response(Bun.file(join(publicDir, 'paperone.png')), {
   headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
 }));
-app.get('/', async (c) => (await serveHtml('index.html')) ?? c.text('PaperOne web bundle missing', 404));
-app.get('/admin', async (c) => (await serveHtml('admin.html')) ?? c.text('PaperOne Studio bundle missing', 404));
+app.get('/', c => htmlResponse(c, join(publicDir, 'index.html')));
+app.get('/admin', c => htmlResponse(c, join(publicDir, 'admin.html')));
 app.get('/admin/', (c) => c.redirect('/admin'));
 
 const port = Number(process.env.PORT || 3000);
