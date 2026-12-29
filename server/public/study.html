@@ -2276,8 +2276,11 @@
       toast(tr('Enrolled in ','बैच में शामिल हुए · ')+batch.title);
       renderTab();
     }
+    function publishedPapers(batch) {
+      return examTests(batch.exam).filter(t => !t.unlisted && (!t.isCustom || syncedIds.has(t.id)));
+    }
     function batchPapers(batch) {
-      const papers = examTests(batch.exam);
+      const papers = publishedPapers(batch);
       return `<h3>${escapeText(batch.exam.toUpperCase())} · ${tr('Test series','टेस्ट सीरीज़')}</h3>
         ${papers.map(testCard).join('') || tr('No tests published for this exam yet.', 'अभी इस परीक्षा के लिए कोई टेस्ट नहीं है।')}`;
     }
@@ -2322,7 +2325,7 @@
             </div>
             <p class="mt-1">${detail?b.sub:b.students+' '+tr('learners','विद्यार्थी')}</p>
           </div>
-          ${metrics([[b.lectures.length,tr('Lectures','लेक्चर')],[b.lectures.length,'DPPs'],[examTests(b.exam).length,tr('Tests','टेस्ट')]])}
+          ${metrics([[b.lectures.length,tr('Lectures','लेक्चर')],[b.lectures.length,'DPPs'],[publishedPapers(b).length,tr('Tests','टेस्ट')]])}
           ${b.enrolled?`<div><div class="pair text-[13px]"><small>${tr('Batch progress','बैच की प्रगति')}</small><b>${percent}%</b></div>${progressTrack(percent)}</div>`:''}
           ${detail ? (b.enrolled?'':`<button onclick="enrollBatch('${b.id}')" class="primary-action soft-tap">
             ${b.free?tr('Enroll for free','मुफ़्त जुड़ें'):tr('Buy batch','बैच खरीदें')+' · ₹'+b.price}${ICONS.arrowR(17)}</button>`)

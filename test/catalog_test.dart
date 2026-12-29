@@ -39,6 +39,20 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final state = AppState()..selectExam('jee');
     final batch = MockData.batches.firstWhere((b) => b.id == 'lakshya-jee');
+    final papers = state.catalogTests.where((t) => t.examId == batch.examId).toList();
+    state.addCustomTest(MockTest(
+      id: 'personal-drill',
+      title: 'My drill',
+      examId: batch.examId,
+      category: TestCategory.sectional,
+      durationMinutes: 5,
+      totalMarks: 4,
+      difficulty: 'Custom',
+      attemptsLabel: '',
+      syllabusTag: '',
+      questions: [papers.first.questions.first],
+      isCustom: true,
+    ));
     await render(tester, state, BatchDetailScreen(batch: batch));
     await tester.ensureVisible(find.text('Physics'));
     await tester.tap(find.text('Physics'));
@@ -49,7 +63,7 @@ void main() {
     await tester.ensureVisible(tests);
     await tester.tap(tests);
     await tester.pumpAndSettle();
-    final papers = state.catalogTests.where((t) => t.examId == batch.examId);
+    expect(find.text('My drill'), findsNothing);
     expect(papers, isNotEmpty);
     expect(find.byType(ExamPaperCard), findsNWidgets(papers.length));
     expect(find.text('${papers.length}'), findsWidgets);

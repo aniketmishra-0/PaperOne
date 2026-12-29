@@ -47,7 +47,7 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
     final lessons = subjectLessons.where(
       (lesson) => _chapter.isEmpty || lesson.chapter == _chapter,
     );
-    final papers = app.testsForExam(batch.examId);
+    final papers = app.batchPapers(batch.examId);
     final notes = MockData.notes.where((n) => batch.subjects.contains(n.subject));
     final practice = batch.id == 'lakshya-jee'
         ? _jeePractice

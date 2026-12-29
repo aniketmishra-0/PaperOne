@@ -588,8 +588,12 @@ class AppState extends ChangeNotifier {
   List<MockTest> get catalogTests =>
       layout.tests(allTests, savedTestSession?['testId']?.toString());
 
-  Iterable<MockTest> testsForExam(String examId) =>
-      catalogTests.where((test) => test.examId == examId);
+  Iterable<MockTest> batchPapers(String examId) {
+    final published = [..._remoteTests, MilestoneTest02.test, ...MockData.mockTests];
+    final seen = <String>{};
+    final papers = published.where((test) => seen.add(test.id) && test.examId == examId);
+    return layout.tests(papers.toList(), null);
+  }
 
   Future<void> refreshLayout() async {
     final origin = serverUrl;

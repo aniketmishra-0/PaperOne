@@ -381,7 +381,7 @@ class _TestsScreenState extends State<TestsScreen> {
     final app = AppStateScope.of(context);
     final hi = app.isHindi;
     final text = Theme.of(context).textTheme;
-    final cohortTests = app.testsForExam(app.selectedExamId).toList();
+    final cohortTests = app.catalogTests.where((t) => t.examId == app.selectedExamId).toList();
     final tests = _filteredTests(cohortTests, app.selectedExamId)
         .where(
           (t) => switch (_status) {
