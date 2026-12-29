@@ -109,7 +109,10 @@ class _AdminGateScreenState extends State<_AdminGateScreen> {
       headers: {'x-admin-pin': pin},
     );
     if (!mounted) return;
-    if (result.status == 200) {
+    final role = result.data?['role'];
+    if (result.status == 200 && role != null && role != 'Super Admin') {
+      setState(() => _err = 'Use the web admin portal for this role.');
+    } else if (result.status == 200) {
       widget.onUnlocked(pin);
     } else {
       setState(() => _err = result.error ?? 'Invalid PIN');

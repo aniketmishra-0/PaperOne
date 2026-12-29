@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../services/batch_pdfs.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -74,7 +75,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
   bool _failed = false;
   bool? _night;
   int _page = 1;
-  late final String _key;
+  late String _key;
   late final String _profile;
   bool _started = false;
   BatchPdfs? _access;
@@ -102,7 +103,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
 
   Future<void> _open() async {
     try {
-      _prefs = await SharedPreferences.getInstance();
+      try {
+        _prefs = await SharedPreferences.getInstance();
+      } catch (_) {
+        // Reading is still available without saved progress.
+      }
       if (!mounted) return;
       final file = widget.file;
       final source =
@@ -118,6 +123,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
           ? await pdf.PdfDocument.openData(widget.bytes!)
           : file == null
           ? await pdf.PdfDocument.openAsset(source)
+          : kIsWeb
+          ? await pdf.PdfDocument.openData(await file.readAsBytes())
           : await pdf.PdfDocument.openFile(file.path);
       if (!mounted || doc.pagesCount == 0) {
         await doc.close();
@@ -285,8 +292,23 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
             Expanded(
               child: _failed
                   ? Center(
-                      child: Text(
-                        hi ? 'PDF नहीं खुल पाई।' : 'Could not open this PDF.',
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            hi
+                                ? 'PDF नहीं खुल पाई।'
+                                : 'Could not open this PDF.',
+                          ),
+                          TextButton.icon(
+                            icon: const Icon(Icons.refresh),
+                            label: Text(hi ? 'फिर कोशिश करें' : 'Retry'),
+                            onPressed: () {
+                              setState(() => _failed = false);
+                              _open();
+                            },
+                          ),
+                        ],
                       ),
                     )
                   : controller == null

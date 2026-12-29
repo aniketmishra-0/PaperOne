@@ -9,6 +9,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'softprep-test-'));
 for (const key of Object.keys(process.env)) {
   if (/^(GOOGLE_|TURSO_|PAPERONE_CLOUD|SPACE_ID)/.test(key)) delete process.env[key];
 }
+delete process.env.PAPERONE_REDIS_URL;
 process.env.DB_PATH = join(tmp, 'qa.sqlite');
 process.env.OPENROUTER_API_KEY = 'mock';
 process.env.ADMIN_PIN = crypto.randomUUID();
@@ -337,4 +338,57 @@ test('Two student clients share results without sharing sessions or paid access'
   await request('logout',{},web);
   expect((await request('sync',{},web)).status).toBe(401);
   expect((await request('sync',{},mobile)).status).toBe(200);
+});
+
+test('Reader serves the compatible worker, fonts, and all sample PDFs', async () => {
+  for (const asset of ['pdf.min.mjs','pdf.worker.min.mjs','standard_fonts/LiberationSans-Regular.ttf','cmaps/Adobe-Japan1-0.bcmap']) {
+    const result = await server.fetch(new Request('http://localhost/reader/' + asset));
+    expect(result.status).toBe(200);
+    expect((await result.arrayBuffer()).byteLength).toBeGreaterThan(100);
+  }
+  const { PDFDocument } = await import('pdf-lib');
+  for (let i=1; i<=4; i++) {
+    const result = await server.fetch(new Request('http://localhost/notes/n-' + i + '.pdf'));
+    expect(result.headers.get('content-type')).toBe('application/pdf');
+    expect((await PDFDocument.load(await result.arrayBuffer())).getPageCount()).toBe(2);
+  }
+});
+
+test('Studio access is assigned by the server, with private flags and request tracing', async () => {
+  const reviewer = crypto.randomUUID();
+  const faculty = crypto.randomUUID();
+  process.env.REVIEWER_PIN = reviewer;
+  process.env.FACULTY_PIN = faculty;
+  const request = (path:string, pin:string, method='GET') => server.fetch(new Request('http://localhost/api/'+path,{
+    method, headers:{'x-admin-pin':pin}
+  }));
+  try {
+    expect((await request('flags','')).status).toBe(401);
+    expect((await request('flags',faculty)).status).toBe(401);
+    const report = await request('flags',reviewer);
+    expect(report.status).toBe(200);
+    expect(report.headers.get('x-request-id')).toBeTruthy();
+    expect((await request('materials/purchases',faculty)).status).toBe(401);
+    expect((await request('tests',reviewer,'POST')).status).toBe(401);
+    expect((await request('admin/check',faculty,'POST')).status).toBe(200);
+    expect((await request('tests?limit=0','')).status).toBe(400);
+    expect((await request('tests?limit=12&offset=0','')).status).toBe(200);
+  } finally {
+    delete process.env.REVIEWER_PIN;
+    delete process.env.FACULTY_PIN;
+  }
+});
+
+test('Only one replica runs the daily backup and an expired job can retry', async () => {
+  const {runBackupJob} = await import('./src/backup');
+  const {db} = await import('./src/db');
+  await expect(runBackupJob(async () => { throw Error('Drive offline'); })).rejects.toThrow('Drive offline');
+  let calls = 0;
+  const upload = async () => { calls++; };
+  await runBackupJob(upload);
+  expect(calls).toBe(0);
+  await db.query('UPDATE backup_jobs SET retryAt=0').run();
+  await Promise.all([runBackupJob(upload), runBackupJob(upload)]);
+  await runBackupJob(upload);
+  expect(calls).toBe(1);
 });

@@ -45,7 +45,8 @@ export type Material = {
 }
 export type Catalog = { batches: Batch[]; materials: Material[] }
 export type Bootstrap = { tests: Paper[]; taxonomy: Exam[]; policy: Policy; announcement: string }
-export type Data = Bootstrap & { flags: Flag[]; storagePending: boolean }
+export type Role = 'Super Admin' | 'Faculty' | 'Reviewer'
+export type Data = Bootstrap & { role: Role; flags: Flag[]; storagePending: boolean }
 export type Api = <T = unknown>(path: string, method?: string, payload?: unknown) => Promise<T>
 export function client(pin: string): Api {
   return async <T>(path: string, method = 'GET', payload?: unknown) => {
@@ -54,6 +55,7 @@ export function client(pin: string): Api {
       method,
       cache: 'no-store',
       redirect: 'error',
+      signal: AbortSignal.timeout(binary ? 120000 : 30000),
       headers: { 'x-admin-pin': pin, 'Content-Type': binary ? 'application/pdf' : 'application/json' },
       body: binary ? payload : JSON.stringify(payload),
     })
@@ -67,13 +69,13 @@ export function client(pin: string): Api {
     return data as T
   }
 }
-export async function load(api: Api) {
+export async function load(api: Api, role: Role) {
   const [base, { flags }, { storagePending }] = await Promise.all([
     api<Bootstrap>('bootstrap'),
-    api<{ flags: Flag[] }>('flags'),
+    role === 'Faculty' ? { flags: [] } : api<{ flags: Flag[] }>('flags'),
     api<{ storagePending: boolean }>('health'),
   ])
-  return { ...base, flags, storagePending }
+  return { ...base, flags, storagePending, role }
 }
 export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : 'Something went wrong. Try again.'

@@ -11,6 +11,9 @@ export const cloud = process.env.PAPERONE_CLOUD === '1' || !!process.env.SPACE_I
 export const storagePending = cloud && process.env.PAPERONE_STORAGE_PENDING === '1';
 const driveReady = process.env.GOOGLE_REFRESH_TOKEN && process.env.GOOGLE_CLIENT_ID &&
   process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_DRIVE_FOLDER_ID;
+if (cloud && [process.env.FACULTY_PIN, process.env.REVIEWER_PIN].some(pin => pin && pin.trim().length < 16)) {
+  throw Error('Studio role PINs require at least 16 characters.');
+}
 if (cloud && (!url || !authToken || (!storagePending && !driveReady) ||
     !/^[a-f0-9]{64}$/.test(process.env.BACKUP_KEY || '') || (process.env.ADMIN_PIN?.trim().length || 0) < 16)) {
   throw Error('Missing PaperOne cloud secrets or weak ADMIN_PIN. Check Space settings.');

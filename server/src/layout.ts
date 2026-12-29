@@ -1,3 +1,4 @@
+import { RedisClient } from 'bun';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { db, getKv } from './db';
@@ -75,8 +76,42 @@ function validate(raw:unknown):Layout {
   };
 }
 
+// Only the public layout is shared. Admin edits always compare with the database.
+const cacheKey = 'paperone:' + key;
+let redis: RedisClient | undefined;
+let retryAt = 0;
+async function layoutCache(command: string, args: string[] = []) {
+  const url = process.env.PAPERONE_REDIS_URL;
+  if (!url || Date.now() < retryAt) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    redis ??= new RedisClient(url, { connectionTimeout: 300, autoReconnect: false });
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(Error('Layout cache timeout')), 400);
+    });
+    return await Promise.race([redis.send(command, [cacheKey, ...args]), timeout]);
+  } catch {
+    redis?.close();
+    redis = undefined;
+    retryAt = Date.now() + 30000;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function studentLayout() {
+  const cached = await layoutCache('GET');
+  if (typeof cached === 'string') {
+    try {
+      const {revision, layout} = JSON.parse(cached);
+      if (Number.isSafeInteger(revision) && Array.isArray(layout?.tabs)) return {revision, layout};
+    } catch {
+      // Repopulate unreadable values from the database.
+    }
+    await layoutCache('DEL');
+  }
   const {revision,layout}=await getKv<State>(key,initial);
+  await layoutCache('SET', [JSON.stringify({revision,layout}), 'EX', '30', 'NX']);
   return {revision,layout};
 }
 function editor(state:State) {
@@ -109,6 +144,7 @@ export function layoutRoutes(authorized:(c:Context)=>boolean) {
       ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE kv.value=?`)
       .run(key,JSON.stringify(next),JSON.stringify(current));
     if(!result.changes) return c.json({error:'Someone else published first. Reload the editor.'},409);
+    await layoutCache('SET', [JSON.stringify({revision:next.revision,layout}), 'EX', '30']);
     return c.json(editor(next));
   });
   return routes;

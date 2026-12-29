@@ -56,7 +56,11 @@ const nav = {
   rules: ['Proctoring', ShieldCheck],
   reports: ['Reports & news', Newspaper],
 } as const
-const pages = Object.keys(nav) as Page[]
+function pagesFor(role: Data['role']): Page[] {
+  if (role === 'Faculty') return ['materials']
+  if (role === 'Reviewer') return ['reports']
+  return Object.keys(nav) as Page[]
+}
 function useTheme() {
   const [mode, setMode] = useState(() => {
     try {
@@ -135,8 +139,8 @@ function Login({ start }: { start: (s: Session) => void }) {
             setLoading(true)
             setError('')
             try {
-              await api('admin/check', 'POST', {})
-              start({ api, initial: await load(api) })
+              const { role } = await api<{ role: Data['role'] }>('admin/check', 'POST', {})
+              start({ api, initial: await load(api, role) })
             } catch (e) {
               setError(errorText(e))
               setLoading(false)
@@ -309,8 +313,8 @@ function QuickSearch({ close }: { close: () => void }) {
   const { data, go } = useStudio()
   const [q, type] = useState('')
   const text = q.toLowerCase().trim()
-  const links = pages.filter((id) => nav[id][0].toLowerCase().includes(text))
-  const matches = data.tests
+  const links = pagesFor(data.role).filter((id) => nav[id][0].toLowerCase().includes(text))
+  const matches = data.role !== 'Super Admin' ? [] : data.tests
     .filter((p) => [p.title, p.exam, p.seriesTitle].join(' ').toLowerCase().includes(text))
     .slice(0, 8)
   return (
@@ -363,7 +367,7 @@ type Confirmation = { title: string; detail: string; action: string; resolve: (a
 function Workspace({ session: { api, initial }, logout }: { session: Session; logout: () => void }) {
   const theme = useTheme()
   const [data, setData] = useState(initial),
-    [page, setPage] = useState<Page>('overview'),
+    [page, setPage] = useState<Page>(pagesFor(initial.role)[0]),
     [mobile, menu] = useState(false),
     [message, notify] = useState(''),
     [busy, setBusy] = useState(false),
@@ -408,6 +412,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
   }
   const patch = (fields: Partial<Data>) => setData((old) => ({ ...old, ...fields }))
   const go = (id: Page, filter = 0, query = '') => {
+    if (!pagesFor(data.role).includes(id)) return
     if (busy) return
     setFilter(filter)
     setQuery(query)
@@ -427,7 +432,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
         <Brand />
       </div>
       <nav className="mt-5 flex-1">
-        {pages.map((id, i) => {
+        {pagesFor(data.role).map((id, i) => {
           const [name, Icon] = nav[id]
           return (
             <div key={id}>
@@ -504,7 +509,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
               aria-label="Refresh catalog"
               onClick={() =>
                 run(async () => {
-                  setData(await load(api))
+                  setData(await load(api, data.role))
                   notify('Catalog refreshed')
                 })
               }

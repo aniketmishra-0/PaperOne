@@ -202,7 +202,13 @@ export function Rules() {
   } = useStudio()
   function save(values: Partial<Policy>) {
     run(async () => {
-      patch(await api<{ policy: Policy }>('policy', 'PUT', values))
+      patch({ policy: { ...policy, ...values } })
+      try {
+        patch(await api<{ policy: Policy }>('policy', 'PUT', values))
+      } catch (error) {
+        patch({ policy })
+        throw error
+      }
       notify('Exam rules updated')
     })
   }
@@ -237,7 +243,7 @@ export function Rules() {
 }
 export function Reports() {
   const {
-    data: { announcement, flags },
+    data: { announcement, flags, role },
     patch,
     run,
     busy,
@@ -260,7 +266,7 @@ export function Reports() {
   }
   return (
     <div className="stack">
-      <section className="surface stack">
+      {role === 'Super Admin' && <section className="surface stack">
         <h2>Student announcement</h2>
         <Textarea
           aria-label="Announcement"
@@ -288,7 +294,7 @@ export function Reports() {
             Publish announcement
           </Button>
         </div>
-      </section>
+      </section>}
       <section className="surface stack">
         <div className="pair">
           <h2>Flagged attempts · {flags.length}</h2>

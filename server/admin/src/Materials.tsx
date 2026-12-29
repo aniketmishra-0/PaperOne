@@ -91,7 +91,10 @@ export function Materials() {
               onChange={(e) => {
                 const f = e.target.files?.[0]
                 upload(f)
-                write(f?.name.replace(/\.pdf$/i, '').slice(0, 120) || '')
+                const previousName = file?.name.replace(/\.pdf$/i, '').slice(0, 120)
+                if (!title.trim() || title === previousName) {
+                  write(f?.name.replace(/\.pdf$/i, '').slice(0, 120) || '')
+                }
               }}
             />
           </Field>
@@ -124,7 +127,7 @@ export function Materials() {
                   {new Date(m.createdAt).toLocaleDateString()}
                 </p>
               </div>
-              <Button
+              {data.role === 'Super Admin' && <Button
                 size="sm"
                 variant="outline"
                 onClick={async () => {
@@ -143,13 +146,13 @@ export function Materials() {
                 }}
               >
                 Unpublish
-              </Button>
+              </Button>}
             </div>
           ))}
           {!items.length && <Empty title="No PDFs in this subject" />}
         </section>
         {batch !== 'sprint-free' ? (
-          <Access key={batch} batch={batch} revision={revision} refresh={refresh} />
+          data.role === 'Super Admin' && <Access key={batch} batch={batch} revision={revision} refresh={refresh} />
         ) : (
           <aside className="surface">
             <h2>Free batch</h2>
