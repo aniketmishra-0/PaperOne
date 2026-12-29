@@ -1,0 +1,283 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@layer base {
+  :root {
+    --background: 220 14% 96%;
+    --foreground: 225 11% 10%;
+    --primary: 225 11% 10%;
+    --primary-foreground: 0 0% 100%;
+    --card: #f9fafb;
+    --edge: #fff;
+    --shade: #242d4314;
+    --secondary: 220 12% 92%;
+    --muted: 220 12% 92%;
+    --accent: 220 12% 90%;
+    --muted-foreground: 220 7% 39%;
+    --border: 220 10% 87%;
+    --input: 220 9% 80%;
+    --destructive: 0 65% 45%;
+    --destructive-foreground: 0 0% 100%;
+  }
+  .dark {
+    color-scheme: dark;
+    --background: 230 6% 9%;
+    --foreground: 220 10% 96%;
+    --primary: 0 0% 97%;
+    --primary-foreground: 225 12% 9%;
+    --card: #202125;
+    --edge: #ffffff0c;
+    --shade: #0003;
+    --secondary: 220 6% 18%;
+    --muted: 220 6% 16%;
+    --accent: 220 5% 22%;
+    --muted-foreground: 220 8% 70%;
+    --border: 220 6% 21%;
+    --input: 220 5% 31%;
+  }
+  * {
+    @apply border-border;
+    --secondary-foreground: var(--foreground);
+    --accent-foreground: var(--foreground);
+    --ring: var(--foreground);
+  }
+  body {
+    @apply bg-background text-foreground text-sm antialiased;
+    font-family:
+      Inter,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Arial,
+      sans-serif;
+    letter-spacing: -0.014em;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+  h1 {
+    @apply text-3xl md:text-[34px];
+    letter-spacing: -0.045em;
+  }
+  h2 {
+    @apply text-lg;
+  }
+  p {
+    @apply text-muted-foreground leading-relaxed;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  span,
+  b,
+  strong {
+    overflow-wrap: anywhere;
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  summary {
+    @apply cursor-pointer font-medium;
+  }
+  input,
+  textarea,
+  select {
+    min-width: 0;
+  }
+  select {
+    @apply rounded-xl border border-input bg-background px-3 text-sm h-11 w-full focus-visible:ring-ring focus-visible:ring-1;
+  }
+  :focus-visible {
+    outline-offset: 3px;
+  }
+}
+@layer components {
+  .surface {
+    background: var(--card);
+    border: 1px solid var(--edge);
+    box-shadow:
+      0 2px 4px var(--shade),
+      5px 7px 18px var(--shade),
+      -5px -4px 13px var(--edge);
+    @apply min-w-0 rounded-[22px] p-5 sm:p-6;
+  }
+  .well {
+    @apply bg-muted rounded-xl;
+    box-shadow:
+      inset 2px 2px 5px var(--shade),
+      inset -1px -1px 3px var(--edge);
+  }
+  .stack {
+    @apply grid gap-5 min-w-0 content-start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pair {
+    @apply flex items-center justify-between gap-3 flex-wrap;
+  }
+  .rowline {
+    @apply flex items-center gap-3 min-w-0;
+  }
+  .duo {
+    @apply grid sm:grid-cols-2 gap-4 min-w-0;
+  }
+  .twopane {
+    @apply grid items-start gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)];
+  }
+  .eyebrow {
+    @apply font-semibold text-[10px] uppercase text-muted-foreground tracking-[.15em];
+  }
+  .notice {
+    @apply rounded-xl border p-4 text-sm leading-relaxed bg-muted/50;
+  }
+  .chip {
+    @apply rounded-full bg-muted px-2.5 py-1 text-xs font-medium inline-flex items-center gap-1.5;
+  }
+  .ink {
+    color: white;
+    isolation: isolate;
+    background: linear-gradient(122deg, #111216 26%, #292b31);
+    @apply relative rounded-[22px] overflow-hidden;
+  }
+  .ink:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: repeating-radial-gradient(ellipse at 110% 130%, #ffffff14 0 1px, transparent 1.5px 15px);
+    mask-image: linear-gradient(100deg, transparent 25%, black);
+  }
+  .sheet-art {
+    width: 14rem;
+    aspect-ratio: 0.78;
+    transform: rotate(13deg);
+    position: absolute;
+    right: 9%;
+    top: 19%;
+    color: #141519;
+    border-radius: 16px;
+    background: linear-gradient(140deg, #fff, #cdd0d7);
+    padding: 25px;
+    box-shadow: 0 6px 18px #0004;
+  }
+  .sheet-art:after,
+  .sheet-art:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(120deg, #858891, #c5c7ce);
+    border-radius: inherit;
+    transform: rotate(-25deg) translate(-12%, 1%);
+    box-shadow: 0 4px 20px #0002;
+  }
+  .sheet-art:after {
+    transform: rotate(-12deg) translate(-7%, 1%);
+    background: #d4d6de;
+  }
+  .sheet-art > div {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(140deg, #fff, #d7dae1);
+    padding: 24px;
+    border-radius: inherit;
+    box-shadow: -2px -1px 14px #13141b1f;
+  }
+  .sidebar {
+    @apply hidden lg:flex flex-col fixed left-0 top-0 h-dvh w-[234px] border-r px-4 py-6 overflow-y-auto;
+  }
+  .side-link {
+    @apply w-full flex items-center gap-3 text-[14px] text-muted-foreground font-medium py-3 px-3.5 hover:bg-muted rounded-xl transition-colors;
+  }
+  .side-link[aria-current='page'] {
+    @apply bg-primary text-primary-foreground shadow-md;
+  }
+  .rail {
+    @apply flex rounded-xl p-1 bg-muted gap-1 flex-wrap;
+  }
+  .rail button {
+    @apply px-3 py-2 rounded-lg text-[13px] font-medium text-muted-foreground hover:text-foreground;
+  }
+  .rail button[aria-pressed='true'] {
+    @apply bg-primary text-primary-foreground shadow;
+  }
+}
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  .surface {
+    padding: 17px;
+  }
+  .sheet-art {
+    width: 9rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (max-width: 639px) {
+  .metric {
+    display: block !important;
+    padding: 14px 7px !important;
+    text-align: center;
+    border-radius: 16px;
+  }
+  .metric > .well,
+  .metric > svg {
+    display: none;
+  }
+  .metric b {
+    display: block;
+    margin-top: 7px;
+    font-size: 22px;
+  }
+  .dashboard-art .sheet-art {
+    width: 172px;
+    transform: rotate(13deg) scale(0.66);
+    transform-origin: top right;
+    top: 27%;
+    right: 2%;
+  }
+}
+@media (max-width: 360px) {
+  .dashboard-art .sheet-art {
+    right: -7%;
+  }
+  header .well button {
+    width: 31px;
+  }
+}
+.sheet-art > div {
+  overflow: hidden;
+}
+@media (max-width: 440px) {
+  .dashboard-art .sheet-art {
+    transform: rotate(13deg) scale(0.57);
+    right: 1%;
+    top: 31%;
+  }
+  .dashboard-art ~ h2 {
+    font-size: 25px;
+  }
+}
+@media (max-width: 365px) {
+  .dashboard-art .sheet-art {
+    right: 0;
+    transform: rotate(13deg) scale(0.47);
+  }
+  .dashboard-art ~ h2 {
+    font-size: 23px;
+  }
+  .metric span {
+    font-size: 11px;
+  }
+}

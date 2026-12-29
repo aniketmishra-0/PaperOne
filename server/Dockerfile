@@ -11,7 +11,8 @@ COPY src ./src
 COPY public ./public
 
 # Persistent SQLite directory (mount a volume here in production)
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown bun:bun /app/data
+USER bun
 
 ENV NODE_ENV=production
 ENV PORT=3000

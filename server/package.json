@@ -6,14 +6,22 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
-    "typecheck": "bunx tsc --noEmit"
+    "cloud:check": "data/deploy-venv/bin/python scripts/deploy.py",
+    "cloud:render-env": "data/deploy-venv/bin/python scripts/deploy.py --render-env",
+    "cloud:deploy": "data/deploy-venv/bin/python scripts/deploy.py --deploy",
+    "cloud:test": "bun scripts/cloud-smoke.ts",
+    "typecheck": "bunx tsc --noEmit",
+    "admin:build": "cd admin && bun install --frozen-lockfile && bun run build",
+    "student:build": "cd student && bun install --frozen-lockfile && bun run build"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "hono": "^4.7.10",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5"
   },
   "devDependencies": {
-    "@types/bun": "^1.5.0"
+    "@types/bun": "^1.5.0",
+    "tailwindcss": "3.4.17"
   }
 }

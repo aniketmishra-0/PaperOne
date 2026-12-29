@@ -51,10 +51,8 @@ app.*.map.json
 server/node_modules/
 server/.env
 *.env
-server/data/*.sqlite
-server/data/*.sqlite-wal
-server/data/*.sqlite-shm
-
-
-server/data/admin-pin.txt
-server/data/uploads/
+server/data/
+server/client_secret*.json
+server/scripts/__pycache__/
+server/admin/node_modules/
+server/student/node_modules/

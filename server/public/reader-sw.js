@@ -1,10 +1,10 @@
 // Keep only the student shell and local reader assets. Never cache API or admin responses.
-const assets=['/','/paperone.png','/reader/pdf.min.mjs','/reader/pdf.worker.min.mjs'];
-const name='paperone-reader-v1';
+const assets=['/','/study','/explore.js','/explore.css','/students.webp','/exams.webp','/manrope.woff2','/oneai.png','/student-sync.js','/student-layout.js','/study-data.js','/study-utilities.css','/paperone.png','/reader/pdf.min.mjs','/reader/pdf.worker.min.mjs'];
+const name='paperone-reader-v4';
 self.addEventListener('install',e=>e.waitUntil(
   caches.open(name).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting())
 ));
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('activate',e=>e.waitUntil(Promise.all([self.clients.claim(),caches.delete('paperone-reader-v1'),caches.delete('paperone-reader-v2'),caches.delete('paperone-reader-v3')])));
 self.addEventListener('fetch',e=>{
   const url=new URL(e.request.url);
   if(e.request.method!=='GET'||url.origin!==self.location.origin||!assets.includes(url.pathname))return;

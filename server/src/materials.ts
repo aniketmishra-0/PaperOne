@@ -4,16 +4,13 @@ import { freeBatch, offlineMs, paidAccess, purchaseRoutes } from './studyAccess'
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { PDFDocument } from 'pdf-lib';
-import { mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFile, removeFile, storeFile } from './storage';
 import { createHash } from 'node:crypto';
-import { db, uploadsDir } from './db';
+import { db } from './db';
 
-const dir = join(uploadsDir, 'materials');
-mkdirSync(dir, {recursive:true});
-const pathFor = (id: string) => join(dir, id + '.pdf');
+const pathFor = (id: string) => 'materials/'+id+'.pdf';
 const limit = 25 * 1024 * 1024;
-db.exec(`CREATE TABLE IF NOT EXISTS batch_pdfs (
+await db.exec(`CREATE TABLE IF NOT EXISTS batch_pdfs (
   id TEXT PRIMARY KEY, batchId TEXT NOT NULL, subject TEXT NOT NULL, title TEXT NOT NULL,
   pages INTEGER NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, createdAt INTEGER NOT NULL,
   UNIQUE(batchId,subject,sha256)
@@ -22,13 +19,12 @@ db.exec(`CREATE TABLE IF NOT EXISTS batch_pdfs (
 export function materialRoutes(isAdmin: (c: Context) => boolean) {
   const routes = new Hono();
   routes.route('/purchases', purchaseRoutes(isAdmin, new Set(batches.map(b=>b.id).filter(id=>id!==freeBatch))));
-  routes.get('/', c => {
-    const access = paidAccess(c);
-    const unlocks=purchasedCodes(c);
+  routes.get('/', async c => {
+    const [access, unlocks] = await Promise.all([paidAccess(c), purchasedCodes(c)]);
     for(const id of Object.keys(unlocks))access.add(id);
     const admin = isAdmin(c);
     const {batchId = '', subject = ''} = c.req.query();
-    const materials = db.query(`SELECT * FROM batch_pdfs WHERE (?='' OR batchId=?)
+    const materials = await db.query(`SELECT * FROM batch_pdfs WHERE (?='' OR batchId=?)
       AND (?='' OR subject=?) ORDER BY createdAt DESC`).all(batchId,batchId,subject,subject);
     c.header('Cache-Control','no-store');
     const now=Date.now();
@@ -36,12 +32,12 @@ export function materialRoutes(isAdmin: (c: Context) => boolean) {
     return c.json({batches, unlocks, materials:visible, access:[...access], now, offlineUntil:now+offlineMs});
   });
   routes.get('/:id/file', async c => {
-    const row = db.query('SELECT id,batchId FROM batch_pdfs WHERE id=?').get(c.req.param('id')) as {id:string,batchId:string}|null;
+    const row = await db.query('SELECT id,batchId FROM batch_pdfs WHERE id=?').get(c.req.param('id')) as {id:string,batchId:string}|null;
     if (!row) return c.notFound();
-    if(row.batchId!==freeBatch && !paidAccess(c).has(row.batchId))
+    if(row.batchId!==freeBatch && !(await paidAccess(c)).has(row.batchId))
       return c.json({error:'Verified purchase required for this batch.'},403,{'Cache-Control':'no-store'});
-    const file = Bun.file(pathFor(row.id));
-    if (!await file.exists()) return c.notFound();
+    const file = await readFile(pathFor(row.id));
+    if (!file) return c.notFound();
     return new Response(file, {headers:{
       'Content-Type':'application/pdf', 'Content-Disposition':'inline; filename="'+row.id+'.pdf"',
       'X-Content-Type-Options':'nosniff', 'Cache-Control':'private, no-store',
@@ -75,25 +71,20 @@ export function materialRoutes(isAdmin: (c: Context) => boolean) {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const id = crypto.randomUUID(), createdAt = Date.now();
     const material = {id,batchId,subject,title,pages,bytes:bytes.length,sha256,createdAt};
-    try {
-      await Bun.write(pathFor(id),bytes);
-      const result = db.query('INSERT OR IGNORE INTO batch_pdfs VALUES (?,?,?,?,?,?,?,?)')
+    await storeFile(pathFor(id),'application/pdf',bytes,['Batches',batchId,subject]);
+    const result = await db.query('INSERT OR IGNORE INTO batch_pdfs VALUES (?,?,?,?,?,?,?,?)')
         .run(id,batchId,subject,title,pages,bytes.length,sha256,createdAt);
-      if (!result.changes) {
-        rmSync(pathFor(id),{force:true});
-        return c.json({error:'This PDF is already published for this batch and subject.'},409);
-      }
-    } catch (err) {
-      rmSync(pathFor(id),{force:true});
-      throw err;
+    if (!result.changes) {
+      await removeFile(pathFor(id));
+      return c.json({error:'This PDF is already published for this batch and subject.'},409);
     }
     return c.json({material},201);
   });
-  routes.delete('/:id', c => {
-    const row = db.query('SELECT id FROM batch_pdfs WHERE id=?').get(c.req.param('id')) as {id:string}|null;
+  routes.delete('/:id', async c => {
+    const row = await db.query('SELECT id FROM batch_pdfs WHERE id=?').get(c.req.param('id')) as {id:string}|null;
     if (!row) return c.json({error:'PDF not found.'},404);
-    rmSync(pathFor(row.id),{force:true});
-    db.query('DELETE FROM batch_pdfs WHERE id=?').run(row.id);
+    await removeFile(pathFor(row.id));
+    await db.query('DELETE FROM batch_pdfs WHERE id=?').run(row.id);
     return c.json({ok:true});
   });
   return routes;

@@ -7,7 +7,7 @@ import '../theme/soft_theme.dart';
 import '../widgets/neumorphic.dart';
 import 'mock_test_screen.dart';
 
-/// Soft Neumorphic Admin Studio for bulk-importing mock tests from ZIP (question/option
+/// Soft Neumorphic PaperAdmin for bulk-importing mock tests from ZIP (question/option
 /// photos + answer key) or Excel/CSV, reviewing & selecting A/B/C/D answers,
 /// and publishing directly into the live Test Series catalog.
 class AdminStudioScreen extends StatefulWidget {
@@ -39,6 +39,7 @@ class _DraftQuestion {
 class _AdminStudioScreenState extends State<AdminStudioScreen> {
   int _tab = 0; // 0 Import, 1 Review & Publish, 2 Manage Tests
   final _titleCtrl = TextEditingController(text: 'Custom Mock Test #01');
+  final _descriptionCtrl = TextEditingController();
   final _csvCtrl = TextEditingController();
   final _durCtrl = TextEditingController(text: '15');
   final _subExamCtrl = TextEditingController();
@@ -57,6 +58,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
   @override
   void dispose() {
     _titleCtrl.dispose();
+    _descriptionCtrl.dispose();
     _csvCtrl.dispose();
     _durCtrl.dispose();
     _subExamCtrl.dispose();
@@ -238,7 +240,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
               : 'General',
           explanation: cols.length > 7 && cols[7].trim().isNotEmpty
               ? cols[7].trim()
-              : 'Verified solution added via Admin Studio.',
+              : 'Verified solution added via PaperAdmin.',
           imageHint: cols.length > 8 && cols[8].trim().isNotEmpty
               ? cols[8].trim()
               : null,
@@ -427,6 +429,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
       subExam: _subExamCtrl.text.trim(),
       tier: _tierCtrl.text.trim(),
       seriesTitle: _seriesCtrl.text.trim(),
+      description: _descriptionCtrl.text.trim(),
       yearTag: _yearCtrl.text.trim(),
       shiftTag: _shiftCtrl.text.trim(),
       isPro: _isPro,
@@ -472,6 +475,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
     final managedTests = app.allTests.where((test) {
       return query.isEmpty ||
           test.title.toLowerCase().contains(query) ||
+          test.description.toLowerCase().contains(query) ||
           test.examId.toLowerCase().contains(query) ||
           test.seriesTitle.toLowerCase().contains(query) ||
           test.category.name.toLowerCase().contains(query);
@@ -569,7 +573,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'PaperOne Studio',
+                                  'PaperAdmin',
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
                                 Text(
@@ -890,6 +894,22 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
                               label: 'Test Title',
                               icon: Icons.edit_outlined,
                               controller: _titleCtrl,
+                            ),
+                            const SizedBox(height: 12),
+                            SoftRecessed(
+                              borderRadius: 19,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              child: TextField(
+                                controller: _descriptionCtrl,
+                                minLines: 3,
+                                maxLines: 8,
+                                maxLength: 2000,
+                                decoration: const InputDecoration(
+                                  labelText: 'Student description',
+                                  hintText: 'Topics, instructions and what to revise',
+                                  border: InputBorder.none,
+                                ),
+                              ),
                             ),
                             const SizedBox(height: 12),
                             Row(
@@ -1341,7 +1361,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'PaperOne Studio',
+                                  'PaperAdmin',
                                   style: TextStyle(
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.w800,
@@ -1349,7 +1369,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'Admin Studio',
+                                  'PaperAdmin',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: p.textMuted,

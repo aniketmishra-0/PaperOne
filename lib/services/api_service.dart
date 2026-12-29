@@ -63,7 +63,7 @@ class ApiService {
       return (
         status: 0,
         data: null,
-        error: 'Cannot reach PaperOne server at $baseUrl. Keep Mac & phone on same Wi-Fi.',
+        error: 'Cannot reach PaperOne server at $baseUrl. Check your internet connection and try again.',
       );
     } catch (e) {
       return (status: 0, data: null, error: 'Connection error: $e');

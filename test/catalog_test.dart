@@ -96,6 +96,7 @@ void main() {
     const paper = MockTest(
       id: 'marks',
       title: 'Short drill',
+      description: 'Review algebra.\nबिना कैलकुलेटर हल करें।',
       examId: 'jee',
       category: TestCategory.sectional,
       durationMinutes: 10,
@@ -117,6 +118,7 @@ void main() {
       ],
     );
     await render(tester, AppState(), const TestBriefingScreen(test: paper));
+    expect(find.text(paper.description), findsOneWidget);
     await tester.dragUntilVisible(
       find.text('Marking scheme'),
       find.byType(ListView).first,

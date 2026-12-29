@@ -389,7 +389,7 @@ class _KhazanaSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = SoftPalette.of(context);
     final entries = [
-      for (final batch in MockData.batches)
+      for (final batch in app.catalogBatches)
         for (final lec in batch.lectures) (batch: batch, lecture: lec),
     ];
 

@@ -1,3 +1,4 @@
+import '../widgets/layout_cards.dart';
 import '../widgets/batch_pdf_shelf.dart';
 import 'pdf_reader_screen.dart';
 import 'dart:math' as math;
@@ -137,7 +138,7 @@ class _PracticeScreenState extends State<PracticeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    s.practiceTitle,
+                    app.layout.text('tabs','practice',s.practiceTitle),
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 2),
@@ -163,6 +164,7 @@ class _PracticeScreenState extends State<PracticeScreen> {
         ),
         const SizedBox(height: 18),
 
+        ...layoutCards(context,app,'practice','top'),
         SoftSegmentedControl(
           labels: ['Flashcards', 'Mistakes (${notebook.length})', 'Doubts'],
           selectedIndex: app.practiceTab,
@@ -850,6 +852,7 @@ class _PracticeScreenState extends State<PracticeScreen> {
             );
           }),
         ],
+        ...layoutCards(context,app,'practice','end'),
       ],
     );
   }

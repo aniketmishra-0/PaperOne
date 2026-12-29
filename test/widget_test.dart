@@ -1,3 +1,4 @@
+import 'package:softprep/services/student_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,7 +14,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('PaperOne Auth flow matches reel and navigates to EdTech Home', (
+  testWidgets('Reject blank credentials and restore a signed-in student', (
     tester,
   ) async {
     await tester.pumpWidget(const PaperOneApp());
@@ -50,28 +51,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Welcome back'), findsOneWidget);
 
-    // Step 1 -> Step 2 (Password)
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.pump();
+    expect(find.text('Enter a valid email address'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'student@example.com');
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Password'), findsOneWidget);
-
-    // Step 2 -> Submitting -> Success ("You're in")
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1100));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text("You're in"), findsOneWidget);
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-
-    // Toggle Dark Mode while on success state (just like the reel)
+    expect(
+      find.text('Use 10–128 characters for your password'),
+      findsOneWidget,
+    );
+    expect(find.text("You're in"), findsNothing);
     await tester.tap(find.byIcon(Icons.wb_sunny_outlined));
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
-
-    // Enter PaperOne EdTech Home
-    final enterBtn = find.text('Enter PaperOne →');
-    await tester.ensureVisible(enterBtn);
-    await tester.tap(enterBtn);
+    await tester.pumpWidget(
+      const PaperOneApp(
+        key: ValueKey('signed-in'),
+        session: StudentSession(
+          id: 'fixture',
+          email: 'student@example.com',
+          name: 'Test Student',
+          server: 'https://punepcmc-vp.hf.space',
+          token: 'fixture',
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('CONTINUE LEARNING'), findsOneWidget);
@@ -182,10 +190,7 @@ void main() {
     await tester.tap(find.text('✦ Ask OneAI'));
     await tester.pumpAndSettle();
     expect(find.text('OneAI'), findsOneWidget);
-    expect(
-      find.text('What are we studying?'),
-      findsOneWidget,
-    );
+    expect(find.text('What are we studying?'), findsOneWidget);
     Navigator.of(tester.element(find.text('OneAI'))).pop();
     await tester.pumpAndSettle();
 
@@ -195,11 +200,11 @@ void main() {
         '${MockData.batches.expand((b) => b.lectures).map((l) => l.id).toSet().length}';
     final profileList = find.byType(ListView).first;
     await tester.dragUntilVisible(
-      find.text('2/$expectedLectures'),
+      find.text('0/$expectedLectures'),
       profileList,
       const Offset(0, -180),
     );
-    expect(find.text('2/$expectedLectures'), findsOneWidget);
+    expect(find.text('0/$expectedLectures'), findsOneWidget);
     expect(find.textContaining('0 proctoring alerts.'), findsOneWidget);
   });
 

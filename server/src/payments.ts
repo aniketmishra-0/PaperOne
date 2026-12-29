@@ -23,7 +23,7 @@ const orderId=(id:unknown):id is string=>typeof id==='string'&&/^order_[a-zA-Z0-
 const newSecret=()=>randomBytes(32).toString('base64url');
 const grantCode=(account:Account,id:string)=>mac(account.secret,'paperone/batch/'+id).subarray(0,24).toString('base64url');
 
-db.exec(`CREATE TABLE IF NOT EXISTS payment_accounts (
+await db.exec(`CREATE TABLE IF NOT EXISTS payment_accounts (
  email TEXT PRIMARY KEY, password TEXT NOT NULL, secret TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS payment_sessions (
@@ -36,18 +36,18 @@ CREATE TABLE IF NOT EXISTS payment_orders (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS pending_checkout ON payment_orders(email,batchId,mode) WHERE state='pending';`);
 
-function account(c:Context):Account|null {
+async function account(c:Context):Promise<Account|null> {
   const token=c.req.header('authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];
   if(!token)return null;
-  return db.query(`SELECT a.email,a.secret FROM payment_accounts a JOIN payment_sessions s ON a.email=s.email
+  return await db.query(`SELECT a.email,a.secret FROM payment_accounts a JOIN payment_sessions s ON a.email=s.email
       WHERE s.digest=? AND s.expires>?`).get(digest(token),Date.now()) as Account|null;
 }
-export function purchasedCodes(c:Context):Record<string,string>{
-  const owner=account(c);
+export async function purchasedCodes(c:Context):Promise<Record<string,string>>{
+  const owner=await account(c);
   if(!owner)return {};
   try{if(decodeURIComponent(c.req.header('x-study-email')||'').toLowerCase()!==owner.email)return {};}
   catch{return {};}
-  const rows=db.query(`SELECT o.id,o.batchId,p.digest FROM payment_orders o
+  const rows=await db.query(`SELECT o.id,o.batchId,p.digest FROM payment_orders o
     JOIN study_purchases p ON p.id=o.id AND p.revokedAt IS NULL
     WHERE o.email=? AND o.state='paid' AND o.mode=?`).all(owner.email,mode) as {id:string,batchId:string,digest:string}[];
   const codes:Record<string,string>={};
@@ -66,29 +66,29 @@ async function razor(path:string,body?:object){
   if(!res.ok)throw Error('Payment provider unavailable');
   return await res.json() as any;
 }
-const lookup=(id:string)=>db.query('SELECT * FROM payment_orders WHERE id=? AND mode=?').get(id,mode) as Order|null;
-const pending=(email:string,batchId:string)=>db.query("SELECT * FROM payment_orders WHERE email=? AND batchId=? AND mode=? AND state='pending'").get(email,batchId,mode) as Order|null;
+const lookup=async (id:string)=>await db.query('SELECT * FROM payment_orders WHERE id=? AND mode=?').get(id,mode) as Order|null;
+const pending=async (email:string,batchId:string)=>await db.query("SELECT * FROM payment_orders WHERE email=? AND batchId=? AND mode=? AND state='pending'").get(email,batchId,mode) as Order|null;
 
 // All paths (callback, webhook and interrupted checkout recovery) use this transaction.
-const settle=db.transaction((id:string,p:Payment)=>{
-  const o=lookup(id);
+const settle=(id:string,p:Payment)=>db.transaction(async tx=>{
+  const o=await tx.query('SELECT * FROM payment_orders WHERE id=? AND mode=?').get(id,mode) as Order|null;
   if(!o || !validId(p.id) || p.order_id!==id || p.amount!==o.amount || p.currency!=='INR' ||
       (o.paymentId && o.paymentId!==p.id))throw Error('Payment does not match order');
   if(o.state==='refunded')return 'refunded';
   if(p.status==='refunded'||p.amount_refunded>=o.amount){
-    db.query("UPDATE payment_orders SET state='refunded',paymentId=? WHERE id=?").run(p.id,id);
-    db.query('UPDATE study_purchases SET revokedAt=? WHERE id=? AND revokedAt IS NULL').run(Date.now(),id);
+    await tx.query("UPDATE payment_orders SET state='refunded',paymentId=? WHERE id=?").run(p.id,id);
+    await tx.query('UPDATE study_purchases SET revokedAt=? WHERE id=? AND revokedAt IS NULL').run(Date.now(),id);
     return 'refunded';
   }
   if(p.status!=='captured'||p.captured!==true)return 'pending';
   if(o.state==='paid'){
-    return db.query('SELECT id FROM study_purchases WHERE id=? AND revokedAt IS NULL').get(id)?'paid':'revoked';
+    return await tx.query('SELECT id FROM study_purchases WHERE id=? AND revokedAt IS NULL').get(id)?'paid':'revoked';
   }
-  const owner=db.query('SELECT email,secret FROM payment_accounts WHERE email=?').get(o.email) as Account;
-  const inserted=db.query(`INSERT OR IGNORE INTO study_purchases(id,batchId,email,reference,digest,createdAt)
+  const owner=await tx.query('SELECT email,secret FROM payment_accounts WHERE email=?').get(o.email) as Account;
+  const inserted=await tx.query(`INSERT OR IGNORE INTO study_purchases(id,batchId,email,reference,digest,createdAt)
     VALUES(?,?,?,?,?,?)`).run(id,o.batchId,o.email,'razorpay:'+p.id,digest(grantCode(owner,id)),Date.now());
   if(!inserted.changes)throw Error('Purchase conflict');
-  db.query("UPDATE payment_orders SET state='paid',paymentId=? WHERE id=?").run(p.id,id);
+  await tx.query("UPDATE payment_orders SET state='paid',paymentId=? WHERE id=?").run(p.id,id);
   return 'paid';
 });
 async function reconcile(order:Order){
@@ -121,22 +121,22 @@ payments.post('/session',async c=>{
   const limit=attempts.get(email)||{until:now+60000,count:0};
   attempts.set(email,limit);
   if(++limit.count>8)return c.json({error:'Please wait a minute and retry.'},429);
-  const row=db.query('SELECT password FROM payment_accounts WHERE email=?').get(email) as {password:string}|null;
+  const row=await db.query('SELECT password FROM payment_accounts WHERE email=?').get(email) as {password:string}|null;
   if(!row && data.create===true){
     const hash=await Bun.password.hash(password,{algorithm:'argon2id'});
-    if(!db.query('INSERT OR IGNORE INTO payment_accounts VALUES(?,?,?)').run(email,hash,newSecret()).changes)
+    if(!(await db.query('INSERT OR IGNORE INTO payment_accounts VALUES(?,?,?)').run(email,hash,newSecret())).changes)
       return c.json({error:'Please sign in again.'},409);
   }else if(!row||!await Bun.password.verify(password,row.password)){
     return c.json({error:'Check your email and purchase password.'},401);
   }
   const token=newSecret();
-  db.query('DELETE FROM payment_sessions WHERE expires<=?').run(now);
-  db.query('INSERT INTO payment_sessions VALUES (?,?,?)').run(digest(token),email,now+30*86400000);
+  await db.query('DELETE FROM payment_sessions WHERE expires<=?').run(now);
+  await db.query('INSERT INTO payment_sessions VALUES (?,?,?)').run(digest(token),email,now+30*86400000);
   return c.json({token});
 });
-payments.post('/logout',c=>{
+payments.post('/logout',async c =>{
   const token=c.req.header('authorization')?.slice(7)||'';
-  db.query('DELETE FROM payment_sessions WHERE digest=?').run(digest(token));
+  await db.query('DELETE FROM payment_sessions WHERE digest=?').run(digest(token));
   return c.json({ok:true});
 });
 payments.post('/webhook',async c=>{
@@ -148,14 +148,14 @@ payments.post('/webhook',async c=>{
   const payment=event.payload?.payment?.entity;
   const id=payment?.id||event.payload?.refund?.entity?.payment_id;
   if(!validId(id))return c.json({error:'Missing payment.'},400);
-  if(payment?.order_id && !lookup(payment.order_id))return c.json({ok:true});
+  if(payment?.order_id && !await lookup(payment.order_id))return c.json({ok:true});
   const confirmed=await razor('payments/'+id);
   if(confirmed.id!==id)throw Error('Unexpected payment');
-  if(orderId(confirmed.order_id)&&lookup(confirmed.order_id))settle(confirmed.order_id,confirmed);
+  if(orderId(confirmed.order_id)&&await lookup(confirmed.order_id))await settle(confirmed.order_id,confirmed);
   return c.json({ok:true});
 });
 payments.post('/order',async c=>{
-  const owner=account(c);
+  const owner=await account(c);
   if(!owner)return c.json({error:'Sign in to your purchases.'},401);
   const body=await c.req.json().catch(()=>null);
   const batch=batches.find(b=>b.id===body?.batchId);
@@ -164,10 +164,10 @@ payments.post('/order',async c=>{
   if(creating.has(lock))return c.json({error:'An order is being created. Please wait.'},409);
   creating.add(lock);
   try{
-    if(db.query('SELECT id FROM study_purchases WHERE email=? AND batchId=? AND revokedAt IS NULL').get(owner.email,batch.id))
+    if(await db.query('SELECT id FROM study_purchases WHERE email=? AND batchId=? AND revokedAt IS NULL').get(owner.email,batch.id))
       return c.json({state:'existing'});
     const amount=batch.price*100;
-    let order=pending(owner.email,batch.id);
+    let order=await pending(owner.email,batch.id);
     if(order){
       const state=await reconcile(order);
       if(state!=='pending')return c.json({state});
@@ -175,33 +175,33 @@ payments.post('/order',async c=>{
     }else{
       const result=await razor('orders',{amount,currency:'INR',receipt:crypto.randomUUID(),notes:{batch:batch.id}});
       if(!orderId(result.id)||result.amount!==amount||result.currency!=='INR')throw Error('Order creation failed');
-      db.query("INSERT INTO payment_orders(id,email,batchId,amount,mode,state,createdAt) VALUES (?,?,?,?,?,'pending',?)")
+      await db.query("INSERT INTO payment_orders(id,email,batchId,amount,mode,state,createdAt) VALUES (?,?,?,?,?,'pending',?)")
         .run(result.id,owner.email,batch.id,amount,mode,Date.now());
-      order=lookup(result.id)!;
+      order=(await lookup(result.id))!;
     }
     return c.json({state:'pending',orderId:order.id,keyId,amount,currency:'INR',title:batch.title,mode});
   }finally{creating.delete(lock);}
 });
 payments.post('/verify',async c=>{
-  const owner=account(c);
+  const owner=await account(c);
   if(!owner)return c.json({error:'Sign in to verify your payment.'},401);
   const data=await c.req.json().catch(()=>null);
-  const order=orderId(data?.orderId)?lookup(data.orderId):null;
+  const order=orderId(data?.orderId)?await lookup(data.orderId):null;
   if(!order||order.email!==owner.email||!validId(data?.paymentId)||
      !signed(order.id+'|'+data.paymentId,data.signature,keySecret))return c.json({error:'Payment verification failed.'},403);
   const result=await razor('payments/'+data.paymentId);
   if(result.id!==data.paymentId)throw Error('Unexpected payment');
-  return c.json({state:settle(order.id,result)});
+  return c.json({state:await settle(order.id,result)});
 });
 payments.post('/status',async c=>{
-  const owner=account(c);
+  const owner=await account(c);
   if(!owner)return c.json({error:'Sign in to restore your purchases.'},401);
   const data=await c.req.json().catch(()=>null);
   const batch=batches.find(b=>b.id===data?.batchId);
   if(!batch||!batch.price)return c.json({error:'Unknown batch.'},400);
-  const active=db.query('SELECT id FROM study_purchases WHERE email=? AND batchId=? AND revokedAt IS NULL').get(owner.email,batch.id);
+  const active=await db.query('SELECT id FROM study_purchases WHERE email=? AND batchId=? AND revokedAt IS NULL').get(owner.email,batch.id);
   if(active)return c.json({state:'existing'});
-  const order=pending(owner.email,batch.id);
+  const order=await pending(owner.email,batch.id);
   return c.json({state:order?await reconcile(order):'none'});
 });
 export default payments;

@@ -1,3 +1,4 @@
+import '../widgets/layout_cards.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
@@ -15,7 +16,7 @@ void showCustomTestBuilder(BuildContext context) {
   final app = AppStateScope.of(context);
   var subject = 'All';
   var count = 5;
-  final bank = app.allTests
+  final bank = app.catalogTests
       .where((t) => t.examId == app.selectedExamId && !t.isLocked && (!t.isPro || app.hasPassPro))
       .expand((t) => t.questions);
   final subjects = ['All', ...bank.map((q) => q.subject).toSet()];
@@ -188,7 +189,7 @@ class _TestsScreenState extends State<TestsScreen> {
       }
       if (q.isNotEmpty) {
         final hay =
-            '${t.title} ${t.examId} ${t.subExam} ${t.tier} ${t.seriesTitle} ${t.syllabusTag} ${t.yearTag} ${t.shiftTag}'
+            '${t.title} ${t.description} ${t.examId} ${t.subExam} ${t.tier} ${t.seriesTitle} ${t.syllabusTag} ${t.yearTag} ${t.shiftTag}'
                 .toLowerCase();
         if (!hay.contains(q) &&
             !t.questions.any((item) => item.subject.toLowerCase().contains(q))) {
@@ -457,7 +458,12 @@ class _TestsScreenState extends State<TestsScreen> {
           const SizedBox(height: 9),
           Text(test.title, style: text.titleLarge),
           const SizedBox(height: 6),
-          Text(test.syllabusTag, style: text.bodySmall),
+          Text(
+            test.description.isEmpty ? test.syllabusTag : test.description,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall,
+          ),
           const SizedBox(height: 15),
           Wrap(
             spacing: 15,
@@ -543,7 +549,7 @@ class _TestsScreenState extends State<TestsScreen> {
     final app = AppStateScope.of(context);
     final hi = app.isHindi;
     final text = Theme.of(context).textTheme;
-    final cohortTests = app.allTests.where((t) => t.examId == app.selectedExamId).toList();
+    final cohortTests = app.catalogTests.where((t) => t.examId == app.selectedExamId).toList();
     final tests = _filteredTests(cohortTests, app.selectedExamId)
         .where(
           (t) => switch (_status) {
@@ -594,10 +600,11 @@ class _TestsScreenState extends State<TestsScreen> {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 118),
       children: [
         CatalogHeader(
-          AppStrings.of(hi).testsTitle,
+          app.layout.text('tabs','tests',AppStrings.of(hi).testsTitle),
           '${app.selectedExam.shortName}  ·  ${cohortTests.length} ${hi ? "टेस्ट" : "tests"}',
         ),
         const SizedBox(height: 20),
+        ...layoutCards(context,app,'tests','top'),
         if (resume != null && saved != null) ...[
           SoftSurface(
             borderRadius: 26,
@@ -924,6 +931,7 @@ class _TestsScreenState extends State<TestsScreen> {
             ),
           ),
         if (cohortAttempts.isNotEmpty) _WeakAreaCard(app: app, allTests: cohortTests),
+        ...layoutCards(context,app,'tests','end'),
       ],
     );
   }

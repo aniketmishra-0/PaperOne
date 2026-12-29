@@ -1,17 +1,7 @@
-import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { db } from './database';
+export { db, uploadsDir } from './database';
 
-const dbPath =
-  process.env.DB_PATH?.trim() ||
-  join(import.meta.dir, '..', 'data', 'softprep.sqlite');
-export const uploadsDir = join(dirname(dbPath), 'uploads');
-mkdirSync(dirname(dbPath), { recursive: true });
-mkdirSync(uploadsDir, { recursive: true });
-
-export const db = new Database(dbPath, { create: true });
-
-db.exec(`
+await db.exec(`
   CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -78,11 +68,10 @@ const testColumns: [string, string][] = [
   ['is_pro', 'INTEGER NOT NULL DEFAULT 0'],
   ['unlock_at', "TEXT NOT NULL DEFAULT ''"],
 ];
+const columns = await db.query('PRAGMA table_info(published_tests)').all();
 for (const [col, def] of testColumns) {
-  try {
-    db.exec(`ALTER TABLE published_tests ADD COLUMN ${col} ${def}`);
-  } catch {
-    // Column already exists
+  if (!columns.some(c => c.name === col)) {
+    await db.exec(`ALTER TABLE published_tests ADD COLUMN ${col} ${def}`);
   }
 }
 
@@ -168,8 +157,8 @@ export const COHORTS = DEFAULT_TAXONOMY.map((t) => ({
   learners: t.learners,
 }));
 
-export function getTaxonomy(): TaxonomyRecord[] {
-  const rows = db
+export async function getTaxonomy(): Promise<TaxonomyRecord[]> {
+  const rows = await db
     .query(
       'SELECT id, short, name, subtitle, days_left, learners, sub_exams, stages, sort_order FROM exam_taxonomy ORDER BY sort_order ASC, name ASC',
     )
@@ -211,12 +200,12 @@ export function getTaxonomy(): TaxonomyRecord[] {
 }
 
 // Seed default taxonomy once
-if ((db.query('SELECT COUNT(*) as c FROM exam_taxonomy').get() as { c: number }).c === 0) {
+if ((await db.query('SELECT COUNT(*) as c FROM exam_taxonomy').get() as { c: number }).c === 0) {
   const insert = db.query(
-    'INSERT INTO exam_taxonomy (id, short, name, subtitle, days_left, learners, sub_exams, stages, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT OR IGNORE INTO exam_taxonomy (id, short, name, subtitle, days_left, learners, sub_exams, stages, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   for (const t of DEFAULT_TAXONOMY) {
-    insert.run(
+    await insert.run(
       t.id,
       t.short,
       t.name,
@@ -231,16 +220,16 @@ if ((db.query('SELECT COUNT(*) as c FROM exam_taxonomy').get() as { c: number })
 }
 
 // Add the new simulator categories once, preserving any admin edits.
-if (!getKv('simulator_categories_v1',false)) {
+if (!await getKv('simulator_categories_v1',false)) {
   for(const t of DEFAULT_TAXONOMY.slice(4)){
-    db.query('INSERT OR IGNORE INTO exam_taxonomy (id,short,name,subtitle,days_left,learners,sub_exams,stages,sort_order) VALUES(?,?,?,?,?,?,?,?,?)')
+    await db.query('INSERT OR IGNORE INTO exam_taxonomy (id,short,name,subtitle,days_left,learners,sub_exams,stages,sort_order) VALUES(?,?,?,?,?,?,?,?,?)')
       .run(t.id,t.short,t.name,t.subtitle,t.daysLeft,t.learners,JSON.stringify(t.subExams),JSON.stringify(t.stages),t.sortOrder);
   }
-  setKv('simulator_categories_v1',true);
+  await setKv('simulator_categories_v1',true);
 }
 
-export function getKv<T>(key: string, fallback: T): T {
-  const row = db.query('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | null;
+export async function getKv<T>(key: string, fallback: T): Promise<T> {
+  const row = await db.query('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | null;
   if (!row) return fallback;
   try {
     return JSON.parse(row.value) as T;
@@ -249,25 +238,16 @@ export function getKv<T>(key: string, fallback: T): T {
   }
 }
 
-export function setKv(key: string, value: unknown): void {
-  db.query(
+export async function setKv(key: string, value: unknown): Promise<void> {
+  await db.query(
     'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   ).run(key, JSON.stringify(value));
 }
 
 // Seed default KV values once
-if (!db.query('SELECT 1 FROM kv WHERE key = ?').get('announcement')) {
-  setKv('announcement', DEFAULT_ANNOUNCEMENT);
+if (!await db.query('SELECT 1 FROM kv WHERE key = ?').get('announcement')) {
+  await setKv('announcement', DEFAULT_ANNOUNCEMENT);
 }
-if (!db.query('SELECT 1 FROM kv WHERE key = ?').get('policy')) {
-  setKv('policy', DEFAULT_POLICY);
-}
-if ((db.query('SELECT COUNT(*) as c FROM flagged_attempts').get() as { c: number }).c === 0) {
-  const now = new Date().toISOString();
-  db.query(
-    'INSERT INTO flagged_attempts (name, email, test_title, reason, created_at) VALUES (?, ?, ?, ?, ?)',
-  ).run('Rohan K.', 'rohan.k@gmail.com', 'JEE Main Live Test #08', '3 Tab Switches (Auto-Submitted)', now);
-  db.query(
-    'INSERT INTO flagged_attempts (name, email, test_title, reason, created_at) VALUES (?, ?, ?, ?, ?)',
-  ).run('Vivek M.', 'vivek.m@gmail.com', 'SSC CGL Rapid Mock #14', 'Screenshot Attempt (PrintScreen)', now);
+if (!await db.query('SELECT 1 FROM kv WHERE key = ?').get('policy')) {
+  await setKv('policy', DEFAULT_POLICY);
 }

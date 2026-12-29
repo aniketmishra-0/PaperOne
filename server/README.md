@@ -1,9 +1,42 @@
 # PaperOne Backend & Web Server (Bun + Hono + SQLite)
 
+For Render Free, Turso and Google Drive setup see [Free deployment](FREE_SETUP.md).
+
 Serves:
-- Student Web App: `/`
-- PaperOne Studio: `/admin`
+- Public exam and course catalog at `/`
+- Student learning and test workspace at `/study`
+- PaperAdmin: `/admin`
 - REST API & OpenRouter AI Proxy: `/api/*`
+
+## Student web
+
+The Flutter application in `../lib` and the browser client in `student/src` and `public/study.html` run independently. Both load PaperAdmin publications through `/api/bootstrap` and request PDFs from `/api/materials`. Content includes exam groups, test descriptions and questions, announcements, exam policies and layout changes. Use the App builder for batch names, visibility, order and home cards. Layout sections control the learning workspace. The public catalog uses its own responsive page structure. Reload the web page or pull down on the mobile home screen to refresh.
+
+From the repository root, run `dart tool/student_catalog.dart` after changing Flutter's bundled sample catalog. This generates `server/public/study-data.js` and the Milestone images. Run `bun run student:build` from `server/` after editing the web code. Include the built assets under `public/` in deployments. PaperAdmin publications take effect on the next sync without a rebuild.
+
+The public homepage uses `student/src/main.tsx`, `student/src/Students.tsx` and `public/explore.css`. The monochrome student illustration and six exam icons are generated artwork in `public/students.webp` and `public/exams.webp`. The icons use a 3 × 2 grid in the order of `artIds`. Manrope is served locally under the license at `/manrope-license.txt`.
+
+Open `/study?tab=oneai` for OneAI, `/study?tab=library` for notes, or `/study?tab=tests&exam=jee&test=milestone-test-02` for an example test. Guests can browse without credentials. Open `/study?tab=account` to register once with an email and password of 10–128 characters. Use the same credentials on mobile. The previous demo profiles were never registered. Guest progress remains local. The admin password is for `/admin` only.
+
+### Student progress
+
+The student routes in `src/students.ts` create two additional tables in the existing database. Web uses an HttpOnly session cookie and mobile stores a separate bearer token in secure storage. Each session expires after 30 days. Sign out revokes the session on that device when online. Registration does not verify email ownership or grant access to purchases. Password recovery by email is not configured.
+
+On login, app resume, browser focus, profile refresh or after a change, the client exchanges progress with `/api/student/sync`. Each change has an item key. Concurrent writes to different items merge, and the last received change wins for the same item. Pending changes are kept per account on that device. The shared record includes the selected exam, completed lectures, playback positions, daily tasks, study days, sample note bookmarks, DPP completion and the 50 newest submitted attempts with responses and timing. Shuffled browser answers are stored in original question order. Active exams, downloaded files, AI chats, device-specific ranking keys and payment sessions stay local. Local caches can remain on a device after sign out. Clear site data when using shared computers.
+
+Run `bun test` in `server/` and `flutter test` at the project root to test session isolation, progress merging and offline retry.
+
+## PaperAdmin
+
+Open `/admin` and sign in with the admin password. In **Create test**, write the title and student description, then use **Questions** to type questions or import a file. Open **Review** to check the answers and publish. Drafts are stored in IndexedDB on this device and browser. Signing out keeps the draft. Use **Reset draft** to clear it before leaving a shared device.
+
+**Test library → Edit description** updates the student catalog without changing test IDs or questions. The card shows two lines and the exam details screen shows the full description. The limit is 2,000 characters. Devices see edits on the next sync. To update a downloaded copy, save it again while online.
+
+The React 19 workspace lives in `admin/src`. It uses strict TypeScript, Tailwind CSS, local shadcn/ui components and Lucide. Hono serves the browser build and existing APIs from the same origin. No database migration is needed.
+
+Run `bun run admin:build` in `server/` after editing the admin. This installs the locked frontend dependencies, checks TypeScript and writes `public/studio.js` and `public/studio.css`. Include both generated files with `public/admin.html` in deployments. The runtime image only needs the compiled frontend. Run `bun test` for API and editor regression tests.
+
+The Overview counts come from the server. Press Cmd/Ctrl + K for quick search. **App builder** works with the existing layout revisions and draft saved in the browser. Preview data is illustrative. Only publishing or restoring changes the student layout.
 
 ## Local Run
 ```bash
@@ -33,7 +66,7 @@ Use HTTPS before sharing the service outside a trusted development network. Conf
 
 #### Razorpay checkout
 
-Students choose **Batches → Buy batch** and use their email and a purchase password of at least 10 characters. This is a separate sign-in for purchases because the existing demo profile does not verify passwords. A successful purchase unlocks the selected batch automatically. **Restore purchase** checks existing orders with the same email and purchase password. It never creates an order. The app keeps encrypted PDFs available offline for up to 24 hours after verification. Full refunds revoke access on the next sync. The free revision sprint remains open.
+Students choose **Batches → Buy batch** and use their email and a purchase password of at least 10 characters. This is a separate sign-in for purchases because student accounts and purchase entitlements use separate credentials. A successful purchase unlocks the selected batch automatically. **Restore purchase** checks existing orders with the same email and purchase password. It never creates an order. The app keeps encrypted PDFs available offline for up to 24 hours after verification. Full refunds revoke access on the next sync. The free revision sprint remains open.
 
 1. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and a separate random `RAZORPAY_WEBHOOK_SECRET` in the server environment and restart Bun. See [.env.example](.env.example). Keep the API secret and webhook secret on the server. Use test keys and a separate test database first.
 2. Configure automatic payment capture in Razorpay. In the [Razorpay dashboard](https://dashboard.razorpay.com/) set a webhook for `https://YOUR-PUBLIC-HOST/api/payments/webhook`. Use the same webhook secret and subscribe to `payment.captured`, `order.paid`, `payment.refunded` and `refund.processed`. Localhost and LAN addresses cannot receive public webhooks. Point the app at your HTTPS server using `SOFTPREP_API_URL` at build time or the server setting.

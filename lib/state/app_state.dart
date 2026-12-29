@@ -1,3 +1,6 @@
+import 'dart:async';
+import '../services/student_session.dart';
+import '../models/student_layout.dart';
 import '../services/batch_pdfs.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import '../services/revision_reminders.dart';
@@ -13,11 +16,33 @@ import '../models/edtech_models.dart';
 import '../services/api_service.dart';
 
 class AppState extends ChangeNotifier {
-  AppState() {
-    _restoreLocalState().then((_) => syncFromServer());
+  AppState({this.session, this.onSession, AppState? preferences}) {
+    if (preferences != null) {
+      _themeMode = preferences.themeMode;
+      _selectedExamId = preferences.selectedExamId;
+      _isHindi = preferences.isHindi;
+      _hasChosenCohort = true;
+    }
+    if (session != null) {
+      _completedLectureIds.clear();
+      _solvedDppIds.clear();
+      _bookmarkedNoteIds.clear();
+      _api.baseUrl = session!.server;
+      _hasChosenCohort = true;
+      _isAuthenticated = true;
+      _userEmail = session!.email;
+      _userName = session!.name;
+    }
+    ready = _restoreLocalState().then((_) async {
+      if (_disposed) return;
+      await syncFromServer();
+    });
   }
 
-  static const String _prefsKey = 'softprep_state_v1';
+  final StudentSession? session;
+  final void Function(StudentSession?)? onSession;
+  late final Future<void> ready;
+  String get _prefsKey => session?.prefsKey ?? 'softprep_state_v1';
   SharedPreferences? _prefs;
   bool _restoring = false;
 
@@ -30,11 +55,20 @@ class AppState extends ChangeNotifier {
       if (raw != null && raw.isNotEmpty) {
         final m = jsonDecode(raw) as Map<String, dynamic>;
         _hasChosenCohort = m['hasChosenCohort'] == true;
-        _isAuthenticated = m['isAuthenticated'] == true;
-        if (m['userName'] is String && (m['userName'] as String).isNotEmpty) {
+        if (session != null) {
+          if (m['pendingSync'] is Map) {
+            _pendingSync.addAll(Map<String, dynamic>.from(m['pendingSync']));
+          }
+          _hasChosenCohort = true;
+        }
+        if (session == null &&
+            m['userName'] is String &&
+            (m['userName'] as String).isNotEmpty) {
           _userName = m['userName'] as String;
         }
-        if (m['userEmail'] is String && (m['userEmail'] as String).isNotEmpty) {
+        if (session == null &&
+            m['userEmail'] is String &&
+            (m['userEmail'] as String).isNotEmpty) {
           _userEmail = m['userEmail'] as String;
         }
         if (m['selectedExamId'] is String) {
@@ -64,8 +98,19 @@ class AppState extends ChangeNotifier {
         if (m['dailyGoalMinutes'] is int) {
           _dailyGoalMinutes = m['dailyGoalMinutes'] as int;
         }
-        if (m['serverUrl'] is String && (m['serverUrl'] as String).isNotEmpty) {
-          _api.baseUrl = m['serverUrl'] as String;
+        final savedServer = m['serverUrl'];
+        if (session == null &&
+            savedServer is String &&
+            savedServer.isNotEmpty &&
+            (savedServer != _legacyServerUrl || m['customServer'] == true)) {
+          _api.baseUrl = savedServer;
+        }
+        if (savedServer == _api.baseUrl) {
+          _layout =
+              StudentLayout.parse(m['presentation']) ?? StudentLayout.fallback;
+          _lastCatalogSync = DateTime.tryParse(
+            m['lastCatalogSync']?.toString() ?? '',
+          );
         }
         if (m['lecturePositions'] is Map) {
           (m['lecturePositions'] as Map).forEach((key, value) {
@@ -292,65 +337,7 @@ class AppState extends ChangeNotifier {
           final loaded = <TestAttempt>[];
           for (final item in m['attempts'] as List) {
             if (item is! Map) continue;
-            final ansMap = <int, int>{};
-            if (item['answers'] is Map) {
-              (item['answers'] as Map).forEach((k, v) {
-                final ki = int.tryParse(k.toString());
-                final vi = int.tryParse(v.toString());
-                if (ki != null && vi != null) ansMap[ki] = vi;
-              });
-            }
-            final numeric = <int, String>{};
-            final multiple = <int, Set<int>>{};
-            if (item['numericAnswers'] is Map) {
-              (item['numericAnswers'] as Map).forEach((key, value) {
-                final i = int.tryParse(key.toString());
-                if (i != null && value != null) numeric[i] = value.toString();
-              });
-            }
-            if (item['multiAnswers'] is Map) {
-              (item['multiAnswers'] as Map).forEach((key, value) {
-                final i = int.tryParse(key.toString());
-                if (i != null && value is List) {
-                  multiple[i] = value.whereType<int>().toSet();
-                }
-              });
-            }
-            loaded.add(
-              TestAttempt(
-                timed: item['timed'] != false,
-                sectionTimers: item['sectionTimers'] != false,
-                accountId: item['accountId'] as String?,
-                mode: item['mode']?.toString() ?? 'legacy',
-                negative: item['negative'] != false,
-                questionSeconds: {
-                  if (item['questionSeconds'] is Map)
-                    for (final entry
-                        in (item['questionSeconds'] as Map).entries)
-                      if (int.tryParse(entry.key.toString()) != null &&
-                          entry.value is int)
-                        int.parse(entry.key.toString()): entry.value as int,
-                },
-                marked:
-                    (item['marked'] as List?)?.whereType<int>().toSet() ?? {},
-                numericAnswers: numeric,
-                multiAnswers: multiple,
-                testId: item['testId']?.toString() ?? 'unknown',
-                testTitle: item['testTitle']?.toString() ?? 'Mock Test',
-                completedAt:
-                    DateTime.tryParse(item['completedAt']?.toString() ?? '') ??
-                    DateTime.now(),
-                score: (item['score'] as num?)?.toDouble() ?? 0,
-                totalMarks: (item['totalMarks'] as num?)?.toDouble() ?? 0,
-                correct: (item['correct'] as num?)?.toInt() ?? 0,
-                incorrect: (item['incorrect'] as num?)?.toInt() ?? 0,
-                unanswered: (item['unanswered'] as num?)?.toInt() ?? 0,
-                timeTakenSeconds:
-                    (item['timeTakenSeconds'] as num?)?.toInt() ?? 0,
-                answers: ansMap,
-                violations: (item['violations'] as num?)?.toInt() ?? 0,
-              ),
-            );
+            loaded.add(_decodeAttempt(item));
           }
           if (loaded.isNotEmpty) {
             _attempts
@@ -366,8 +353,10 @@ class AppState extends ChangeNotifier {
       // Ignore corrupt or unavailable local prefs (e.g. headless widget tests).
     } finally {
       _restoring = false;
-      _syncReminders();
-      notifyListeners();
+      if (!_disposed) {
+        _syncReminders();
+        notifyListeners();
+      }
     }
   }
 
@@ -378,6 +367,7 @@ class AppState extends ChangeNotifier {
     'subExam': t.subExam,
     'tier': t.tier,
     'seriesTitle': t.seriesTitle,
+    if (t.description.isNotEmpty) 'description': t.description,
     'yearTag': t.yearTag,
     'shiftTag': t.shiftTag,
     'isPro': t.isPro,
@@ -427,10 +417,10 @@ class AppState extends ChangeNotifier {
   };
 
   void _persistSoon() {
-    if (_restoring) return;
+    if (_restoring || _disposed) return;
     final snapshot = {
       'hasChosenCohort': _hasChosenCohort,
-      'isAuthenticated': _isAuthenticated,
+      if (session != null) 'pendingSync': _pendingSync,
       'userName': _userName,
       'userEmail': _userEmail,
       'selectedExamId': _selectedExamId,
@@ -447,6 +437,9 @@ class AppState extends ChangeNotifier {
       'streakFreezes': _streakFreezes,
       'dailyGoalMinutes': _dailyGoalMinutes,
       'serverUrl': _api.baseUrl,
+      'presentation': _layout.json,
+      'lastCatalogSync': _lastCatalogSync?.toIso8601String(),
+      'customServer': _api.baseUrl != _defaultServerUrl,
       'lecturePositions': _lecturePositions,
       'lastLectures': _lastLectures,
       'studyDay': _studyDay,
@@ -532,39 +525,7 @@ class AppState extends ChangeNotifier {
           )
           .toList(),
       'savedTestSession': _savedTestSession,
-      'attempts': _attempts
-          .take(25)
-          .map(
-            (a) => {
-              'testId': a.testId,
-              'timed': a.timed,
-              'sectionTimers': a.sectionTimers,
-              'accountId': a.accountId,
-              'mode': a.mode,
-              'negative': a.negative,
-              'testTitle': a.testTitle,
-              'completedAt': a.completedAt.toIso8601String(),
-              'score': a.score,
-              'totalMarks': a.totalMarks,
-              'correct': a.correct,
-              'incorrect': a.incorrect,
-              'unanswered': a.unanswered,
-              'timeTakenSeconds': a.timeTakenSeconds,
-              'violations': a.violations,
-              'questionSeconds': a.questionSeconds.map(
-                (k, v) => MapEntry('$k', v),
-              ),
-              'marked': a.marked.toList(),
-              'numericAnswers': a.numericAnswers.map(
-                (k, v) => MapEntry('$k', v),
-              ),
-              'multiAnswers': a.multiAnswers.map(
-                (k, v) => MapEntry('$k', v.toList()),
-              ),
-              'answers': a.answers.map((k, v) => MapEntry('$k', v)),
-            },
-          )
-          .toList(),
+      'attempts': _attempts.take(50).map(_encodeAttempt).toList(),
     };
     final encoded = jsonEncode(snapshot);
     final p = _prefs;
@@ -582,31 +543,67 @@ class AppState extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    if (_disposed) return;
     _persistSoon();
     super.notifyListeners();
   }
 
+  static const String _legacyServerUrl = 'http://192.168.1.51:3000';
   static const String _defaultServerUrl = String.fromEnvironment(
     'SOFTPREP_API_URL',
-    defaultValue: 'http://192.168.1.51:3000',
+    defaultValue: 'https://punepcmc-vp.hf.space',
   );
   late final ApiService _api = ApiService(baseUrl: _defaultServerUrl);
-  late final pdfs = BatchPdfs(_api,()=>localProfile,()=>userEmail,()=>isAuthenticated)
-    ..addListener(_updatePaidBatches);
-  String _verifiedBatches='';
-  void _updatePaidBatches(){
-    final current=MockData.batches.where((b)=>!b.isFree && pdfs.allowed(b.id)).map((b)=>b.id).join(',');
-    if(current!=_verifiedBatches){
-      _verifiedBatches=current;
+  late final pdfs = BatchPdfs(
+    _api,
+    () => localProfile,
+    () => userEmail,
+    () => isAuthenticated,
+  )..addListener(_updatePaidBatches);
+  String _verifiedBatches = '';
+  void _updatePaidBatches() {
+    final current = MockData.batches
+        .where((b) => !b.isFree && pdfs.allowed(b.id))
+        .map((b) => b.id)
+        .join(',');
+    if (current != _verifiedBatches) {
+      _verifiedBatches = current;
       super.notifyListeners();
     }
   }
+
   @override
-  void dispose(){
+  void dispose() {
+    _disposed = true;
+    _syncTimer?.cancel();
     pdfs.dispose();
     super.dispose();
   }
+
+  bool _disposed = false;
+  StudentLayout _layout = StudentLayout.fallback;
+  StudentLayout get layout => _layout;
+  List<BatchCourse> get catalogBatches =>
+      layout.catalog(MockData.batches, isEnrolled);
+  List<MockTest> get catalogTests =>
+      layout.tests(allTests, savedTestSession?['testId']?.toString());
+
+  Future<void> refreshLayout() async {
+    final origin = serverUrl;
+    final next = StudentLayout.parse(await _api.getJson('/api/layout'));
+    if (_disposed ||
+        origin != serverUrl ||
+        next == null ||
+        next.revision <= layout.revision) {
+      return;
+    }
+    _layout = next;
+    notifyListeners();
+  }
+
   String get serverUrl => _api.baseUrl;
+  DateTime? _lastCatalogSync;
+  DateTime? get lastCatalogSync => _lastCatalogSync;
   bool _serverOnline = false;
   bool get serverOnline => _serverOnline;
 
@@ -630,7 +627,17 @@ class AppState extends ChangeNotifier {
   void setServerUrl(String url) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return;
-    _api.baseUrl = trimmed.startsWith('http') ? trimmed : 'http://$trimmed';
+    final target = trimmed.startsWith('http') ? trimmed : 'https://$trimmed';
+    if (target != _api.baseUrl) {
+      if (session != null) {
+        signOut();
+        return;
+      }
+      _layout = StudentLayout.fallback;
+      _lastCatalogSync = null;
+      _serverOnline = false;
+    }
+    _api.baseUrl = target;
     notifyListeners();
     syncFromServer();
   }
@@ -796,6 +803,7 @@ class AppState extends ChangeNotifier {
           raw['id']?.toString() ??
           'rem-${DateTime.now().millisecondsSinceEpoch}',
       title: raw['title']?.toString() ?? 'Synced Mock Test',
+      description: (raw['description'] ?? raw['desc'] ?? '').toString().trim(),
       examId: (raw['examId'] ?? raw['exam'] ?? 'jee').toString().toLowerCase(),
       subExam: (raw['subExam'] ?? raw['sub_exam'] ?? '').toString().trim(),
       tier: (raw['tier'] ?? raw['stage'] ?? '').toString().trim(),
@@ -925,9 +933,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> syncFromServer() async {
+    if (_disposed) return false;
+    unawaited(syncProgress());
     pdfs.refresh();
+    final origin = serverUrl;
     final boot = await _api.getJson('/api/bootstrap');
-    if (boot == null) {
+    if (_disposed || origin != serverUrl) return false;
+    if (boot == null || boot['tests'] is! List || boot['taxonomy'] is! List) {
       if (_serverOnline) {
         _serverOnline = false;
         notifyListeners();
@@ -935,6 +947,10 @@ class AppState extends ChangeNotifier {
       return false;
     }
     _serverOnline = true;
+    final nextLayout = StudentLayout.parse(boot['presentation']);
+    if (nextLayout != null && nextLayout.revision >= layout.revision) {
+      _layout = nextLayout;
+    }
     final rawTax = boot['taxonomy'];
     if (rawTax is List && rawTax.isNotEmpty) {
       final parsedTax = <ExamTarget>[];
@@ -979,7 +995,10 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(parsedTests);
     }
+    _lastCatalogSync = DateTime.now();
+    notifyListeners();
     final doubtsRes = await _api.getJson('/api/doubts');
+    if (_disposed || origin != serverUrl) return false;
     final remoteDoubts = doubtsRes?['doubts'];
     if (remoteDoubts is List && remoteDoubts.isNotEmpty) {
       final parsed = <DoubtItem>[];
@@ -1317,6 +1336,7 @@ class AppState extends ChangeNotifier {
     triggerHaptic('medium');
     if (examId != null) _selectedExamId = examId;
     _hasChosenCohort = true;
+    _change('exam', _selectedExamId);
     notifyListeners();
   }
 
@@ -1358,6 +1378,7 @@ class AppState extends ChangeNotifier {
     }
     final checks = _planChecks.putIfAbsent(selectedExamId, () => <int>{});
     if (!checks.add(idx)) checks.remove(idx);
+    _change('task:$_today:$selectedExamId:$idx', checks.contains(idx));
     _recordActivity(DateTime.now());
     triggerHaptic(checks.contains(idx) ? 'medium' : 'light');
     notifyListeners();
@@ -1394,7 +1415,10 @@ class AppState extends ChangeNotifier {
   int get tabIndex => _tabIndex;
 
   final Set<String> _enrolledBatchIds = {'sprint-free'};
-  Set<String> get enrolledBatchIds => {for(final b in MockData.batches) if(isEnrolled(b.id)) b.id};
+  Set<String> get enrolledBatchIds => {
+    for (final b in MockData.batches)
+      if (isEnrolled(b.id)) b.id,
+  };
 
   final Set<String> _completedLectureIds = {'lec-2', 'lec-3'};
   Set<String> get completedLectureIds => _completedLectureIds;
@@ -1532,7 +1556,9 @@ class AppState extends ChangeNotifier {
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
   void _recordActivity(DateTime at) {
-    _activityDays.add(_dayKey(at));
+    if (_activityDays.add(_dayKey(at)) && !_restoring) {
+      _change('day:${_dayKey(at)}', true);
+    }
     final cutoff = DateTime.now().subtract(const Duration(days: 365));
     _activityDays.removeWhere((day) {
       final date = DateTime.tryParse(day);
@@ -1688,6 +1714,7 @@ class AppState extends ChangeNotifier {
         'tier': test.tier,
         'level': test.difficulty,
         'seriesTitle': test.seriesTitle,
+        'description': test.description,
         'yearTag': test.yearTag,
         'shiftTag': test.shiftTag,
         'isPro': test.isPro,
@@ -1776,6 +1803,8 @@ class AppState extends ChangeNotifier {
   void saveLecturePosition(String examId, String id, double position) {
     _lastLectures[examId] = id;
     _lecturePositions[id] = position;
+    _change('last:$examId', id);
+    _change('position:$id', position.clamp(0, 1));
     notifyListeners();
   }
 
@@ -1817,6 +1846,7 @@ class AppState extends ChangeNotifier {
       _dppHistory.putIfAbsent(_dayKey(now), () => <String>{}).add(dppId);
       _recordActivity(now);
     }
+    _change('dpp:$dppId', isDppSolved(dppId));
     notifyListeners();
   }
 
@@ -1925,37 +1955,234 @@ class AppState extends ChangeNotifier {
     setThemeMode(targetDark ? ThemeMode.dark : ThemeMode.light);
   }
 
-  void signIn({String? name, required String email}) {
-    if (name != null && name.trim().isNotEmpty) {
-      _userName = name.trim();
-    } else if (email.contains('@')) {
-      final raw = email
-          .split('@')
-          .first
-          .replaceAll(RegExp(r'[._0-9]+'), ' ')
-          .trim();
-      if (raw.isNotEmpty) {
-        _userName = raw
-            .split(RegExp(r'\s+'))
-            .map(
-              (w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}',
-            )
-            .join(' ');
-      }
+  TestAttempt _decodeAttempt(Map item) {
+    final ansMap = <int, int>{};
+    if (item['answers'] is Map) {
+      (item['answers'] as Map).forEach((k, v) {
+        final ki = int.tryParse(k.toString());
+        final vi = int.tryParse(v.toString());
+        if (ki != null && vi != null) ansMap[ki] = vi;
+      });
     }
-    _userEmail = email.trim().isEmpty ? 'aarav.prep@gmail.com' : email.trim();
-    _isAuthenticated = true;
-    pdfs.refresh();
-    _tabIndex = 0;
-    _syncReminders();
+    final numeric = <int, String>{};
+    final multiple = <int, Set<int>>{};
+    if (item['numericAnswers'] is Map) {
+      (item['numericAnswers'] as Map).forEach((key, value) {
+        final i = int.tryParse(key.toString());
+        if (i != null && value != null) numeric[i] = value.toString();
+      });
+    }
+    if (item['multiAnswers'] is Map) {
+      (item['multiAnswers'] as Map).forEach((key, value) {
+        final i = int.tryParse(key.toString());
+        if (i != null && value is List) {
+          multiple[i] = value.whereType<int>().toSet();
+        }
+      });
+    }
+    return TestAttempt(
+      timed: item['timed'] != false,
+      sectionTimers: item['sectionTimers'] != false,
+      accountId: item['accountId'] as String?,
+      mode: item['mode']?.toString() ?? 'legacy',
+      negative: item['negative'] != false,
+      questionSeconds: {
+        if (item['questionSeconds'] is Map)
+          for (final entry in (item['questionSeconds'] as Map).entries)
+            if (int.tryParse(entry.key.toString()) != null &&
+                entry.value is int)
+              int.parse(entry.key.toString()): entry.value as int,
+      },
+      marked: (item['marked'] as List?)?.whereType<int>().toSet() ?? {},
+      numericAnswers: numeric,
+      multiAnswers: multiple,
+      testId: item['testId']?.toString() ?? 'unknown',
+      testTitle: item['testTitle']?.toString() ?? 'Mock Test',
+      completedAt:
+          DateTime.tryParse(item['completedAt']?.toString() ?? '')?.toLocal() ??
+          DateTime.now(),
+      score: (item['score'] as num?)?.toDouble() ?? 0,
+      totalMarks: (item['totalMarks'] as num?)?.toDouble() ?? 0,
+      correct: (item['correct'] as num?)?.toInt() ?? 0,
+      incorrect: (item['incorrect'] as num?)?.toInt() ?? 0,
+      unanswered: (item['unanswered'] as num?)?.toInt() ?? 0,
+      timeTakenSeconds: (item['timeTakenSeconds'] as num?)?.toInt() ?? 0,
+      answers: ansMap,
+      violations: (item['violations'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> _encodeAttempt(TestAttempt a) => {
+    'testId': a.testId,
+    'timed': a.timed,
+    'sectionTimers': a.sectionTimers,
+    'accountId': a.accountId,
+    'mode': a.mode,
+    'negative': a.negative,
+    'testTitle': a.testTitle,
+    'completedAt': a.completedAt.toUtc().toIso8601String(),
+    'score': a.score,
+    'totalMarks': a.totalMarks,
+    'correct': a.correct,
+    'incorrect': a.incorrect,
+    'unanswered': a.unanswered,
+    'timeTakenSeconds': a.timeTakenSeconds,
+    'violations': a.violations,
+    'questionSeconds': a.questionSeconds.map((k, v) => MapEntry('$k', v)),
+    'marked': a.marked.toList(),
+    'numericAnswers': a.numericAnswers.map((k, v) => MapEntry('$k', v)),
+    'multiAnswers': a.multiAnswers.map((k, v) => MapEntry('$k', v.toList())),
+    'answers': a.answers.map((k, v) => MapEntry('$k', v)),
+  };
+
+  final Map<String, dynamic> _pendingSync = {};
+  Timer? _syncTimer;
+  Future<void>? _inFlight;
+  int? _revision;
+  bool _ending = false;
+  String syncStatus = 'Connecting…';
+
+  void _change(String key, Object value) {
+    if (session == null || _ending || _disposed) return;
+    _pendingSync[key] = value;
+    syncStatus = 'Changes pending';
+    _syncTimer ??= Timer(const Duration(milliseconds: 700), () {
+      _syncTimer = null;
+      unawaited(syncProgress());
+    });
+  }
+
+  Future<void> syncProgress() {
+    if (session == null || _disposed || _ending) return Future.value();
+    return _inFlight ??= _exchange().whenComplete(() {
+      _inFlight = null;
+      if (_pendingSync.isNotEmpty &&
+          !_disposed &&
+          !_ending &&
+          syncStatus == 'Changes pending') {
+        _syncTimer ??= Timer(const Duration(seconds: 1), () {
+          _syncTimer = null;
+          unawaited(syncProgress());
+        });
+      }
+    });
+  }
+
+  Future<void> _exchange() async {
+    final sent = Map.of(_pendingSync);
+    final reply = await session!.request('sync', {
+      'changes': sent,
+      'revision': _revision,
+    });
+    if (_disposed || _ending) return;
+    if (reply.status == 401) {
+      await _endSession();
+      return;
+    }
+    final data = reply.data;
+    if (reply.status != 200 || data?['user']?['id'] != session!.id) {
+      syncStatus = 'Sync pending · Tap to retry';
+      super.notifyListeners();
+      return;
+    }
+    for (final e in sent.entries) {
+      if (_pendingSync[e.key] == e.value) _pendingSync.remove(e.key);
+    }
+    _revision = data!['revision'] as int;
+    if (data['progress'] is Map) {
+      final values = {
+        ...Map<String, dynamic>.from(data['progress']),
+        ..._pendingSync,
+      };
+      final history = <int, TestAttempt>{
+        for (final a in _attempts) a.completedAt.microsecondsSinceEpoch: a,
+      };
+      for (final e in values.entries) {
+        final fields = e.key.split(':');
+        final id = fields.last;
+        final value = e.value;
+        void update(Set<String> ids) {
+          if (value == true) {
+            ids.add(id);
+          } else {
+            ids.remove(id);
+          }
+        }
+
+        switch (fields.first) {
+          case 'exam':
+            _selectedExamId = value as String;
+          case 'done':
+            update(_completedLectureIds);
+          case 'note':
+            update(_bookmarkedNoteIds);
+          case 'dpp':
+            update(_solvedDppIds);
+          case 'day':
+            _activityDays.add(id);
+          case 'position':
+            _lecturePositions[id] = (value as num).toDouble();
+          case 'last':
+            _lastLectures[id] = value as String;
+          case 'task':
+            if (fields[1] != _today) continue;
+            if (_planDate != _today) {
+              _planChecks.clear();
+              _planDate = _today;
+            }
+            final checks = _planChecks.putIfAbsent(fields[2], () => {});
+            if (value == true) {
+              checks.add(int.parse(id));
+            } else {
+              checks.remove(int.parse(id));
+            }
+          case 'attempt':
+            final a = _decodeAttempt(value as Map);
+            history.putIfAbsent(a.completedAt.microsecondsSinceEpoch, () => a);
+        }
+      }
+      final sorted = history.values.toList()
+        ..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+      _attempts
+        ..clear()
+        ..addAll(sorted.take(50));
+    }
+    syncStatus = _pendingSync.isEmpty
+        ? 'Progress synced · Tap to refresh'
+        : 'Changes pending';
     notifyListeners();
   }
 
-  void signOut() {
+  Future<void> enter(StudentSession authenticated) async {
+    await authenticated.save();
+    if (!_disposed) onSession?.call(authenticated);
+  }
+
+  Future<void> _endSession() async {
+    if (_ending) return;
+    _ending = true;
+    _syncTimer?.cancel();
     pdfs.clearSession();
     if (_remindersEnabled) RevisionReminders.refresh(const [], isHindi);
     _isAuthenticated = false;
-    notifyListeners();
+    if (session != null) {
+      await session!.forget();
+      unawaited(session!.request('logout', {}));
+    }
+    if (!_disposed) {
+      notifyListeners();
+      onSession?.call(null);
+    }
+  }
+
+  Future<void> signOut() async {
+    if (_pendingSync.isNotEmpty) {
+      await syncProgress().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
+    }
+    await _endSession();
   }
 
   void setTab(int index) {
@@ -1969,13 +2196,16 @@ class AppState extends ChangeNotifier {
     if (_selectedExamId == examId) return;
     triggerHaptic('select');
     _selectedExamId = examId;
+    _change('exam', examId);
     notifyListeners();
   }
 
-  bool isEnrolled(String batchId) => batchId=='sprint-free' ? _enrolledBatchIds.contains(batchId) : pdfs.allowed(batchId);
+  bool isEnrolled(String batchId) => batchId == 'sprint-free'
+      ? _enrolledBatchIds.contains(batchId)
+      : pdfs.allowed(batchId);
 
   void toggleEnroll(String batchId) {
-    if (batchId!='sprint-free'||_enrolledBatchIds.contains(batchId)) {
+    if (batchId != 'sprint-free' || _enrolledBatchIds.contains(batchId)) {
       return;
     }
     triggerHaptic('medium');
@@ -1994,6 +2224,7 @@ class AppState extends ChangeNotifier {
       _completedLectureIds.add(lectureId);
       _recordActivity(DateTime.now());
     }
+    _change('done:$lectureId', _completedLectureIds.contains(lectureId));
     notifyListeners();
   }
 
@@ -2055,6 +2286,8 @@ class AppState extends ChangeNotifier {
 
   void addAttempt(TestAttempt attempt) {
     _attempts.insert(0, attempt);
+    final row = _encodeAttempt(attempt)..remove('accountId');
+    _change('attempt:${attempt.completedAt.microsecondsSinceEpoch}', row);
     _recordActivity(attempt.completedAt);
     if (attempt.violations > 0) {
       _api.postJson('/api/flags', {
@@ -2126,6 +2359,7 @@ class AppState extends ChangeNotifier {
     } else {
       _bookmarkedNoteIds.add(noteId);
     }
+    _change('note:$noteId', isNoteSaved(noteId));
     notifyListeners();
   }
 }

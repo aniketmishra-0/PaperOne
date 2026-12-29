@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: paperone
+    runtime: docker
+    plan: free
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: PAPERONE_CLOUD
+        value: "1"
+      - key: OPENROUTER_MODEL
+        value: openrouter/free
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        sync: false
+      - key: BACKUP_KEY
+        sync: false
+      - key: ADMIN_PIN
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false

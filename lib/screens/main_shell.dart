@@ -1,3 +1,4 @@
+import '../models/student_layout.dart';
 import '../widgets/paperone_mark.dart';
 import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
@@ -36,6 +37,11 @@ class MainShell extends StatelessWidget {
     final p = SoftPalette.of(context);
     final app = AppStateScope.of(context);
     final s = AppStrings.of(app.isHindi);
+    final layout = app.layout;
+    final order = layout
+        .order('tabs', StudentLayout.pages)
+        .map((id) => StudentLayout.pages.indexOf(id))
+        .toList();
     final navLabels = [
       s.navHome,
       s.navBatches,
@@ -44,6 +50,14 @@ class MainShell extends StatelessWidget {
       s.navProfile,
     ];
 
+    for (final i in order) {
+      navLabels[i] = layout.text(
+        'tabs',
+        StudentLayout.pages[i],
+        navLabels[i],
+        key: 'label',
+      );
+    }
     return Scaffold(
       backgroundColor: p.background,
       extendBody: true,
@@ -58,11 +72,11 @@ class MainShell extends StatelessWidget {
             children: [
               if (desktop)
                 _DesktopStudyNavigation(
-                  items: _navItems,
-                  labels: navLabels,
-                  selectedIndex: app.tabIndex,
+                  items: [for (final i in order) _navItems[i]],
+                  labels: [for (final i in order) navLabels[i]],
+                  selectedIndex: order.indexOf(app.tabIndex),
                   examName: app.selectedExam.name,
-                  onSelect: app.setTab,
+                  onSelect: (i) => app.setTab(order[i]),
                 ),
               Expanded(
                 child: Stack(
@@ -112,7 +126,8 @@ class MainShell extends StatelessWidget {
                                       child: Row(
                                         children: List.generate(
                                           _navItems.length,
-                                          (i) {
+                                          (position) {
+                                            final i = order[position];
                                             final active = i == app.tabIndex;
                                             final item = _navItems[i];
                                             final content = Column(

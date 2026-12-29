@@ -7,3 +7,6 @@ data/*.sqlite-shm
 .DS_Store
 
 data/
+
+*.env
+client_secret*.json
