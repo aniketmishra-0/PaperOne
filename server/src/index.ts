@@ -743,6 +743,11 @@ app.get('/notes/:name', c => {
   });
 });
 
+for (const image of ['students.webp', 'exams.webp']) {
+  app.get('/' + image, () => new Response(Bun.file(join(publicDir, image)), {
+    headers: { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' },
+  }));
+}
 app.get('/oneai.png', () => new Response(Bun.file(join(publicDir, 'oneai.png')), {
   headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
 }));

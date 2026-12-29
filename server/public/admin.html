@@ -143,6 +143,45 @@
       .desk-pub-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
     }
   </style>
+  <style>
+    html.theme-light {
+      --bg:#f4f6fb; --surface:#fff; --recessed:#f1f3fa; --border:#dfe3ef;
+      --text:#181e36; --text-2:#3b445e; --muted:#626c83; --divider:#e5e8f2;
+      --accent:#5144d6; --accent-soft:#eeecff; --success:#087b65; --warning:#b45a0b;
+    }
+    html.theme-dark { --accent:#b9afff; --accent-soft:#30294e; --success:#69d4b8; --warning:#ffbc74 }
+    #gate.hidden { display:none }
+    body .soft-card, body .soft-well, body .soft-input, body .soft-raised {
+      box-shadow:none; border:1px solid var(--border); border-radius:10px;
+    }
+    body .soft-card, body .soft-raised { background:var(--surface) }
+    body .soft-well { background:var(--recessed) }
+    body .soft-input { background:var(--surface) }
+    body .soft-input:focus-within { border-color:var(--accent) }
+    #gate .soft-card { border-radius:20px; padding:32px 24px; box-shadow:0 20px 60px #15144912 }
+    #gate .on-accent, #desk-actions button { border-radius:9px }
+    .gate-wrap { background:linear-gradient(135deg,var(--accent-soft),var(--bg)) }
+    .gate-brand-panel h2 { font-size:46px; font-weight:800; line-height:1.1; letter-spacing:-.045em }
+    .gate-brand-panel p { max-width:340px; color:var(--text-2); line-height:1.6 }
+    #desk-sidebar { overflow-y:auto }
+    #desk-sidebar .dnav { border-radius:8px; border:1px solid transparent }
+    #desk-sidebar .dnav:hover, #desk-sidebar .dnav.soft-well { background:var(--accent-soft) }
+    #desk-topbar { background:var(--surface); margin:-26px -34px 24px; padding:20px 34px; border-bottom:1px solid var(--divider) }
+    #kpis > div { border-top:3px solid var(--accent); padding:18px 8px }
+    #kpis > div:nth-child(2) { border-top-color:var(--warning) }
+    #kpis > div:nth-child(3) { border-top-color:#ee6480 }
+    #kpis > div:last-child { border-top-color:var(--success) }
+    .tool-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:28px 0 16px }
+    .tool-heading h2 { font-weight:750; font-size:20px }
+    .tool-heading input { padding:10px 14px; font-size:14px; max-width:100% }
+    .tool-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px }
+    .tool-grid button { padding:20px; text-align:left; cursor:pointer }
+    .tool-grid button:hover { border-color:var(--accent) }
+    .tool-grid svg { padding:9px; border-radius:10px; background:var(--accent-soft); color:var(--accent) }
+    .tool-grid strong { display:block; font-size:16px; margin:14px 0 6px }
+    .tool-grid strong::after { content:'→'; float:right; color:var(--accent) }
+    .tool-grid p { font-size:13px; line-height:1.5; color:var(--muted) }
+  </style>
 </head>
 <body>
   <!-- ADMIN LOGIN GATE (Desktop Split View + Mobile Centered) -->
@@ -154,15 +193,12 @@
           <img src="/paperone.png" alt="" class="w-11 h-11 shrink-0" style="border-radius:27%">
           <div>
             <div class="text-[20px] font-extrabold tracking-tight main-text">PaperOne Studio</div>
-            <div class="text-[12px] muted-text">PaperOne Educator Workstation · Desktop & Mobile</div>
+            <div class="text-[12px] muted-text">Educator portal</div>
           </div>
         </div>
-        <h2 class="text-[32px] font-extrabold tracking-tight main-text leading-[1.15]">Upload tests, inspect diagrams & proctor live exams.</h2>
-        <p class="text-[14px] sub-text leading-relaxed">Built separately from the Student app so faculty & reviewers manage `.ZIP` photo packs, `.XLSX` Excel sheets, schedules, and anti-cheat rules from any desktop monitor or phone.</p>
-        <div class="grid grid-cols-2 gap-3 pt-2">
-          <div class="soft-card rounded-[22px] p-4"><div class="text-[18px] font-extrabold accent-text">.ZIP / .XLSX</div><div class="text-[11.5px] muted-text mt-0.5">Auto-pairs q1.png & keys</div></div>
-          <div class="soft-card rounded-[22px] p-4"><div class="text-[18px] font-extrabold success-text">Live Sync</div><div class="text-[11.5px] muted-text mt-0.5">Bun + Hono SQLite API</div></div>
-        </div>
+        <h2>Manage your<br><span class="accent-text">classroom.</span></h2>
+        <p>Publish tests, share batch notes and review student reports from PaperOne Studio.</p>
+        <a href="/" class="accent-text font-bold">Open student website →</a>
       </div>
 
       <!-- Sign In Card -->
@@ -193,12 +229,8 @@
           </div>
           <div class="space-y-2.5 text-left">
             <div class="soft-input rounded-full px-4 py-2.5">
-              <div class="text-[10px] muted-text">Email</div>
-              <input id="adm-email" type="email" value="admin@softprep.in" class="w-full bg-transparent outline-none text-[13.5px] font-bold main-text" />
-            </div>
-            <div class="soft-input rounded-full px-4 py-2.5">
               <div class="text-[10px] muted-text">Security PIN</div>
-              <input id="adm-pin" type="password" autocomplete="current-password" maxlength="100" onkeydown="if(event.key==='Enter')loginAdmin()" class="w-full bg-transparent outline-none text-[14px] font-extrabold main-text tracking-[0.25em]" />
+              <input id="adm-pin" aria-label="Security PIN" type="password" autocomplete="current-password" maxlength="100" onkeydown="if(event.key==='Enter')loginAdmin()" class="w-full bg-transparent outline-none text-[14px] font-extrabold main-text tracking-[0.25em]" />
             </div>
           </div>
           <button onclick="loginAdmin()" class="w-full py-3.5 rounded-full text-[13.5px] font-extrabold on-accent cursor-pointer soft-tap" style="background:var(--accent);box-shadow:0 8px 20px rgba(10,12,16,0.18)">Unlock PaperOne Studio →</button>
@@ -221,6 +253,7 @@
         </div>
 
         <nav class="space-y-1.5 flex-1">
+          <button onclick="setTab('overview')" data-t="overview" class="dnav">Dashboard</button>
           <button onclick="setTab('import')" data-t="import" class="dnav w-full px-3.5 py-2.5 rounded-[16px] flex items-center gap-3 text-[13px] cursor-pointer text-left"></button>
           <button onclick="setTab('pdfs')" data-t="pdfs" class="dnav">Batch PDFs</button>
           <button onclick="setTab('review')" data-t="review" class="dnav w-full px-3.5 py-2.5 rounded-[16px] flex items-center gap-3 text-[13px] cursor-pointer text-left"></button>
@@ -282,6 +315,7 @@
 
         <!-- Mobile Pill Tabs -->
         <div id="mob-tabs" class="soft-well h-[44px] rounded-full p-1 items-center overflow-x-auto no-sb gap-0.5">
+          <button onclick="setTab('overview')" data-t="overview" class="stab">Dashboard</button>
           <button onclick="setTab('import')" data-t="import" class="stab flex-1 h-full rounded-full text-[11px] cursor-pointer whitespace-nowrap px-2">Import</button>
           <button onclick="setTab('pdfs')" data-t="pdfs" class="stab">Batch PDFs</button>
           <button onclick="setTab('review')" data-t="review" class="stab flex-1 h-full rounded-full text-[11px] cursor-pointer whitespace-nowrap px-2">Review (0)</button>
@@ -305,6 +339,7 @@
     const MATH_SYMS = ['∫','∑','√','x²','α','β','θ','π','Δ','→','≤','≥','≠','ε₀','Ω','μ'];
 
     const NAV_META = [
+      ['overview', 'Dashboard', 'Dashboard', 'PaperOne Studio overview', '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>'],
       ['pdfs', 'Batch PDFs', 'Batch PDFs', 'Publish subject notes to the student library', '<path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5"/>'],
       ['import', 'Import Bulk', 'Bulk Import Studio', 'Upload .ZIP photo packs, .XLSX Excel sheets, or CSV banks', '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>'],
       ['review', 'Review Drafts', 'Review & Answer Key', 'Edit question text, diagrams, math symbols & A–D answers', '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'],
@@ -324,7 +359,7 @@
     let themeMode = safeGet('softprep_admin_theme', 'system');
     let isDark = themeMode === 'dark' || (themeMode === 'system' && getSysDark());
     let role = 'Super Admin';
-    let tab = 'import';
+    let tab = 'overview';
     let statusMsg = '';
     let apiOnline = false;
     let meta = { title: 'SSC CGL Tier-1 Rapid Mock #01', exam: 'ssc', subExam: 'CGL', tier: 'Tier 1', seriesTitle: 'SSC CGL 2027 Foundation Series', yearTag: '2026', shiftTag: 'Shift 1', level: 'Moderate', isPro: false, cat: 'full', desc: 'Timed CBT exam based on latest pattern.', mins: 15, marks: 4, neg: 1, schedule: '', status: 'Live' };
@@ -1018,6 +1053,32 @@
       await load();
     }
 
+    function renderDashboard(panel) {
+      panel.innerHTML = `
+        <div class="tool-heading">
+          <h2>Quick actions</h2>
+          <input type="search" class="soft-input" placeholder="Search tools" aria-label="Search tools">
+        </div>
+        <div class="tool-grid">
+          ${NAV_META.slice(1).map(([key, label, title, description, icon]) => `
+            <button class="soft-card" onclick="setTab('${key}')" title="${title}">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+              <strong>${label}</strong>
+              <p>${description}</p>
+            </button>`).join('')}
+        </div>
+        <p hidden>No matching tools. Try “tests” or “PDF”.</p>`;
+      const buttons = panel.querySelectorAll('button');
+      panel.querySelector('input').oninput = event => {
+        const query = event.target.value.trim().toLowerCase();
+        buttons.forEach(button => {
+          button.hidden = !button.textContent.toLowerCase().includes(query);
+        });
+        panel.lastElementChild.hidden = !!panel.querySelector('button:not([hidden])');
+      };
+    }
+
     function render() {
       // Desktop Sidebar & Top Bar
       const curMeta = NAV_META.find(x => x[0] === tab) || NAV_META[0];
@@ -1033,6 +1094,7 @@
       document.querySelectorAll('.dnav').forEach(b => {
         const k = b.dataset.t, on = k === tab, m = NAV_META.find(x => x[0] === k);
         b.className = `dnav w-full px-3.5 py-2.5 rounded-[16px] flex items-center gap-3 text-[13px] cursor-pointer text-left transition-all ${on ? 'soft-well font-extrabold main-text' : 'sub-text font-semibold hover:opacity-90'}`;
+        b.setAttribute('aria-current', on ? 'page' : 'false');
         b.style.color = on ? 'var(--accent)' : '';
         b.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${on?'var(--accent)':'var(--muted)'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">${m[4]}</svg><span class="flex-1">${m[1]}</span>${k==='review'&&drafts.length?`<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold on-accent" style="background:var(--accent)">${drafts.length}</span>`:''}`;
       });
@@ -1053,7 +1115,9 @@
 
       const panel = document.getElementById('panel');
 
-      if (tab === 'pdfs') {
+      if (tab === 'overview') {
+        renderDashboard(panel);
+      } else if (tab === 'pdfs') {
         renderMaterials(panel);
       } else if (tab === 'import') {
         panel.innerHTML = `<div class="desk-2col">

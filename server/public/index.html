@@ -436,11 +436,113 @@
     .paper-reader section {min-height:0;flex:1;overflow:auto;padding:8px;text-align:center;overscroll-behavior:contain}
     .paper-reader section.night canvas,html.theme-dark img[alt="Question diagram"],html.theme-dark img[alt="Solution diagram"],html.theme-dark img[alt^="Option "] {filter:invert(1) hue-rotate(180deg) contrast(.87)}
   </style>
+  <style>
+    html.theme-light {
+      --bg:#f6f7fb; --surface:white; --accent:#5644d8; --accent-soft:#efedff;
+      --text:#18182c; --border:#e4e5ef; --success:#087658; --warning:#b45309;
+    }
+    html.theme-dark { --accent:#b9afff; --accent-soft:#30294e }
+    body .soft-card, body .soft-raised, body .soft-input, body .soft-well {
+      border:1px solid var(--border); box-shadow:none;
+    }
+    body .soft-card, body .soft-raised { background:var(--surface) }
+    #discover { width:100%; background:white; color:#191931; min-height:100vh; color-scheme:light }
+    #discover :is(button,a) { cursor:pointer; font-weight:650; text-decoration:none }
+    .page-width { width:min(1160px,92%); margin:auto }
+    .site-nav, .site-logo, .site-links { display:flex; align-items:center; gap:28px }
+    .site-nav { min-height:78px; font-size:15px }
+    #discover .site-logo { font-size:24px; font-weight:850; letter-spacing:-1px; gap:9px }
+    .site-logo img { width:40px; border-radius:11px }
+    .site-links :is(a,button):hover { color:#5841df }
+    .site-action, .course-link { padding:13px 22px; border-radius:9px }
+    .site-action { background:#5741da; color:white; display:inline-block }
+    .site-action:hover { background:#402bbc }
+    .site-nav .site-action { margin-left:auto }
+    .course-link { color:#513bc9; background:#f4f2ff; border:1px solid #cbc4fb }
+    .welcome { background:linear-gradient(105deg,#f5f3ff,#eae3fd 60%) }
+    .welcome .page-width { display:flex; align-items:center }
+    .welcome-copy { width:50%; padding:44px 0 }
+    .welcome h1 { font-size:clamp(36px,4.35vw,64px); font-weight:850; line-height:1.1; letter-spacing:-.045em }
+    .welcome h1 span { color:#5741da }
+    .welcome p { max-width:430px; margin:20px 0 26px; font-size:18px; line-height:1.55; color:#494963 }
+    .welcome img { width:50%; align-self:end; mask-image:linear-gradient(to right,transparent,black 6%,black 94%,transparent) }
+    .welcome .site-action { padding:16px 32px; font-size:17px }
+    .course-section { padding:46px 0 }
+    .course-section h2 { font-size:clamp(25px,3vw,34px); font-weight:800; letter-spacing:-.04em; margin-bottom:24px }
+    .exam-grid, .batch-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:18px }
+    .exam-grid button, .batch-grid button {
+      position:relative; text-align:left; padding:24px 20px; border:1px solid #e1e2ec; border-radius:16px;
+      background:white; box-shadow:0 4px 12px #29274a08; transition:transform .18s;
+    }
+    .exam-grid button:hover, .batch-grid button:hover { transform:translateY(-3px); border-color:#a69af5 }
+    .exam-grid i { position:absolute; width:33%; aspect-ratio:1; bottom:10px; right:8px; background:url(/exams.webp) 0 0 / 200% }
+    .exam-grid b, .batch-grid b { display:block; font-size:21px; letter-spacing:-.03em }
+    .exam-grid small, .batch-grid small { display:block; color:#61627a; font-size:14px; font-weight:450; margin:4px 0 30px }
+    .exam-grid span, .batch-grid span { color:#5141cb; font-size:15px }
+    #courses { background:#f7f7fc }
+    .batch-grid { grid-template-columns:repeat(auto-fit,minmax(min(305px,100%),1fr)) }
+    .batch-grid button { display:flex; flex-direction:column }
+    .batch-grid span { margin-top:auto }
+    @media(max-width:950px) {
+      .site-nav { flex-wrap:wrap; gap:12px; padding:14px 0 }
+      .site-links { order:3; width:100%; justify-content:space-between; gap:8px; font-size:14px }
+      .course-link { padding:8px }
+      .exam-grid { grid-template-columns:repeat(2,1fr) }
+    }
+    @media(max-width:700px) {
+      .welcome .page-width { flex-direction:column; text-align:center }
+      .welcome-copy { width:100%; padding:32px 0 16px }
+      .welcome p { margin:12px auto 18px; font-size:16px }
+      .welcome img { width:min(100%,400px); align-self:center }
+      .welcome .site-action, .site-action { padding:11px 16px; font-size:14px }
+      .course-section { padding:28px 0 }
+      .exam-grid { gap:10px }
+      .exam-grid button { padding:16px 10px }
+      .exam-grid small { font-size:12px; margin-bottom:38px }
+      .exam-grid span, .site-links { font-size:12px }
+      .exam-grid i { right:3px; bottom:5px }
+      #discover .site-logo { font-size:20px }
+      .site-logo img { width:32px }
+    }
+  </style>
 </head>
 <body>
+  <main id="discover">
+    <nav class="site-nav page-width">
+      <a class="site-logo" href="/"><img src="/paperone.png" alt="">PaperOne</a>
+      <div class="site-links">
+        <a class="course-link" href="#courses">All Courses ↓</a>
+        <a href="#categories">Exams</a>
+        <button onclick="startLearning('tests')">Test Series</button>
+        <button onclick="startLearning('practice')">Practice</button>
+      </div>
+      <button class="site-action" onclick="startLearning('home')">Login / Register</button>
+    </nav>
+    <section class="welcome">
+      <div class="page-width">
+        <div class="welcome-copy">
+          <h1>Prepare for your<br><span>dream exam</span></h1>
+          <p>Join live classes, practise with mock tests and track your progress for JEE, NEET, SSC and UPSC.</p>
+          <a class="site-action" href="#categories">Explore exams &nbsp; →</a>
+        </div>
+        <img src="/students.webp" width="1200" height="800" alt="Two students with notebooks and backpacks">
+      </div>
+    </section>
+    <section class="course-section page-width" id="categories">
+      <h2>Exam categories</h2>
+      <div class="exam-grid" id="exam-grid"></div>
+    </section>
+    <section class="course-section" id="courses">
+      <div class="page-width">
+        <h2>Explore batches</h2>
+        <div class="batch-grid" id="batch-grid"></div>
+      </div>
+    </section>
+  </main>
 
   <!-- ========================= FIRST-TIME COHORT ONBOARDING ========================= -->
   <div id="cohort-view" class="hidden w-full max-w-[400px] px-5 pt-8 pb-10 flex flex-col items-center fade-up">
+    <a href="/" class="accent-text self-start mb-4 text-sm font-bold">← Back to courses</a>
     <div class="w-full flex items-center justify-between mb-6">
       <div class="flex items-center gap-2">
         <img src="/paperone.png" width="28" height="28" alt="" style="border-radius:27%">
@@ -462,7 +564,8 @@
   </div>
 
   <!-- ========================= AUTH VIEW (EXACT REEL UI) ========================= -->
-  <div id="auth-view" class="w-full max-w-[368px] px-5 pt-6 pb-10 flex flex-col items-center fade-up">
+  <div id="auth-view" class="hidden w-full max-w-[368px] px-5 pt-6 pb-10 flex flex-col items-center fade-up">
+    <a href="/" class="accent-text self-start mb-4 text-sm font-bold">← Back to courses</a>
     <div class="w-full flex items-center justify-between mb-5">
       <div class="flex items-center gap-2">
         <img src="/paperone.png" width="28" height="28" alt="" style="border-radius:27%">
@@ -1906,7 +2009,10 @@
       document.getElementById('cohort-view')?.classList.add('hidden');
       document.getElementById('auth-view').classList.add('hidden');
       document.getElementById('app-view').classList.remove('hidden');
-      setTab('home');
+      setTab(entryTab);
+      if (entryBatch) openBatch(entryBatch);
+      entryTab = 'home';
+      entryBatch = null;
     }
     function signOut() {
       clearStudyAccess();closeModal();
@@ -3827,13 +3933,36 @@
     if('serviceWorker' in navigator)navigator.serviceWorker.register('/reader-sw.js').catch(()=>{});
     applyTheme();
     renderNav(activeTab);
-    if (!hasChosenCohort) {
-      document.getElementById('auth-view')?.classList.add('hidden');
-      document.getElementById('cohort-view')?.classList.remove('hidden');
-      renderCohortView();
-    } else {
-      renderAuth();
+    let entryTab = 'home';
+    let entryBatch = null;
+    function startLearning(tab, exam, batchId = null) {
+      entryTab = tab;
+      entryBatch = batchId;
+      document.getElementById('discover').classList.add('hidden');
+      window.scrollTo(0, 0);
+      if (exam) {
+        chooseCohort(exam);
+        confirmCohort();
+      } else if (!hasChosenCohort) {
+        document.getElementById('cohort-view').classList.remove('hidden');
+        renderCohortView();
+      } else {
+        document.getElementById('auth-view').classList.remove('hidden');
+        renderAuth();
+      }
     }
+
+    const examArt = { jee:'left top', neet:'right top', ssc:'left bottom', upsc:'right bottom' };
+    document.getElementById('exam-grid').innerHTML = EXAMS.map(exam => `
+      <button onclick="startLearning('batches','${exam.id}')">
+        <i style="background-position:${examArt[exam.id]}"></i>
+        <b>${exam.short}</b><small>${exam.sub}</small><span>Explore →</span>
+      </button>`).join('');
+    document.getElementById('batch-grid').innerHTML = BATCHES.map(batch => `
+      <button onclick="startLearning('batches','${batch.exam}','${batch.id}')">
+        <b>${escapeText(batch.title)}</b><small>${escapeText(batch.sub)}</small>
+        <span>${batch.free ? 'Free' : '₹' + batch.price.toLocaleString('en-IN')} &nbsp; · &nbsp; View batch →</span>
+      </button>`).join('');
   </script>
 </body>
 </html>
