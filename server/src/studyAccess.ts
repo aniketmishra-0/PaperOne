@@ -20,7 +20,7 @@ export function adminPin() {
 
 export const freeBatch = 'sprint-free';
 export const offlineMs = 24*60*60*1000;
-db.exec(`CREATE TABLE IF NOT EXISTS study_purchases (
+await db.exec(`CREATE TABLE IF NOT EXISTS study_purchases (
   id TEXT PRIMARY KEY, batchId TEXT NOT NULL, email TEXT NOT NULL,
   reference TEXT NOT NULL UNIQUE, digest TEXT NOT NULL UNIQUE,
   createdAt INTEGER NOT NULL, revokedAt INTEGER
@@ -30,21 +30,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS study_active ON study_purchases(email,batchId)
 const digest = (code:string)=>createHash('sha256').update(code).digest('hex');
 const newCode = ()=>randomBytes(24).toString('base64url');
 
-export function paidAccess(c:Context) {
+export async function paidAccess(c:Context) {
   const allowed = new Set<string>();
   let email;
   try { email=decodeURIComponent(c.req.header('x-study-email')||'').trim().toLowerCase(); }
   catch { return allowed; }
   if (!email) return allowed;
   const codes = (c.req.header('x-study-access')||'').split(',').slice(0,10);
-  const hashes = codes.filter(code => /^[A-Za-z0-9_-]{32}$/.test(code)).map(digest);
-  if (!hashes.length) return allowed;
-  const mode = process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_') ? 'live' : 'test';
-  const grants = db.query(`SELECT p.batchId FROM study_purchases p LEFT JOIN payment_orders o ON p.id=o.id
-    WHERE p.email=? AND p.digest IN (SELECT value FROM json_each(?))
-    AND p.revokedAt IS NULL AND (o.id IS NULL OR o.mode=?)`)
-    .all(email, JSON.stringify(hashes), mode) as {batchId:string}[];
-  for (const grant of grants) allowed.add(grant.batchId);
+  const tokens=codes.filter(code=>/^[A-Za-z0-9_-]{32}$/.test(code)).map(digest);
+  if (!tokens.length) return allowed;
+  const mode=process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_')?'live':'test';
+  const placeholders=tokens.map(()=>'?').join(',');
+  const grants=await db.query(`SELECT p.batchId FROM study_purchases p LEFT JOIN payment_orders o ON p.id=o.id
+    WHERE p.email=? AND p.digest IN (${placeholders}) AND p.revokedAt IS NULL AND (o.id IS NULL OR o.mode=?)`)
+    .all(email,...tokens,mode);
+  for (const grant of grants) allowed.add(String(grant.batchId));
   return allowed;
 }
 
@@ -55,9 +55,9 @@ export function purchaseRoutes(isAdmin:(c:Context)=>boolean, paidIds:Set<string>
     if(!isAdmin(c))return c.json({error:'Admin login required.'},401);
     await next();
   });
-  routes.get('/',c=>{
+  routes.get('/',async c =>{
     const batchId=c.req.query('batchId')||'';
-    const purchases=db.query(`SELECT id,batchId,email,reference,createdAt,
+    const purchases=await db.query(`SELECT id,batchId,email,reference,createdAt,
       (SELECT mode FROM payment_orders WHERE id=study_purchases.id) AS gateway FROM study_purchases
       WHERE batchId=? AND revokedAt IS NULL ORDER BY createdAt DESC`).all(batchId);
     return c.json({purchases});
@@ -71,22 +71,22 @@ export function purchaseRoutes(isAdmin:(c:Context)=>boolean, paidIds:Set<string>
        !/^[^\x00-\x1f]{3,100}$/.test(reference))
       return c.json({error:'Check the paid batch, buyer email and payment reference. Confirm payment first.'},400);
     const code=newCode(), id=crypto.randomUUID();
-    const saved=db.query(`INSERT OR IGNORE INTO study_purchases
+    const saved=await db.query(`INSERT OR IGNORE INTO study_purchases
       (id,batchId,email,reference,digest,createdAt) VALUES (?,?,?,?,?,?)`)
       .run(id,data.batchId,email,reference,digest(code),Date.now());
     if(!saved.changes)return c.json({error:'Payment reference already used or buyer already has access.'},409);
     return c.json({id,code},201);
   });
-  routes.post('/:id/replace',c=>{
-    if(db.query('SELECT id FROM payment_orders WHERE id=?').get(c.req.param('id')))
+  routes.post('/:id/replace',async c =>{
+    if(await db.query('SELECT id FROM payment_orders WHERE id=?').get(c.req.param('id')))
       return c.json({error:'Online purchases restore automatically. No code required.'},400);
     const code=newCode();
-    const row=db.query('UPDATE study_purchases SET digest=? WHERE id=? AND revokedAt IS NULL')
+    const row=await db.query('UPDATE study_purchases SET digest=? WHERE id=? AND revokedAt IS NULL')
       .run(digest(code),c.req.param('id'));
     return row.changes?c.json({code}):c.json({error:'No active purchase.'},404);
   });
-  routes.delete('/:id',c=>{
-    const row=db.query('UPDATE study_purchases SET revokedAt=? WHERE id=? AND revokedAt IS NULL')
+  routes.delete('/:id',async c =>{
+    const row=await db.query('UPDATE study_purchases SET revokedAt=? WHERE id=? AND revokedAt IS NULL')
       .run(Date.now(),c.req.param('id'));
     return row.changes?c.json({ok:true}):c.json({error:'No active purchase.'},404);
   });

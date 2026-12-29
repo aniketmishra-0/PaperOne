@@ -1,3 +1,4 @@
+import 'package:softprep/services/student_session.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -61,14 +62,21 @@ void main() {
     });
     Future<AppState> boot() async {
       SharedPreferences.setMockInitialValues({
-        'softprep_state_v1': jsonEncode({
+        'paperone.student.fixture': jsonEncode({
           'serverUrl': url,
-          'isAuthenticated': true,
           'userEmail': 'student@example.com',
           'enrolledBatchIds': ['lakshya-jee'],
         }),
       });
-      final state = AppState();
+      final state = AppState(
+        session: StudentSession(
+          id: 'fixture',
+          email: 'student@example.com',
+          name: 'Test Student',
+          server: url,
+          token: 'fixture',
+        ),
+      );
       await tester.pumpWidget(
         AppStateScope(
           state: state,

@@ -16,6 +16,7 @@ class PaperOneDrawer extends StatelessWidget {
   void _editServerUrlDialog(BuildContext context, AppState app) {
     final p = SoftPalette.of(context);
     final ctrl = TextEditingController(text: app.serverUrl);
+    final lastSync = app.lastCatalogSync?.toLocal();
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: p.isDark ? 0.56 : 0.30),
@@ -34,7 +35,9 @@ class PaperOneDrawer extends StatelessWidget {
                 Text('Server URL', style: Theme.of(ctx).textTheme.titleLarge),
                 const SizedBox(height: 4),
                 Text(
-                  'Connects OneAI, Admin Tests & Live Doubts',
+                  lastSync == null
+                      ? 'Connects OneAI, test series and live doubts'
+                      : 'Tests last synced on ${MaterialLocalizations.of(ctx).formatShortDate(lastSync)} at ${TimeOfDay.fromDateTime(lastSync).format(ctx)}',
                   style: TextStyle(fontSize: 12, color: p.textMuted),
                 ),
                 const SizedBox(height: 14),

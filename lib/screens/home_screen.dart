@@ -1,3 +1,5 @@
+import '../models/student_layout.dart';
+import '../widgets/layout_cards.dart';
 import '../widgets/paperone_mark.dart';
 import 'package:material_ui/material_ui.dart';
 import '../data/mock_data.dart';
@@ -20,13 +22,18 @@ class HomeScreen extends StatelessWidget {
     final app = AppStateScope.of(context);
     final s = AppStrings.of(app.isHindi);
     final firstName = app.userName.split(' ').first;
-    final batches = MockData.batches.where((b) => b.examId == app.selectedExamId).toList();
+    final layout = app.layout;
+    final batches = app.catalogBatches
+        .where((b) => b.examId == app.selectedExamId)
+        .toList();
     final lastBatch = batches
         .where((b) => b.lectures.any((l) => l.id == app.lastLectureId))
         .firstOrNull;
     final batch =
-        lastBatch ?? batches.where((b) => app.isEnrolled(b.id)).firstOrNull ?? batches.firstOrNull;
-    final tests = app.allTests.where(
+        lastBatch ??
+        batches.where((b) => app.isEnrolled(b.id)).firstOrNull ??
+        batches.firstOrNull;
+    final tests = app.catalogTests.where(
       (t) =>
           t.examId == app.selectedExamId &&
           !t.isLocked &&
@@ -39,7 +46,9 @@ class HomeScreen extends StatelessWidget {
         resume ??
         tests.where((t) => app.latestAttemptFor(t.id) == null).firstOrNull ??
         tests.firstOrNull;
-    final upcoming = MockData.liveClasses.where((item) => batches.any((b) => b.id == item.batchId));
+    final upcoming = MockData.liveClasses.where(
+      (item) => batches.any((b) => b.id == item.batchId),
+    );
     final hi = app.isHindi;
     final text = Theme.of(context).textTheme;
 
@@ -52,116 +61,82 @@ class HomeScreen extends StatelessWidget {
       );
     }
 
-    return ListView(
-      key: ValueKey('home-${app.selectedExamId}'),
-      scrollCacheExtent: const ScrollCacheExtent.pixels(500),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 114),
-      children: [
-        Row(
-          children: [
-            if (MediaQuery.sizeOf(context).width >= 360 && MediaQuery.sizeOf(context).width < 900 && MediaQuery.textScalerOf(context).scale(16) <= 19) ...[
-              Semantics(label: 'PaperOne', image: true, child: const PaperOneMark(size: 38)),
-              const SizedBox(width: 10),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.greeting(firstName),
-                    style: text.headlineMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Semantics(
-                    button: true,
-                    label: hi ? 'परीक्षा बदलें' : 'Change exam',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => Scaffold.of(context).openEndDrawer(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                '${app.selectedExam.shortName}  ·  ${app.examDaysLeft} ${hi ? "दिन बाकी" : "days left"}',
-                                style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ),
-                            Icon(Icons.expand_more_rounded, size: 17, color: p.textSecondary),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Semantics(
-              label: 'Notifications',
-              button: true,
-              child: NotificationBellButton(onTap: () => showNotificationsSheet(context)),
-            ),
-            const SizedBox(width: 12),
-            Semantics(
-              label: s.menuTitle,
-              button: true,
-              child: SoftTap(
-                width: 44,
-                height: 44,
-                isCircle: true,
-                elevation: 0.6,
-                onTap: () => Scaffold.of(context).openEndDrawer(),
-                child: Icon(Icons.tune_rounded, size: 20, color: p.textPrimary),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
+    final blocks = <String, List<Widget>>{
+      'lesson': [
         if (batch != null && batch.lectures.isNotEmpty)
           _LessonCard(batch: batch)
         else
           SoftTap(
             onTap: () => app.setTab(2),
             padding: const EdgeInsets.all(22),
-            child: Text('${app.selectedExam.name} · ${s.testsTitle} →', style: text.titleLarge),
+            child: Text(
+              '${app.selectedExam.name} · ${s.testsTitle} →',
+              style: text.titleLarge,
+            ),
           ),
-        const SizedBox(height: 24),
+      ],
+      'shortcuts': [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Shortcut(
-              icon: Icons.assignment_outlined,
-              label: hi ? 'मॉक' : 'Mocks',
-              onTap: () => app.setTab(2),
-            ),
-            if (batch != null)
-              _Shortcut(
-                icon: Icons.bolt_rounded,
-                label: 'DPP',
-                onTap: () => openBatch(batch, dpp: true),
-              ),
-            _Shortcut(
-              icon: Icons.forum_outlined,
-              label: hi ? 'डाउट्स' : 'Doubts',
-              onTap: () => app.openPractice(2),
-            ),
-            _Shortcut(
-              icon: Icons.local_library_outlined,
-              label: hi ? 'लाइब्रेरी' : 'Library',
-              onTap: () => showStudyLibrarySheet(context),
-            ),
+            for (final shortcut in layout.order(
+              'shortcuts',
+              StudentLayout.quick,
+            )) ...[
+              if (shortcut == 'mocks')
+                _Shortcut(
+                  icon: Icons.assignment_outlined,
+                  label: layout.text(
+                    'shortcuts',
+                    'mocks',
+                    hi ? 'मॉक' : 'Mocks',
+                    key: 'label',
+                  ),
+                  onTap: () => app.setTab(2),
+                ),
+              if (shortcut == 'dpp' && batch != null)
+                _Shortcut(
+                  icon: Icons.bolt_rounded,
+                  label: layout.text('shortcuts', 'dpp', 'DPP', key: 'label'),
+                  onTap: () => openBatch(batch, dpp: true),
+                ),
+              if (shortcut == 'doubts')
+                _Shortcut(
+                  icon: Icons.forum_outlined,
+                  label: layout.text(
+                    'shortcuts',
+                    'doubts',
+                    hi ? 'डाउट्स' : 'Doubts',
+                    key: 'label',
+                  ),
+                  onTap: () => app.openPractice(2),
+                ),
+              if (shortcut == 'library')
+                _Shortcut(
+                  icon: Icons.local_library_outlined,
+                  label: layout.text(
+                    'shortcuts',
+                    'library',
+                    hi ? 'लाइब्रेरी' : 'Library',
+                    key: 'label',
+                  ),
+                  onTap: () => showStudyLibrarySheet(context),
+                ),
+            ],
           ],
         ),
-        const SizedBox(height: 24),
-        const _StudyPlan(),
-        if (spotlight != null) ...[
-          const SizedBox(height: 24),
+      ],
+      'plan': [const _StudyPlan()],
+      if (spotlight != null)
+        'spotlight': [
           SoftSectionHeader(
-            title: resume != null
-                ? (hi ? 'टेस्ट जारी रखें' : 'Resume test')
-                : (hi ? 'अगला टेस्ट' : 'Next mock test'),
+            title: layout.text(
+              'sections',
+              'spotlight',
+              resume != null
+                  ? (hi ? 'टेस्ट जारी रखें' : 'Resume test')
+                  : (hi ? 'अगला टेस्ट' : 'Next mock test'),
+            ),
             actionLabel: s.allTests,
             onAction: () => app.setTab(2),
           ),
@@ -199,8 +174,13 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ],
-        if (app.announcement.isNotEmpty) ...[
-          const SizedBox(height: 20),
+      if (app.announcement.isNotEmpty)
+        'notice': [
+          if (layout.text('sections', 'notice', '').isNotEmpty)
+            Text(
+              layout.text('sections', 'notice', ''),
+              style: text.titleMedium,
+            ),
           Row(
             children: [
               Icon(Icons.campaign_outlined, size: 20, color: p.textSecondary),
@@ -209,22 +189,25 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
         ],
-        if (upcoming.isNotEmpty) ...[
-          const SizedBox(height: 22),
-          SoftSectionHeader(title: s.liveAndUpcoming),
+      if (upcoming.isNotEmpty)
+        'upcoming': [
+          SoftSectionHeader(
+            title: layout.text('sections', 'upcoming', s.liveAndUpcoming),
+          ),
           for (final item in upcoming)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.schedule_rounded),
               title: Text(item.title, style: text.titleMedium),
               subtitle: Text(item.faculty, style: text.bodySmall),
-              onTap: () => openBatch(batches.firstWhere((b) => b.id == item.batchId)),
+              onTap: () =>
+                  openBatch(batches.firstWhere((b) => b.id == item.batchId)),
             ),
         ],
-        if (batches.isNotEmpty) ...[
-          const SizedBox(height: 20),
+      if (batches.isNotEmpty)
+        'batches': [
           SoftSectionHeader(
-            title: s.recommendedBatches,
+            title: layout.text('sections', 'batches', s.recommendedBatches),
             actionLabel: s.explore,
             onAction: () => app.setTab(1),
           ),
@@ -239,7 +222,106 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
         ],
-      ],
+    };
+    return RefreshIndicator(
+      onRefresh: () async {
+        await app.syncFromServer();
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        key: ValueKey('home-${app.selectedExamId}'),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(500),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 114),
+        children: [
+          Row(
+            children: [
+              if (MediaQuery.sizeOf(context).width >= 360 &&
+                  MediaQuery.sizeOf(context).width < 900 &&
+                  MediaQuery.textScalerOf(context).scale(16) <= 19) ...[
+                Semantics(
+                  label: 'PaperOne',
+                  image: true,
+                  child: const PaperOneMark(size: 38),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      layout.text('tabs', 'home', s.greeting(firstName)),
+                      style: text.headlineMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Semantics(
+                      button: true,
+                      label: hi ? 'परीक्षा बदलें' : 'Change exam',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Scaffold.of(context).openEndDrawer(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '${app.selectedExam.shortName}  ·  ${app.examDaysLeft} ${hi ? "दिन बाकी" : "days left"}',
+                                  style: text.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 17,
+                                color: p.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Semantics(
+                label: 'Notifications',
+                button: true,
+                child: NotificationBellButton(
+                  onTap: () => showNotificationsSheet(context),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Semantics(
+                label: s.menuTitle,
+                button: true,
+                child: SoftTap(
+                  width: 44,
+                  height: 44,
+                  isCircle: true,
+                  elevation: 0.6,
+                  onTap: () => Scaffold.of(context).openEndDrawer(),
+                  child: Icon(
+                    Icons.tune_rounded,
+                    size: 20,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (final id in layout.order('sections', StudentLayout.home)) ...[
+            ...layoutCards(context, app, 'home', id),
+            if (layout.visible(id) && blocks.containsKey(id)) ...[
+              SizedBox(height: layout.gap),
+              ...blocks[id]!,
+            ],
+          ],
+          ...layoutCards(context, app, 'home', 'end'),
+        ],
+      ),
     );
   }
 }
@@ -276,7 +358,7 @@ class _LessonCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            s.continueLearning,
+            app.layout.text('sections', 'lesson', s.continueLearning),
             style: text.labelSmall?.copyWith(
               letterSpacing: hi ? 0 : 1.4,
               fontWeight: FontWeight.w800,
@@ -289,9 +371,15 @@ class _LessonCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(lesson.title, style: text.titleLarge?.copyWith(fontSize: 21)),
+                    Text(
+                      lesson.title,
+                      style: text.titleLarge?.copyWith(fontSize: 21),
+                    ),
                     const SizedBox(height: 8),
-                    Text('${batch.title} · ${lesson.duration}', style: text.bodySmall),
+                    Text(
+                      '${batch.title} · ${lesson.duration}',
+                      style: text.bodySmall,
+                    ),
                   ],
                 ),
               ),
@@ -314,17 +402,25 @@ class _LessonCard extends StatelessWidget {
                   borderRadius: 26,
                   elevation: 0.8,
                   color: p.accent,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 13,
+                  ),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) => LecturePlayerScreen(batch: batch, lecture: lesson),
+                      builder: (_) =>
+                          LecturePlayerScreen(batch: batch, lecture: lesson),
                     ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.play_arrow_rounded, color: p.onAccent, size: 20),
+                      Icon(
+                        Icons.play_arrow_rounded,
+                        color: p.onAccent,
+                        size: 20,
+                      ),
                       const SizedBox(width: 5),
                       Flexible(
                         child: Text(
@@ -346,17 +442,26 @@ class _LessonCard extends StatelessWidget {
                 child: SoftTap(
                   borderRadius: 26,
                   elevation: 0.5,
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 13),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 13,
+                  ),
                   onTap: () => showFocusTimerSheet(context),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.timer_outlined, size: 18, color: p.textPrimary),
+                      Icon(
+                        Icons.timer_outlined,
+                        size: 18,
+                        color: p.textPrimary,
+                      ),
                       const SizedBox(width: 5),
                       Flexible(
                         child: Text(
                           s.focus,
-                          style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                          style: text.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -372,7 +477,11 @@ class _LessonCard extends StatelessWidget {
 }
 
 class _Shortcut extends StatelessWidget {
-  const _Shortcut({required this.icon, required this.label, required this.onTap});
+  const _Shortcut({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
@@ -393,13 +502,19 @@ class _Shortcut extends StatelessWidget {
                 isCircle: true,
                 elevation: 0.65,
                 onTap: onTap,
-                child: Icon(icon, size: 22, color: SoftPalette.of(context).accent),
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: SoftPalette.of(context).accent,
+                ),
               ),
               const SizedBox(height: 9),
               Text(
                 label,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -430,7 +545,16 @@ class _StudyPlan extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: Text(hi ? 'आज की योजना' : 'Today’s plan', style: text.titleLarge)),
+              Expanded(
+                child: Text(
+                  app.layout.text(
+                    'sections',
+                    'plan',
+                    hi ? 'आज की योजना' : 'Today’s plan',
+                  ),
+                  style: text.titleLarge,
+                ),
+              ),
               Text(
                 '$done / ${tasks.length}',
                 style: text.bodySmall?.copyWith(fontWeight: FontWeight.w700),
@@ -445,7 +569,8 @@ class _StudyPlan extends StatelessWidget {
                 children: [
                   Expanded(
                     child: SoftProgressBar(
-                      value: (app.studiedMinutesToday / app.dailyGoalMinutes).clamp(0, 1),
+                      value: (app.studiedMinutesToday / app.dailyGoalMinutes)
+                          .clamp(0, 1),
                       height: 7,
                     ),
                   ),
@@ -475,10 +600,17 @@ class _StudyPlan extends StatelessWidget {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: task.done ? p.accent : p.recessed,
-                          border: Border.all(color: task.done ? p.accent : p.textMuted, width: 1.4),
+                          border: Border.all(
+                            color: task.done ? p.accent : p.textMuted,
+                            width: 1.4,
+                          ),
                         ),
                         child: task.done
-                            ? Icon(Icons.check_rounded, size: 16, color: p.onAccent)
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 16,
+                                color: p.onAccent,
+                              )
                             : null,
                       ),
                       const SizedBox(width: 12),
@@ -487,7 +619,9 @@ class _StudyPlan extends StatelessWidget {
                           hi && i < hindi.length ? hindi[i] : task.title,
                           style: text.bodyMedium?.copyWith(
                             color: task.done ? p.textSecondary : p.textPrimary,
-                            decoration: task.done ? TextDecoration.lineThrough : null,
+                            decoration: task.done
+                                ? TextDecoration.lineThrough
+                                : null,
                           ),
                         ),
                       ),
@@ -557,7 +691,9 @@ class _CompactBatchCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      enrolled ? 'Enrolled' : (batch.isFree ? 'FREE' : '₹${batch.price}'),
+                      enrolled
+                          ? 'Enrolled'
+                          : (batch.isFree ? 'FREE' : '₹${batch.price}'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,

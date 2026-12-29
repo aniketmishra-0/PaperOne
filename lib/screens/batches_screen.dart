@@ -1,5 +1,5 @@
+import '../widgets/layout_cards.dart';
 import 'package:material_ui/material_ui.dart';
-import '../data/mock_data.dart';
 import '../l10n/strings.dart';
 import '../models/edtech_models.dart';
 import '../state/app_state.dart';
@@ -27,7 +27,7 @@ class _BatchesScreenState extends State<BatchesScreen> {
   }
 
   List<BatchCourse> _filtered(AppState app) {
-    return MockData.batches.where((b) {
+    return app.catalogBatches.where((b) {
       if (b.examId != app.selectedExamId) return false;
       if (_filterIndex == 1 && !app.isEnrolled(b.id)) return false;
       if (_filterIndex == 2 && !b.isFree) return false;
@@ -48,7 +48,7 @@ class _BatchesScreenState extends State<BatchesScreen> {
     final app = AppStateScope.of(context);
     final hi = app.isHindi;
     final items = _filtered(app);
-    final total = MockData.batches.where((b) => b.examId == app.selectedExamId);
+    final total = app.catalogBatches.where((b) => b.examId == app.selectedExamId);
     final mine = total.where((b) => app.isEnrolled(b.id)).length;
     final text = Theme.of(context).textTheme;
     final count = items.length;
@@ -58,10 +58,11 @@ class _BatchesScreenState extends State<BatchesScreen> {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 118),
       children: [
         CatalogHeader(
-          AppStrings.of(hi).batchesTitle,
+          app.layout.text('tabs','batches',AppStrings.of(hi).batchesTitle),
           '${app.selectedExam.shortName}  ·  $mine ${hi ? "बैच में शामिल" : "enrolled"}',
         ),
         const SizedBox(height: 20),
+        ...layoutCards(context,app,'batches','top'),
         CatalogSearch(
           controller: _searchCtrl,
           hint: hi ? 'बैच, विषय या शिक्षक खोजें' : 'Search batches, subjects or faculty',
@@ -144,6 +145,7 @@ class _BatchesScreenState extends State<BatchesScreen> {
                 },
               ),
             ),
+        ...layoutCards(context,app,'batches','end'),
       ],
     );
   }

@@ -1,3 +1,4 @@
+import 'package:softprep/services/student_session.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -87,13 +88,20 @@ void main() {
         };
       });
       SharedPreferences.setMockInitialValues({
-        'softprep_state_v1': jsonEncode({
+        'paperone.student.fixture': jsonEncode({
           'serverUrl': url,
-          'isAuthenticated': true,
           'userEmail': 'buyer@example.com',
         }),
       });
-      final app = AppState();
+      final app = AppState(
+        session: StudentSession(
+          id: 'fixture',
+          email: 'buyer@example.com',
+          name: 'Test Student',
+          server: url,
+          token: 'fixture',
+        ),
+      );
       await tester.pumpWidget(
         AppStateScope(
           state: app,

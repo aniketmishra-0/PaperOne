@@ -1,3 +1,4 @@
+import 'services/student_session.dart';
 import 'services/paper_media.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,30 +16,47 @@ Future<void> main() async {
   } catch (_) {
     /* Downloads can retry on demand. */
   }
-  runApp(const PaperOneApp());
+  runApp(PaperOneApp(session: await StudentSession.restore()));
 }
 
 class PaperOneApp extends StatefulWidget {
-  const PaperOneApp({super.key});
+  const PaperOneApp({super.key, this.session});
+  final StudentSession? session;
 
   @override
   State<PaperOneApp> createState() => _PaperOneAppState();
 }
 
 class _PaperOneAppState extends State<PaperOneApp> with WidgetsBindingObserver {
-  final AppState _state = AppState();
+  late AppState _state;
+  void _switchAccount(StudentSession? next) {
+    if (!mounted) return;
+    final previous = _state;
+    setState(
+      () => _state = AppState(
+        session: next,
+        onSession: _switchAccount,
+        preferences: previous,
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      previous.dispose();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _state = AppState(session: widget.session, onSession: _switchAccount);
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _state.isAuthenticated && !_state.pdfs.loading) {
-      _state.pdfs.refresh();
+    if (state == AppLifecycleState.resumed && _state.isAuthenticated) {
+      _state.syncProgress();
+      _state.refreshLayout();
+      if (!_state.pdfs.loading) _state.pdfs.refresh();
     }
   }
 
@@ -59,6 +77,7 @@ class _PaperOneAppState extends State<PaperOneApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return AppStateScope(
+      key: ObjectKey(_state),
       state: _state,
       child: ListenableBuilder(
         listenable: _state,

@@ -5,6 +5,11 @@ import { join } from 'node:path';
 import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 
 const tmp = mkdtempSync(join(tmpdir(), 'softprep-test-'));
+// Never use a developer's remote database, payment credentials or Drive in tests.
+for (const key of Object.keys(process.env)) {
+  if (/^(GOOGLE_|TURSO_|PAPERONE_CLOUD|SPACE_ID)/.test(key)) delete process.env[key];
+}
+delete process.env.PAPERONE_REDIS_URL;
 process.env.DB_PATH = join(tmp, 'qa.sqlite');
 process.env.OPENROUTER_API_KEY = 'mock';
 process.env.ADMIN_PIN = crypto.randomUUID();
@@ -211,6 +216,130 @@ test('Razorpay validates the owner, price, capture, replay, restoration, interru
 });
 
 
+test('PaperAdmin descriptions sync to the catalog without changing questions or accepting stale edits', async () => {
+  const pin = {'x-admin-pin':process.env.ADMIN_PIN!};
+  const root = 'http://localhost/api/';
+  const questions = [{text:'4 + 4', options:['8','9'],correctIndex:0}];
+  const item = {id:'qa-description',title:'Algebra',exam:'ssc',desc:'Old text',questions};
+  const create = await server.fetch(new Request(root+'tests',{method:'POST',headers:pin,body:JSON.stringify(item)}));
+  expect(create.status).toBe(201);
+  const edit=(description:string, headers:Record<string,string>=pin)=>server.fetch(new Request(
+    root+'tests/'+item.id+'/description',
+    {method:'PATCH',headers,body:JSON.stringify({description,original:item.desc,questions:[]})}
+  ));
+  const text = 'Two minutes.\nसभी प्रश्न हल करें।';
+  expect((await edit(text,{})).status).toBe(401);
+  expect((await edit('x'.repeat(2001))).status).toBe(400);
+  expect((await edit(text)).status).toBe(200);
+  expect((await edit('Stale')).status).toBe(409);
+  const {tests}=await (await server.fetch(new Request(root+'bootstrap'))).json() as any;
+  expect(tests.find((t:any)=>t.id===item.id)).toMatchObject({questions,description:text,desc:text});
+});
+
+test('layout editor authenticates, validates and publishes atomically, then restores the prior version',async()=>{
+  const path='http://localhost/api/admin/layout';
+  const headers={'x-admin-pin':process.env.ADMIN_PIN!,'Content-Type':'application/json'};
+  const put=(body:unknown)=>server.fetch(new Request(path,{headers,method:'PUT',body:JSON.stringify(body)}));
+  expect((await server.fetch(new Request(path))).status).toBe(401);
+  expect((await server.fetch(new Request(path,{method:'PUT',body:'{}'}))).status).toBe(401);
+  const {layout,revision}=await (await server.fetch(new Request(path,{headers}))).json() as any;
+  const original=structuredClone(layout);
+  layout.tabs[1].id='home';
+  expect((await put({layout,revision})).status).toBe(400);
+  layout.tabs=original.tabs;
+  layout.cards=[{id:'1',page:'home',before:'lesson',exam:'jee',title:'Study today',body:'Read',button:'Start',action:'javascript:'}];
+  expect((await put({layout,revision})).status).toBe(400);
+  layout.cards[0].action='tests';
+  layout.sections.reverse();
+  layout.batches[0].price=0;
+  const publish=await Promise.all([put({layout,revision}),put({layout,revision})]);
+  expect(publish.map(r=>r.status).sort()).toEqual([200,409]);
+  const boot=await (await server.fetch(new Request('http://localhost/api/bootstrap'))).json() as any;
+  expect(boot.presentation.layout.cards[0].title).toBe('Study today');
+  expect(boot.presentation.layout.batches[0].price).toBeUndefined();
+  expect(boot.presentation.previous).toBeUndefined();
+  expect((await put({revision,undo:true})).status).toBe(409);
+  expect((await put({revision:revision+1,undo:true})).status).toBe(200);
+  const restored=await (await server.fetch(new Request('http://localhost/api/layout'))).json() as any;
+  expect(restored).toEqual({revision:revision+2,layout:original});
+});
+
+test('Student discovery, study and PaperAdmin have separate entry points and matching batch prices',async()=>{
+  const get=(path:string)=>server.fetch(new Request('http://localhost'+path));
+  const landing=await (await get('/')).text();
+  expect(landing).toContain('/explore.js');
+  for(const [asset, mime] of Object.entries({
+    'students.webp':'image/webp','exams.webp':'image/webp',
+    'manrope.woff2':'font/woff2','manrope-license.txt':'text/plain'
+  })){
+    const response=await get('/'+asset);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain(mime);
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+  }
+  expect(landing).not.toContain('studio.js');
+  const study=await (await get('/study?tab=tests')).text();
+  expect(study).toContain('/api/bootstrap');
+  expect(study).toContain('student-layout.js');
+  expect(study).not.toContain('studio.js');
+  expect(await (await get('/admin')).text()).toContain('studio.js');
+  for(const name of ['explore.css','explore.js','study-utilities.css','milestone/q01.png','milestone/s20.png']){
+    expect((await get('/'+name)).status).toBe(200);
+  }
+  expect((await get('/milestone/q21.png')).status).toBe(404);
+  const seed=await (await get('/study-data.js')).text();
+  const {courses,papers}=JSON.parse(seed.split('window.paperCatalog = ')[1].trim().replace(/;$/,''));
+  const {batches}=await import('./src/batches');
+  expect(courses).toHaveLength(batches.length);
+  for(const {id,title,price} of batches)expect(courses).toContainEqual(expect.objectContaining({id,title,price}));
+  expect(papers.find((p:{id:string})=>p.id==='milestone-test-02').qs).toHaveLength(20);
+});
+
+test('Two student clients share results without sharing sessions or paid access',async()=>{
+  function request(path:string, body:unknown, headers:Record<string,string>={}){
+    return server.fetch(new Request('http://localhost/api/student/'+path,{
+      method:'POST',headers:{'content-type':'application/json','x-paperone':'mobile',...headers},body:JSON.stringify(body)
+    }));
+  }
+  const browser={'x-paperone':'web',origin:'http://localhost'};
+  const credentials={email:'Learner@example.test',name:'Test student',password:crypto.randomUUID(),exam:'ssc'};
+  expect((await request('sync',{})).status).toBe(401);
+  expect((await request('register',credentials,{...browser,origin:'https://other.example'})).status).toBe(403);
+  const created=await request('register',credentials,browser);
+  expect(created.status).toBe(200);
+  const {user,token}=await created.json() as any;
+  expect(user.email).toBe('learner@example.test');
+  expect(user.password).toBeUndefined();
+  expect(token).toBeUndefined();
+  const cookies=created.headers.get('set-cookie')!;
+  expect(cookies).toContain('HttpOnly');
+  const web={...browser,cookie:cookies.split(';')[0]};
+  expect((await request('register',credentials)).status).toBe(409);
+  expect((await request('login',{...credentials,password:'invalid password'})).status).toBe(401);
+  const phone=await (await request('login',{email:user.email,password:credentials.password})).json() as any;
+  expect(phone.user.id).toBe(user.id);
+  const mobile={authorization:'Bearer '+phone.token};
+  const update=(changes:object,headers:Record<string,string>)=>request('sync',{changes,userId:user.id},headers);
+  expect((await update({enrolledBatchIds:['lakshya-jee']},web)).status).toBe(400);
+  expect((await update({'position:lec-f1':2},mobile)).status).toBe(400);
+  const result={testId:'test-1',testTitle:'Maths',completedAt:new Date().toISOString(),score:4,totalMarks:8,
+    correct:1,incorrect:0,unanswered:1,timeTakenSeconds:20,violations:0,answers:{0:2},numericAnswers:{},
+    multiAnswers:{},marked:[0],questionSeconds:{0:20},mode:'exam',timed:true,negative:true,sectionTimers:false};
+  const changes={'attempt:example123':result};
+  const responses=await Promise.all([update(changes,web),update({'done:lec-f1':true,'position:lec-f2':0.65},mobile)]);
+  expect(responses.map(r=>r.status)).toEqual([200,200]);
+  const res=await update(changes,mobile);
+  const synced=await res.json() as any;
+  expect(synced.progress).toEqual({exam:'ssc',...changes,'done:lec-f1':true,'position:lec-f2':0.65});
+  const other=await (await request('register',{...credentials,email:'second@example.test'})).json() as any;
+  const second={authorization:'Bearer '+other.token};
+  expect((await update({'done:lec-f1':false},second)).status).toBe(401);
+  expect(await (await request('sync',{},second)).json()).toMatchObject({progress:{exam:'ssc'}});
+  await request('logout',{},web);
+  expect((await request('sync',{},web)).status).toBe(401);
+  expect((await request('sync',{},mobile)).status).toBe(200);
+});
+
 test('Reader serves the compatible worker, fonts, and all sample PDFs', async () => {
   for (const asset of ['pdf.min.mjs','pdf.worker.min.mjs','standard_fonts/LiberationSans-Regular.ttf','cmaps/Adobe-Japan1-0.bcmap']) {
     const result = await server.fetch(new Request('http://localhost/reader/' + asset));
@@ -248,4 +377,18 @@ test('Studio access is assigned by the server, with private flags and request tr
     delete process.env.REVIEWER_PIN;
     delete process.env.FACULTY_PIN;
   }
+});
+
+test('Only one replica runs the daily backup and an expired job can retry', async () => {
+  const {runBackupJob} = await import('./src/backup');
+  const {db} = await import('./src/db');
+  await expect(runBackupJob(async () => { throw Error('Drive offline'); })).rejects.toThrow('Drive offline');
+  let calls = 0;
+  const upload = async () => { calls++; };
+  await runBackupJob(upload);
+  expect(calls).toBe(0);
+  await db.query('UPDATE backup_jobs SET retryAt=0').run();
+  await Promise.all([runBackupJob(upload), runBackupJob(upload)]);
+  await runBackupJob(upload);
+  expect(calls).toBe(1);
 });

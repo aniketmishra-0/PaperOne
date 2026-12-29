@@ -1,3 +1,4 @@
+import '../services/student_session.dart';
 import '../widgets/paperone_mark.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
@@ -19,7 +20,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   int _modeIndex = 0; // 0 = Sign in, 1 = Join
   int _step = 0;
   bool _isLoading = false;
-  bool _isSuccess = false;
+  StudentSession? _authenticated;
+  bool get _isSuccess => _authenticated != null;
   bool _obscurePassword = true;
   String? _errorText;
 
@@ -42,15 +44,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     _submitCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 950),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          AppStateScope.of(context).triggerHaptic('medium');
-          setState(() {
-            _isLoading = false;
-            _isSuccess = true;
-          });
-        }
-      });
+    );
   }
 
   @override
@@ -79,14 +73,14 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   }
 
   void _switchMode(int index) {
-    if (index == _modeIndex) return;
+    if (_isLoading || index == _modeIndex) return;
     AppStateScope.of(context).triggerHaptic('select');
     _submitCtrl.reset();
     setState(() {
       _modeIndex = index;
       _step = 0;
       _isLoading = false;
-      _isSuccess = false;
+      _authenticated = null;
       _errorText = null;
     });
   }
@@ -96,7 +90,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     if (_isSuccess) {
       _submitCtrl.reset();
       setState(() {
-        _isSuccess = false;
+        _authenticated = null;
         _step = target.clamp(0, _lastInputStep);
         _errorText = null;
       });
@@ -110,54 +104,67 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     }
   }
 
-  void _handleNext() {
+  Future<void> _handleNext() async {
     final app = AppStateScope.of(context);
     if (_isLoading) return;
-
-    if (_isSuccess) {
-      app.triggerHaptic('medium');
-      app.signIn(
-        name: _isJoin ? _nameCtrl.text : null,
-        email: _emailCtrl.text.isEmpty ? 'aarav.prep@gmail.com' : _emailCtrl.text,
-      );
-      return;
-    }
-
-    if (_isJoin) {
-      if (_step == 0 && _nameCtrl.text.trim().isEmpty) {
-        _nameCtrl.text = 'Aarav Sharma';
-      } else if (_step == 1 && !_emailCtrl.text.contains('@')) {
-        if (_emailCtrl.text.trim().isEmpty) {
-          _emailCtrl.text = 'aarav.prep@gmail.com';
-        } else {
-          setState(() => _errorText = 'Enter a valid email address');
-          return;
-        }
-      } else if (_step == 2 && _passwordCtrl.text.isEmpty) {
-        _passwordCtrl.text = '••••••••••';
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (!_isSuccess) {
+      if (_isJoin && _nameCtrl.text.trim().isEmpty) {
+        setState(() {
+          _step = 0;
+          _errorText = 'Enter your full name';
+        });
+        return;
       }
-    } else {
-      if (_step == 0 && !_emailCtrl.text.contains('@')) {
-        if (_emailCtrl.text.trim().isEmpty) {
-          _emailCtrl.text = 'aarav.prep@gmail.com';
-        } else {
-          setState(() => _errorText = 'Enter a valid email address');
-          return;
-        }
-      } else if (_step == 1 && _passwordCtrl.text.isEmpty) {
-        _passwordCtrl.text = '••••••••••';
+      if ((!_isJoin || _step > 0) &&
+          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+        setState(() {
+          _step = _isJoin ? 1 : 0;
+          _errorText = 'Enter a valid email address';
+        });
+        return;
+      }
+      if (_step == _lastInputStep &&
+          (password.length < 10 || password.length > 128)) {
+        setState(() => _errorText = 'Use 10–128 characters for your password');
+        return;
       }
     }
-
     FocusScope.of(context).unfocus();
     app.triggerHaptic('light');
     setState(() => _errorText = null);
-
     if (_step < _lastInputStep) {
       setState(() => _step++);
-    } else {
-      setState(() => _isLoading = true);
-      _submitCtrl.forward(from: 0);
+      return;
+    }
+    setState(() => _isLoading = true);
+    _submitCtrl.forward(from: 0);
+    try {
+      if (_authenticated != null) {
+        await app.enter(_authenticated!);
+        return;
+      }
+      final session = await StudentSession.authenticate(
+        app.serverUrl,
+        email: email,
+        password: password,
+        exam: app.selectedExamId,
+        name: _isJoin ? _nameCtrl.text : null,
+      );
+      if (!mounted) return;
+      _passwordCtrl.clear();
+      setState(() => _authenticated = session);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _errorText = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _errorText = 'Could not open your account. Please retry.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -206,7 +213,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       label: 'Password',
       icon: Icons.lock_outline_rounded,
       controller: _passwordCtrl,
-      hintText: 'Enter password',
+      hintText: '10–128 characters',
       obscureText: _obscurePassword,
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => _handleNext(),
@@ -238,8 +245,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     final subtitle = _isSuccess
         ? 'Your ${app.selectedExam.shortName} study space is ready'
         : (_isJoin
-            ? 'Join millions preparing for ${app.selectedExam.shortName}'
-            : 'Sign in to continue your ${app.selectedExam.shortName} prep');
+              ? 'Use one account for the app and website'
+              : 'Sign in to continue your ${app.selectedExam.shortName} prep');
 
     return Scaffold(
       backgroundColor: p.background,
@@ -333,9 +340,13 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                             // Biometric / progress emblem
                             Center(
                               child: AnimatedBuilder(
-                                animation: Listenable.merge([_orbitCtrl, _submitCtrl]),
+                                animation: Listenable.merge([
+                                  _orbitCtrl,
+                                  _submitCtrl,
+                                ]),
                                 builder: (context, _) {
-                                  final baseRot = _orbitCtrl.value * math.pi * 2;
+                                  final baseRot =
+                                      _orbitCtrl.value * math.pi * 2;
                                   final stepOffset = _step * (math.pi * 0.55);
                                   return SoftEmblem(
                                     size: 112,
@@ -354,16 +365,17 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                             // Heading & Subtitle
                             AnimatedSwitcher(
                               duration: const Duration(milliseconds: 260),
-                              transitionBuilder: (child, anim) => FadeTransition(
-                                opacity: anim,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.10),
-                                    end: Offset.zero,
-                                  ).animate(anim),
-                                  child: child,
-                                ),
-                              ),
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(
+                                    opacity: anim,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0, 0.10),
+                                        end: Offset.zero,
+                                      ).animate(anim),
+                                      child: child,
+                                    ),
+                                  ),
                               child: Column(
                                 key: ValueKey('$title-$subtitle'),
                                 children: [
@@ -397,19 +409,23 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                               ignoring: _isSuccess || _isLoading,
                               child: AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 260),
-                                transitionBuilder: (child, anim) => FadeTransition(
-                                  opacity: anim,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0.06, 0),
-                                      end: Offset.zero,
-                                    ).animate(CurvedAnimation(
-                                      parent: anim,
-                                      curve: Curves.easeOutCubic,
-                                    )),
-                                    child: child,
-                                  ),
-                                ),
+                                transitionBuilder: (child, anim) =>
+                                    FadeTransition(
+                                      opacity: anim,
+                                      child: SlideTransition(
+                                        position:
+                                            Tween<Offset>(
+                                              begin: const Offset(0.06, 0),
+                                              end: Offset.zero,
+                                            ).animate(
+                                              CurvedAnimation(
+                                                parent: anim,
+                                                curve: Curves.easeOutCubic,
+                                              ),
+                                            ),
+                                        child: child,
+                                      ),
+                                    ),
                                 child: _buildActiveInput(),
                               ),
                             ),
@@ -522,10 +538,10 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                                             _isSuccess
                                                 ? 'Enter PaperOne →'
                                                 : (_step < _lastInputStep
-                                                    ? 'Continue'
-                                                    : (_isJoin
-                                                        ? 'Create Account'
-                                                        : 'Sign In Securely')),
+                                                      ? 'Continue'
+                                                      : (_isJoin
+                                                            ? 'Create Account'
+                                                            : 'Sign In Securely')),
                                             style: TextStyle(
                                               color: p.onAccent,
                                               fontSize: 15.5,
@@ -549,7 +565,10 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                           const SizedBox(height: 9),
                           Text(
                             'Protected by PaperOne Anti-Cheat Shield',
-                            style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textMuted,
+                            ),
                           ),
                         ],
                       ),

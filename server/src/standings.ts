@@ -5,7 +5,7 @@ import keys from './bundled-keys.json';
 
 type Key = {correctIndex:number, marks:number, negativeMarks:number, numericAnswer?:number, correctIndices?:number[],type?:string};
 const boards = new Hono();
-db.exec(`CREATE TABLE IF NOT EXISTS account_exam_scores(
+await db.exec(`CREATE TABLE IF NOT EXISTS account_exam_scores(
   paper TEXT NOT NULL, participant TEXT NOT NULL, score REAL NOT NULL,
   PRIMARY KEY(paper,participant))`);
 
@@ -26,7 +26,7 @@ boards.post('/api/standings', async c=>{
     if(body.purpose!=='softprep-standings-v1'||!Number.isSafeInteger(body.issued)||Math.abs(Date.now()-body.issued)>300000||typeof body.testId!=='string')throw new Error();
   }catch{return c.json({error:'Invalid ranking session. Check the clock and try again.'},401);}
   const id = body.testId;
-  const saved = db.query('SELECT payload FROM published_tests WHERE id=?').get(id) as {payload:string}|null;
+  const saved = await db.query('SELECT payload FROM published_tests WHERE id=?').get(id) as {payload:string}|null;
   const test = saved ? JSON.parse(saved.payload) : null;
   const questions:Key[] = test ? (test.questions??test.qs) :
     Object.hasOwn(keys,id) ? keys[id as keyof typeof keys] : [];
@@ -49,10 +49,10 @@ boards.post('/api/standings', async c=>{
       score+=credit>0?credit*(q.marks??4):-(q.negativeMarks??1);
     }
     if(!Number.isFinite(score))return c.json({error:'Invalid paper'},422);
-    db.query(`INSERT INTO account_exam_scores VALUES(?,?,?) ON CONFLICT(paper,participant)
+    await db.query(`INSERT INTO account_exam_scores VALUES(?,?,?) ON CONFLICT(paper,participant)
        DO UPDATE SET score=max(score,excluded.score)`).run(paper,participant,Number(score.toFixed(6)));
   }
-  const rows=db.query(`SELECT score,participant=? AS mine,rank() OVER(ORDER BY score DESC) AS position
+  const rows=await db.query(`SELECT score,participant=? AS mine,rank() OVER(ORDER BY score DESC) AS position
     FROM account_exam_scores WHERE paper=? ORDER BY score DESC`).all(participant,paper) as {score:number,mine:number,position:number}[];
   const me=rows.find(x=>x.mine);
   return c.json({total:rows.length,rank:me?.position,best:me?.score,

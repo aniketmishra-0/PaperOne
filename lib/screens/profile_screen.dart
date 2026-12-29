@@ -1,3 +1,4 @@
+import '../widgets/layout_cards.dart';
 import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
@@ -27,7 +28,7 @@ class ProfileScreen extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                s.profileTitle,
+                app.layout.text('tabs','profile',s.profileTitle),
                 style: Theme.of(context).textTheme.headlineMedium,
               ),
             ),
@@ -45,6 +46,7 @@ class ProfileScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
+        ...layoutCards(context,app,'profile','top'),
 
         // Profile hero card echoing the exact video card & recessed circular groove
         SoftSurface(
@@ -95,6 +97,12 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(app.userEmail, style: Theme.of(context).textTheme.bodySmall),
+              if(app.session!=null)
+                TextButton.icon(
+                  icon:const Icon(Icons.sync_rounded,size:17),
+                  onPressed:app.syncProgress,
+                  label:Text(app.syncStatus),
+                ),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
@@ -631,6 +639,7 @@ class ProfileScreen extends StatelessWidget {
             ],
           ),
         ),
+        ...layoutCards(context,app,'profile','end'),
       ],
     );
   }

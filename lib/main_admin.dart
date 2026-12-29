@@ -6,7 +6,7 @@ import 'state/app_state.dart';
 import 'theme/soft_theme.dart';
 import 'widgets/neumorphic.dart';
 
-/// PaperOne Studio entrypoint.
+/// PaperAdmin entrypoint.
 /// Run independently from the Student app (`lib/main.dart`) using:
 ///   flutter run -t lib/main_admin.dart
 void main() {
@@ -56,7 +56,7 @@ class _PaperOneAdminAppState extends State<PaperOneAdminApp>
           return SoftPaletteScope(
             palette: palette,
             child: MaterialApp(
-              title: 'PaperOne Studio · Admin CMS',
+              title: 'PaperAdmin · Admin CMS',
               debugShowCheckedModeBanner: false,
               theme: buildSoftTheme(SoftPalette.light),
               darkTheme: buildSoftTheme(SoftPalette.dark),
@@ -91,13 +91,11 @@ class _AdminGateScreen extends StatefulWidget {
 }
 
 class _AdminGateScreenState extends State<_AdminGateScreen> {
-  final _emailCtrl = TextEditingController(text: 'admin@softprep.in');
   final _pinCtrl = TextEditingController();
   String? _err;
 
   @override
   void dispose() {
-    _emailCtrl.dispose();
     _pinCtrl.dispose();
     super.dispose();
   }
@@ -143,7 +141,7 @@ class _AdminGateScreenState extends State<_AdminGateScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'PaperOne Studio',
+                              'PaperAdmin',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
@@ -193,19 +191,13 @@ class _AdminGateScreenState extends State<_AdminGateScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Faculty portal · Private admin PIN',
+                          'Enter your PaperAdmin password',
                           style: Theme.of(context).textTheme.bodySmall,
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 22),
                         SoftPillInput(
-                          label: 'Admin Email',
-                          icon: Icons.mail_outline_rounded,
-                          controller: _emailCtrl,
-                        ),
-                        const SizedBox(height: 12),
-                        SoftPillInput(
-                          label: 'Security PIN',
+                          label: 'Admin password',
                           icon: Icons.lock_outline_rounded,
                           controller: _pinCtrl,
                           obscureText: true,
@@ -231,7 +223,7 @@ class _AdminGateScreenState extends State<_AdminGateScreen> {
                           onTap: _unlock,
                           child: Center(
                             child: Text(
-                              'Unlock Studio CMS →',
+                              'Open PaperAdmin →',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w800,

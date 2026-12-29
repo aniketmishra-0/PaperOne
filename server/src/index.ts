@@ -1,6 +1,11 @@
+import students from './students';
+import { layoutRoutes, studentLayout } from './layout';
+import { cloud, storagePending } from './database';
+import { scheduleBackups } from './backup';
 import payments from './payments';
 import { adminPin } from './studyAccess';
 import { materialRoutes } from './materials';
+import { readFile, storeFile } from './storage';
 import boards from './standings';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
@@ -13,13 +18,18 @@ import {
   getKv,
   getTaxonomy,
   setKv,
-  uploadsDir,
 } from './db';
 
 const app = new Hono();
 const publicDir = join(import.meta.dir, '..', 'public');
 const ALLOWED_CATS = new Set(['live', 'full', 'sectional', 'pyq']);
 const ADMIN_PIN = adminPin();
+if (cloud) {
+  for (const model of [process.env.OPENROUTER_MODEL, process.env.OPENROUTER_VISION_MODEL]) {
+    if (model && model !== 'openrouter/free' && !model.endsWith(':free')) throw Error('Use a free OneAI model.');
+  }
+  if (!storagePending) scheduleBackups();
+}
 
 function slugifyId(raw: string): string {
   return raw
@@ -32,7 +42,7 @@ function slugifyId(raw: string): string {
 
 function studioRole(c: Context) {
   const pin = c.req.header('x-admin-pin')?.trim();
-  if (!pin) return null;
+  if (!pin || pin === '2027') return null;
   if (pin === ADMIN_PIN) return 'Super Admin';
   if (pin === process.env.FACULTY_PIN?.trim()) return 'Faculty';
   if (pin === process.env.REVIEWER_PIN?.trim()) return 'Reviewer';
@@ -45,10 +55,11 @@ function isAuthorizedAdmin(c: Context): boolean {
   if (role === 'Reviewer') return c.req.method === 'GET' && c.req.path === '/api/flags';
   if (role !== 'Faculty') return false;
   if (c.req.method === 'GET') return c.req.path === '/api/materials';
-  return c.req.method === 'POST' && ['/api/tests','/api/upload','/api/materials'].includes(c.req.path);
+  return c.req.method === 'POST' && c.req.path === '/api/materials';
 }
 
 app.use('*', trace);
+app.route('/api/student', students);
 app.use('/api/*', cors());
 app.use('/api/*', async (c, next) => {
   const invalidPin = c.req.header('x-admin-pin') && !studioRole(c);
@@ -59,13 +70,26 @@ app.use('/api/*', async (c, next) => {
   await next();
 });
 app.get('/api/admin/latency', c => isAuthorizedAdmin(c) ? c.json(latency()) : c.body(null,401));
+if (storagePending) {
+  app.use('*', async (c,next) => {
+    const path=c.req.path;
+    if (path==='/api/upload' || path.startsWith('/uploads/') ||
+        (/^\/api\/materials(?:\/|$)/.test(path) && !path.startsWith('/api/materials/purchases') &&
+          (c.req.method!=='GET' || path.endsWith('/file')))) {
+      return c.json({error:'Google Drive setup pending. Uploads and PDF downloads are temporarily disabled.'},503);
+    }
+    await next();
+  });
+}
+app.route('/api/admin/layout',layoutRoutes(isAuthorizedAdmin));
+app.get('/api/layout',async c=>{ c.header('Cache-Control','no-store'); return c.json(await studentLayout()); });
 app.route('/',boards);
 app.route('/api/payments',payments);
 app.route('/api/materials',materialRoutes(isAuthorizedAdmin));
 app.post('/api/admin/check', c => studioRole(c) ? c.json({ok:true,role:studioRole(c)}) : c.json({error:'Invalid PIN'},401));
 
 app.onError((err, c) => {
-  console.error('[PaperOne API Error]', err);
+  console.error('[PaperOne API Error]', cloud ? err.name : err);
   return c.json({ error: 'Internal server error' }, 500);
 });
 
@@ -90,11 +114,11 @@ function safeParsePayload(raw: string): Record<string, unknown> | null {
 
 // ---------- HEALTH & BOOTSTRAP ----------
 app.get('/api/health', (c) =>
-  c.json({ ok: true, runtime: 'bun', framework: 'hono', timestamp: new Date().toISOString() }),
+  c.json({ ok: true, cloud, storagePending, runtime: 'bun', framework: 'hono', timestamp: new Date().toISOString() }),
 );
 
-app.get('/api/cohorts', (c) => {
-  const taxonomy = getTaxonomy();
+app.get('/api/cohorts', async (c) => {
+  const taxonomy = await getTaxonomy();
   return c.json({
     cohorts: taxonomy.map((t) => ({
       id: t.id,
@@ -109,7 +133,7 @@ app.get('/api/cohorts', (c) => {
 });
 
 // ---------- DYNAMIC EXAM TAXONOMY (Admin extensible: SSC, Railway, Banking...) ----------
-app.get('/api/taxonomy', (c) => c.json({ taxonomy: getTaxonomy() }));
+app.get('/api/taxonomy', async (c) => c.json({ taxonomy: await getTaxonomy() }));
 
 app.post('/api/taxonomy', async (c) => {
   if (!isAuthorizedAdmin(c)) return c.json({ error: 'Unauthorized: invalid admin PIN' }, 401);
@@ -139,7 +163,7 @@ app.post('/api/taxonomy', async (c) => {
         .slice(0, 12);
   const sortOrder = Math.min(999, Math.max(1, Number(body.sortOrder) || 50));
 
-  db.query(
+  await db.query(
     `INSERT INTO exam_taxonomy (id, short, name, subtitle, days_left, learners, sub_exams, stages, sort_order)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
@@ -153,25 +177,26 @@ app.post('/api/taxonomy', async (c) => {
        sort_order = excluded.sort_order`,
   ).run(id, short, name, subtitle, daysLeft, learners, JSON.stringify(subExams), JSON.stringify(stages), sortOrder);
 
-  return c.json({ ok: true, taxonomy: getTaxonomy() }, 201);
+  return c.json({ ok: true, taxonomy: await getTaxonomy() }, 201);
 });
 
-app.delete('/api/taxonomy/:id', (c) => {
+app.delete('/api/taxonomy/:id', async (c) => {
   if (!isAuthorizedAdmin(c)) return c.json({ error: 'Unauthorized: invalid admin PIN' }, 401);
   const id = slugifyId(c.req.param('id'));
-  const result = db.query('DELETE FROM exam_taxonomy WHERE id = ?').run(id);
+  const result = await db.query('DELETE FROM exam_taxonomy WHERE id = ?').run(id);
   if (result.changes === 0) return c.json({ error: 'Exam family not found' }, 404);
-  return c.json({ ok: true, deleted: id, taxonomy: getTaxonomy() });
+  return c.json({ ok: true, deleted: id, taxonomy: await getTaxonomy() });
 });
 
-app.get('/api/bootstrap', (c) => {
-  const taxonomy = getTaxonomy();
-  const testRows = db
-    .query('SELECT payload FROM published_tests ORDER BY created_at DESC')
-    .all() as { payload: string }[];
-  const tests = testRows.map((r) => safeParsePayload(r.payload)).filter(Boolean);
-  const announcement = getKv<string>('announcement', DEFAULT_ANNOUNCEMENT);
-  const policy = getKv('policy', DEFAULT_POLICY);
+app.get('/api/bootstrap', async (c) => {
+  const [taxonomy, testRows, announcement, policy, presentation] = await Promise.all([
+    getTaxonomy(),
+    db.query('SELECT payload FROM published_tests ORDER BY created_at DESC').all(),
+    getKv<string>('announcement', DEFAULT_ANNOUNCEMENT),
+    getKv('policy', DEFAULT_POLICY),
+    studentLayout(),
+  ]);
+  const tests = testRows.map(r => safeParsePayload(String(r.payload))).filter(Boolean);
   const cohorts = taxonomy.map((t) => ({
     id: t.id,
     short: t.short,
@@ -180,7 +205,7 @@ app.get('/api/bootstrap', (c) => {
     daysLeft: t.daysLeft,
     learners: t.learners,
   }));
-  return c.json({ cohorts, taxonomy, announcement, policy, tests });
+  return c.json({ cohorts, taxonomy, announcement, policy, tests, presentation });
 });
 
 // ---------- IMAGE UPLOAD (for question diagrams & option photos) ----------
@@ -200,22 +225,24 @@ app.post('/api/upload', async (c) => {
     return c.json({ error: 'Image too large (max 4 MB)' }, 413);
   }
   const safeName = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  await Bun.write(join(uploadsDir, safeName), bytes);
+  await storeFile(safeName, 'image/'+(ext==='jpg'?'jpeg':ext), bytes, ['Question Images']);
   return c.json({ ok: true, filename: safeName, url: `/uploads/${safeName}` }, 201);
 });
 
 app.get('/uploads/:name', async (c) => {
   const safe = basename(c.req.param('name'));
   if (!/^img-[A-Za-z0-9._-]+$/.test(safe)) return c.text('Not found', 404);
-  const file = Bun.file(join(uploadsDir, safe));
-  if (!(await file.exists())) return c.text('Not found', 404);
+  const ext = safe.split('.').pop();
+  if (!ext || !['jpg','png','gif','webp'].includes(ext)) return c.notFound();
+  const file = await readFile(safe);
+  if (!file) return c.text('Not found', 404);
   return new Response(file, {
-    headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+    headers: { 'Content-Type':'image/'+(ext==='jpg'?'jpeg':ext), 'X-Content-Type-Options':'nosniff', 'cache-control': 'public, max-age=31536000, immutable' },
   });
 });
 
-// ---------- PUBLISHED TESTS (synced PaperOne Studio → Student App) ----------
-app.get('/api/tests', (c) => {
+// ---------- PUBLISHED TESTS (synced PaperAdmin → Student App) ----------
+app.get('/api/tests', async (c) => {
   const exam = c.req.query('exam')?.toLowerCase().trim();
   const subExam = c.req.query('subExam')?.trim();
   const tier = c.req.query('tier')?.trim();
@@ -233,12 +260,12 @@ app.get('/api/tests', (c) => {
     clauses.push('LOWER(tier) = ?');
     params.push(tier.toLowerCase());
   }
-  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const limit = c.req.query('limit');
   const offset = c.req.query('offset') ?? '0';
   if ((limit !== undefined && (!/^[1-9]\d*$/.test(limit) || Number(limit) > 100)) ||
       !/^\d{1,9}$/.test(offset)) return c.json({error:'Invalid page'},400);
-  const rows = db
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const rows = await db
     .query(`SELECT payload FROM published_tests ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
     .all(...params, Number(limit ?? -1), Number(offset)) as { payload: string }[];
   return c.json({ tests: rows.map((r) => safeParsePayload(r.payload)).filter(Boolean) });
@@ -266,8 +293,13 @@ app.post('/api/tests', async (c) => {
   const title = String(body.title || '').trim().slice(0, 200);
   if (!title) return c.json({ error: 'Test title is required' }, 400);
 
+  const description = body.description ?? body.desc ?? '';
+  if (typeof description !== 'string' || description.length > 2000)
+    return c.json({ error: 'Use up to 2,000 characters for the description.' }, 400);
   const payload = {
     ...body,
+    description: description.trim(),
+    desc: description.trim(),
     id,
     exam,
     examId: exam,
@@ -286,7 +318,7 @@ app.post('/api/tests', async (c) => {
     title,
     isCustom: true,
   };
-  db.query(
+  await db.query(
     `INSERT INTO published_tests
        (id, exam, sub_exam, tier, level, series_id, series_title, shift_tag, year_tag, is_pro, unlock_at, cat, title, payload, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -324,17 +356,41 @@ app.post('/api/tests', async (c) => {
   return c.json({ ok: true, test: payload }, 201);
 });
 
-app.delete('/api/tests/:id', (c) => {
+// Only change the description. A stale editor must not overwrite a newer paper.
+app.patch('/api/tests/:id/description', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin login required.'},401);
+  const body = await parseJsonObject(c);
+  if (typeof body?.description !== 'string' || body.description.length > 2000 ||
+      typeof body.original !== 'string') {
+    return c.json({error:'Use up to 2,000 characters for the description.'},400);
+  }
+  const id = c.req.param('id');
+  const row = await db.query('SELECT payload FROM published_tests WHERE id=?').get(id);
+  if (!row) return c.json({error:'This test is no longer published.'},404);
+  const payload = String(row.payload);
+  const old = safeParsePayload(payload);
+  const conflict = 'This test has changed. Refresh the library and edit again.';
+  if (!old || (old.description ?? old.desc ?? '') !== body.original)
+    return c.json({error:conflict},409);
+  const description = body.description.trim();
+  const test = {...old,description,desc:description};
+  const result = await db.query('UPDATE published_tests SET payload=? WHERE id=? AND payload=?')
+    .run(JSON.stringify(test),id,payload);
+  if (!result.changes) return c.json({error:conflict},409);
+  return c.json({test});
+});
+
+app.delete('/api/tests/:id', async (c) => {
   if (!isAuthorizedAdmin(c)) return c.json({ error: 'Unauthorized: invalid admin PIN' }, 401);
   const id = c.req.param('id');
-  const result = db.query('DELETE FROM published_tests WHERE id = ?').run(id);
+  const result = await db.query('DELETE FROM published_tests WHERE id = ?').run(id);
   if (result.changes === 0) return c.json({ error: 'Test not found' }, 404);
   return c.json({ ok: true, deleted: id });
 });
 
 // ---------- LIVE ANNOUNCEMENT ----------
-app.get('/api/announcement', (c) =>
-  c.json({ announcement: getKv<string>('announcement', DEFAULT_ANNOUNCEMENT) }),
+app.get('/api/announcement', async (c) =>
+  c.json({ announcement: await getKv<string>('announcement', DEFAULT_ANNOUNCEMENT) }),
 );
 
 app.put('/api/announcement', async (c) => {
@@ -342,18 +398,18 @@ app.put('/api/announcement', async (c) => {
   const body = await parseJsonObject(c);
   if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
   const text = String(body.announcement ?? '').trim().slice(0, 500);
-  setKv('announcement', text);
+  await setKv('announcement', text);
   return c.json({ ok: true, announcement: text });
 });
 
 // ---------- PROCTORING POLICY ----------
-app.get('/api/policy', (c) => c.json({ policy: getKv('policy', DEFAULT_POLICY) }));
+app.get('/api/policy', async (c) => c.json({ policy: await getKv('policy', DEFAULT_POLICY) }));
 
 app.put('/api/policy', async (c) => {
   if (!isAuthorizedAdmin(c)) return c.json({ error: 'Unauthorized: invalid admin PIN' }, 401);
   const body = await parseJsonObject(c);
   if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
-  const current = { ...DEFAULT_POLICY, ...getKv('policy', DEFAULT_POLICY) };
+  const current = { ...DEFAULT_POLICY, ...await getKv('policy', DEFAULT_POLICY) };
   const merged = {
     autoFullscreen: typeof body.autoFullscreen === 'boolean' ? body.autoFullscreen : current.autoFullscreen,
     blockScreenshots: typeof body.blockScreenshots === 'boolean' ? body.blockScreenshots : current.blockScreenshots,
@@ -365,15 +421,15 @@ app.put('/api/policy', async (c) => {
     disableCopy: typeof body.disableCopy === 'boolean' ? body.disableCopy : current.disableCopy,
     shuffleQuestions: typeof body.shuffleQuestions === 'boolean' ? body.shuffleQuestions : current.shuffleQuestions,
   };
-  setKv('policy', merged);
+  await setKv('policy', merged);
   return c.json({ ok: true, policy: merged });
 });
 
 // ---------- FLAGGED PROCTORING LOGS ----------
-app.get('/api/flags', (c) => {
-  c.header('Cache-Control','private, no-store');
+app.get('/api/flags', async (c) => {
   if (!isAuthorizedAdmin(c)) return c.json({error:'Admin login required.'},401);
-  const rows = db
+  c.header('Cache-Control','no-store');
+  const rows = await db
     .query('SELECT id, name, email, test_title AS test, reason, created_at AS time FROM flagged_attempts ORDER BY id DESC')
     .all();
   return c.json({ flags: rows });
@@ -387,15 +443,15 @@ app.post('/api/flags', async (c) => {
   const testTitle = String(body.test || 'Proctored Mock').trim().slice(0, 200);
   const reason = String(body.reason || 'Tab switch violation').trim().slice(0, 300);
   const now = new Date().toISOString();
-  db.query(
+  await db.query(
     'INSERT INTO flagged_attempts (name, email, test_title, reason, created_at) VALUES (?, ?, ?, ?, ?)',
   ).run(name, email, testTitle, reason, now);
   return c.json({ ok: true }, 201);
 });
 
 // ---------- DOUBTS ----------
-app.get('/api/doubts', (c) => {
-  const rows = db
+app.get('/api/doubts', async (c) => {
+  const rows = await db
     .query('SELECT id, author, subject, question, answer, created_at FROM doubts ORDER BY created_at DESC')
     .all();
   return c.json({ doubts: rows });
@@ -410,7 +466,7 @@ app.post('/api/doubts', async (c) => {
   const question = String(body.question || '').trim().slice(0, 1500);
   if (!question) return c.json({ error: 'Question is required' }, 400);
   const answer = `Assigned to ${subject} faculty mentor! Video breakdown will appear shortly.`;
-  db.query(
+  await db.query(
     'INSERT INTO doubts (id, author, subject, question, answer, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   ).run(id, author, subject, question, answer, new Date().toISOString());
   return c.json({ ok: true, id, answer }, 201);
@@ -508,7 +564,7 @@ app.post('/api/ai/chat', async (c) => {
       lastStatus = response.status;
       console.error('[OpenRouter Error]', attempt.model, response.status);
     } catch (err) {
-      console.error('[OpenRouter Timeout/Error]', attempt.model, String(err));
+      console.error('[OpenRouter Timeout/Error]', attempt.model);
       lastStatus = 504;
     }
   }
@@ -747,14 +803,6 @@ Return ONLY a valid JSON array (no markdown fences, no commentary) where each it
 });
 
 // ---------- SERVE SAME APP FOR DESKTOP & MOBILE WEBSITE ----------
-app.get('/reader-sw.js', () => new Response(Bun.file(join(publicDir,'reader-sw.js')),
-  {headers:{'content-type':'text/javascript','cache-control':'no-cache'}}));
-for (const name of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
-  app.get('/reader/'+name, () => new Response(
-    Bun.file(join(import.meta.dir,'..','node_modules','pdfjs-dist','legacy','build',name)),
-    { headers: {'content-type':'text/javascript; charset=utf-8'} }
-  ));
-}
 // Serve only the font, character map and decoder files used by PDF.js.
 for (const folder of ['cmaps', 'standard_fonts', 'wasm']) {
   app.get('/reader/' + folder + '/:file', async c => {
@@ -765,6 +813,17 @@ for (const folder of ['cmaps', 'standard_fonts', 'wasm']) {
     return new Response(asset, {headers: {'cache-control': 'public, max-age=86400'}});
   });
 }
+// Replace the previous root service worker when returning students revisit the same host.
+for (const route of ['/sw.js','/reader-sw.js']) {
+  app.get(route, () => new Response(Bun.file(join(publicDir,'reader-sw.js')),
+    {headers:{'content-type':'text/javascript','cache-control':'no-cache'}}));
+}
+for (const name of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+  app.get('/reader/'+name, () => new Response(
+    Bun.file(join(import.meta.dir,'..','node_modules','pdfjs-dist','legacy','build',name)),
+    { headers: {'content-type':'text/javascript; charset=utf-8'} }
+  ));
+}
 app.get('/notes/:name', c => {
   const name=c.req.param('name');
   if (!/^n-[1-4]\.pdf$/.test(name)) return c.notFound();
@@ -773,25 +832,43 @@ app.get('/notes/:name', c => {
   });
 });
 
-for (const image of ['students.webp', 'exams.webp']) {
-  app.get('/' + image, () => new Response(Bun.file(join(publicDir, image)), {
-    headers: { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' },
-  }));
-}
 app.get('/oneai.png', () => new Response(Bun.file(join(publicDir, 'oneai.png')), {
   headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
 }));
+for (const [asset, type] of Object.entries({
+  'students.webp':'image/webp', 'exams.webp':'image/webp',
+  'manrope.woff2':'font/woff2', 'manrope-license.txt':'text/plain; charset=utf-8',
+})) {
+  app.get('/'+asset, () => new Response(Bun.file(join(publicDir,asset)), {
+    headers:{'content-type':type,'cache-control':'public, max-age=86400'},
+  }));
+}
 app.get('/paperone.png', () => new Response(Bun.file(join(publicDir, 'paperone.png')), {
   headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
 }));
 app.get('/', c => htmlResponse(c, join(publicDir, 'index.html')));
+app.get('/privacy', c => htmlResponse(c, join(publicDir, 'privacy.html')));
+app.get('/study', c => htmlResponse(c, join(publicDir, 'study.html')));
+app.get('/milestone/:name', c => {
+  const name=c.req.param('name');
+  if(!/^[qs](?:0[1-9]|1[0-9]|20)\.png$/.test(name))return c.notFound();
+  return new Response(Bun.file(join(publicDir,'milestone',name)),{headers:{
+    'Content-Type':'image/png','Cache-Control':'public,max-age=86400'
+  }});
+});
+for (const asset of ['studio.css','studio.js','student-sync.js','student-layout.js','study-data.js','explore.js','explore.css','study-utilities.css']) {
+  app.get('/'+asset, () => new Response(Bun.file(join(publicDir,asset)), {headers:{
+    'Content-Type': asset.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+    'Cache-Control': 'no-cache',
+  }}));
+}
 app.get('/admin', c => htmlResponse(c, join(publicDir, 'admin.html')));
-app.get('/admin/', (c) => c.redirect('/admin'));
+app.get('/admin/', async (c) => c.redirect('/admin'));
 
 const port = Number(process.env.PORT || 3000);
 console.log(`PaperOne (Bun + Hono) running on http://localhost:${port}`);
 console.log(`  • Student Web App : http://localhost:${port}/`);
-console.log(`  • PaperOne Studio : http://localhost:${port}/admin`);
+console.log(`  • PaperAdmin : http://localhost:${port}/admin`);
 console.log(`  • API Health      : http://localhost:${port}/api/health`);
 
 export default {

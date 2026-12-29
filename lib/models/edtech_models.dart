@@ -282,7 +282,10 @@ class MistakeEntry {
 enum TestCategory { live, fullMock, sectional, pyq }
 
 class MockTest {
+  final String description;
+
   const MockTest({
+    this.description = '',
     required this.id,
     required this.title,
     required this.examId,

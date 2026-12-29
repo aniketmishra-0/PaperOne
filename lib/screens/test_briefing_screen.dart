@@ -230,6 +230,19 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
                         ),
                       ),
                       const SizedBox(height: 18),
+                      if (t.description.isNotEmpty) ...[
+                        section(hi ? 'परीक्षा के बारे में' : 'About this test', [
+                          const SizedBox(height: 10),
+                          Text(
+                            t.description,
+                            style: theme.bodyMedium?.copyWith(
+                              height: 1.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ]),
+                        const SizedBox(height: 18),
+                      ],
                       if (!restricted &&
                           (mediaCount > 0 ||
                               t.isCustom && !t.id.startsWith('milestone-')))
