@@ -183,7 +183,8 @@ def main():
         values.update(PAPERONE_CLOUD="1",
                       TURSO_DATABASE_URL=db_url, TURSO_AUTH_TOKEN=config["TURSO_AUTH_TOKEN"],
                       OPENROUTER_API_KEY=local["OPENROUTER_API_KEY"], OPENROUTER_MODEL="openrouter/free")
-        for key in ("PAPERONE_REDIS_URL", "FACULTY_PIN", "REVIEWER_PIN"):
+        optional_keys = ("PAPERONE_REDIS_URL", "FACULTY_PIN", "REVIEWER_PIN")
+        for key in optional_keys:
             if local.get(key):
                 values[key] = local[key]
         values["PAPERONE_STORAGE_PENDING"] = "1" if prepare else "0"
@@ -225,6 +226,9 @@ def main():
             state["space"] = repo
             save(state)
         else:
+            for key in optional_keys:
+                if key not in values:
+                    api.delete_space_secret(repo_id=repo, key=key)
             for key, value in values.items():
                 api.add_space_secret(repo_id=repo, key=key, value=value)
         if repo != "punepcmc/VP":
