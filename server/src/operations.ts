@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { Context, MiddlewareHandler } from 'hono';
 import { brotliCompress, constants } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -30,7 +31,15 @@ export function exceedsLimit(c: Context, group: string, limit: number) {
     attempts.clear();
     resetAt = now + 60000;
   }
-  const address = c.env?.requestIP?.(c.req.raw)?.address ?? 'local';
+  // Trust only the hop appended by a managed ingress. Direct clients use their socket.
+  const forwarded = process.env.FLY_APP_NAME
+    ? c.req.header('fly-client-ip')
+    : process.env.SPACE_ID || process.env.RAILWAY_ENVIRONMENT_ID
+      ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()
+      : undefined;
+  const address = forwarded && isIP(forwarded)
+    ? forwarded
+    : c.env?.requestIP?.(c.req.raw)?.address ?? 'local';
   const key = group + ':' + address;
   const count = (attempts.get(key) ?? 0) + 1;
   if (attempts.size < 10000 || attempts.has(key)) attempts.set(key, count);
