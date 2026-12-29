@@ -1521,9 +1521,13 @@
       } catch {}
     }
 
+    function rememberExamOrigin() {
+      if (activeResult && activeBatchId) return;
+      briefingOrigin = activeTab;
+      briefingScroll = window.scrollY;
+    }
     function openTestBriefing(testId) {
-      briefingOrigin=activeTab;
-      briefingScroll=window.scrollY;
+      rememberExamOrigin();
       syncFromAdminPortal();
       const t = ALL_TESTS.find(x => x.id === testId);
       if (!t) return;
@@ -1589,6 +1593,7 @@
       if (!savedMock) return;
       let test = ALL_TESTS.find(t => t.id === savedMock.testId);
       if (!test) { clearSavedMock(); renderTab(); return; }
+      if (!preTest) rememberExamOrigin();
       activeTab = 'tests';
       renderNav(activeTab);
       const order = savedMock.order;
@@ -2074,6 +2079,7 @@
       const test = ALL_TESTS.find(t => t.id === testId);
       const a = attempts[testId];
       if (!test || !a) return;
+      rememberExamOrigin();
       activeTab = 'tests';
       activeTest = null;
       activeResult = { test, ...a };
@@ -2463,6 +2469,18 @@
         <button class="primary-action w-full mt-4" onclick="clearSavedMock();closeModal();renderTab()">${tr('Discard','हटाएँ')}</button>
         <button class="w-full py-3 mt-1" onclick="closeModal()">${tr('Keep','रखें')}</button>`);
     }
+    function closeExam() {
+      if (activeTest) {
+        persistMock();
+        clearTestTimer();
+        disableProctoringGuards();
+        activeTest = null;
+      }
+      activeResult = null;
+      window._resTab = 'result';
+      if (activeBatchId && briefingOrigin === 'batches') return backFromBriefing();
+      renderTab();
+    }
     function backFromBriefing(){
       preTest=null;
       setTab(briefingOrigin);
@@ -2673,7 +2691,7 @@
         const isLast = qIdx === test.qs.length - 1;
         body.innerHTML = `<div class="exam-columns"><div class="exam-work q-enter">
           <div class="exam-header flex items-center gap-1.5">
-            <button aria-label="Leave exam" onclick="clearTestTimer();disableProctoringGuards();activeTest=null;renderTab();" class="soft-btn-circle w-9 h-9 rounded-full flex items-center justify-center main-text cursor-pointer shrink-0">${ICONS.close(16)}</button>
+            <button aria-label="Leave exam" onclick="closeExam()" class="soft-btn-circle w-9 h-9 rounded-full flex items-center justify-center main-text cursor-pointer shrink-0">${ICONS.close(16)}</button>
             <div class="soft-well px-2.5 py-1.5 rounded-full flex items-center gap-1 text-[12px] font-extrabold main-text tabular-nums shrink-0">
               <span class="accent-text">${ICONS.timer(13,'var(--accent)')}</span>
               <span id="mock-clock">${formatClock(Math.max(0, secsLeft))}</span>
@@ -2761,7 +2779,7 @@
         });
         body.innerHTML = `<div class="fade-up space-y-4">
           <div class="flex items-center gap-3">
-            <button onclick="activeResult=null;window._resTab='result';renderTab();" class="soft-btn-circle w-11 h-11 rounded-full flex items-center justify-center main-text cursor-pointer">${ICONS.arrowL()}</button>
+            <button onclick="closeExam()" class="soft-btn-circle w-11 h-11 rounded-full flex items-center justify-center main-text cursor-pointer">${ICONS.arrowL()}</button>
             <div class="flex-1 min-w-0">
               <h2 class="text-[19px] font-extrabold main-text">Test Analysis</h2>
               <p class="text-[11.5px] muted-text">${escapeText(t.attempts)} students attempted</p>
