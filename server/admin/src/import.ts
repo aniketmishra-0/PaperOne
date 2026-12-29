@@ -4,6 +4,8 @@ import { unzipSync } from 'fflate'
 import { question, type Question } from './paper'
 export const template =
   'question,option_a,option_b,option_c,option_d,answer,subject,explanation,chapter,difficulty,question_hi,a_hi,b_hi,c_hi,d_hi\n"SI unit of charge?",Volt,Coulomb,Ohm,Watt,B,Physics,"Coulomb"'
+export const milestoneTemplate =
+  'Display Order*,Question text,Question Image,Option Text,Answer,Positive Marks*,Negative Marks,Subject,Chapter,Difficulty,Language*,Sol Text,Sol Image\n1,"Question 1",q1.png,"A~B~C~D",B,2,0.5,General Studies,Polity,Moderate,English,"See attached solution",q1_sol.png'
 export function imageData(file: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -12,7 +14,15 @@ export function imageData(file: Blob) {
     reader.readAsDataURL(file)
   })
 }
-async function trimMargins(url: string) {
+// A tall uninterrupted band of ink can be a diagram or a stacked formula.
+// Preserve the original in ambiguous cases, including lightly drawn geometry.
+export function hasVisualBand(bands: number[], width: number) {
+  if (!width || !bands.length) return false
+  const sorted = bands.slice().sort((a, b) => a - b)
+  const typical = sorted[Math.floor(sorted.length / 2)]
+  return sorted.at(-1)! > Math.max(typical * 2.8, width * 0.115)
+}
+async function trimMargins(url: string, markVisual: () => void) {
   if (!url || !/^data:image\/(png|jpeg|webp);base64,/.test(url)) return url
   const img = new Image()
   img.src = url
@@ -30,15 +40,27 @@ async function trimMargins(url: string) {
     y0 = h,
     x1 = -1,
     y1 = -1
-  for (let y = 0; y < h; y++)
+  const bands: number[] = []
+  let band = 0
+  for (let y = 0; y < h; y++) {
+    let ink = false
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4
       if (pixels[i + 3] < 8 || Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 249) continue
+      if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) < 220) ink = true
       x0 = Math.min(x, x0)
       x1 = Math.max(x, x1)
       y0 = Math.min(y, y0)
       y1 = Math.max(y, y1)
     }
+    if (ink) band++
+    else if (band) {
+      bands.push(band)
+      band = 0
+    }
+  }
+  if (band) bands.push(band)
+  if (hasVisualBand(bands, w)) markVisual()
   if (x1 < x0) return url
   x0 = Math.max(0, x0 - 10)
   y0 = Math.max(0, y0 - 10)
@@ -145,24 +167,29 @@ function parseMilestoneWorkbook(rows: string[][], imageAssets: Map<string, strin
         .trim()
     const img = imageAssets.get(qName),
       expImg = imageAssets.get(solName)
-    if (!img || !expImg)
-      throw new Error('Missing image for row ' + row[orderCol] + ': ' + (!img ? qName : solName))
+    if ((qName && !img) || (solName && !expImg))
+      throw new Error(
+        'Missing image for row ' + row[orderCol] + ': ' + (qName && !img ? qName : solName),
+      )
     const order = String(row[orderCol] || items.length + 1).trim()
     const optionLabels = String(row[optCol] || 'A~B~C~D')
       .split('~')
       .map((v) => v.trim())
       .filter(Boolean)
-    const options = optionLabels.length === 4 ? optionLabels : ['A', 'B', 'C', 'D']
+    if (optionLabels.length !== 4 || (!img && (!row[textCol]?.trim() || !row[optCol]?.trim()))) {
+      throw Error('Missing question or four options for row ' + order)
+    }
+    const options = optionLabels
     items.push({
       subj: String(subjectCol >= 0 ? row[subjectCol] || 'General' : 'General'),
       chapter: row[col('Chapter')] || '',
       difficulty: row[col('Difficulty')] || '',
       q: String(row[textCol] || '').replace(/^Question \d+$/i, ''),
-      img,
+      img: img || null,
       opts: options,
       optImgs: [null, null, null, null],
       ans,
-      exp: String(row[col('Sol Text')] || 'See the attached solution.'),
+      exp: String(row[col('Sol Text')] || ''),
       expImg,
       sourceOrder: order,
       marks: Number(marksCol >= 0 ? row[marksCol] || 1 : 1),
@@ -193,13 +220,17 @@ export async function importFiles(files: File[]) {
   }
   const readText = (name: string, text: string) => {
     if (/^(answers?|key)\.(txt|csv|tsv)$/i.test(name)) readAnswers(text)
-    else if (/\.(csv|tsv)$/i.test(name))
-      add(
-        Papa.parse<string[]>(text, {
-          delimiter: /\.tsv$/i.test(name) ? '\t' : ',',
-          skipEmptyLines: true,
-        }).data,
-      )
+    else if (/\.(csv|tsv)$/i.test(name)) {
+      const data = Papa.parse<string[]>(text, {
+        delimiter: /\.tsv$/i.test(name) ? '\t' : ',',
+        skipEmptyLines: true,
+      }).data
+      const paired = parseMilestoneWorkbook(data, images)
+      if (paired.recognized) {
+        milestone = true
+        rows.push(...paired.items)
+      } else add(data)
+    }
   }
   const extra: Array<[string, string]> = []
   const decoder = new TextDecoder()
@@ -246,6 +277,8 @@ export async function importFiles(files: File[]) {
   }
   if (!milestone) {
     extra.forEach(([name, text]) => readText(name, text))
+  }
+  if (!milestone) {
     const grouped = new Map<number, Question>()
     for (const [name, url] of images) {
       const match = name.toLowerCase().match(/^(?:q|ques)?0*(\d+)(?:[_-]?([a-d]|ans|sol))?\.[a-z]+$/)
@@ -274,7 +307,9 @@ export async function importFiles(files: File[]) {
     for (const k of ['img', 'expImg'] as const) {
       const url = d[k]
       if (!url) continue
-      const trimmed = await trimMargins(url)
+      const trimmed = await trimMargins(url, () => {
+        d[k === 'img' ? '_visualQuestion' : '_visualSolution'] = true
+      })
       if (trimmed !== url) {
         d[k] = trimmed
         d[k === 'img' ? '_originalimg' : '_originalexpImg'] = url

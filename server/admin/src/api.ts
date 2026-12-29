@@ -23,6 +23,22 @@ export type Paper = {
   questions?: unknown[]
   qs?: unknown[]
   isPro: boolean
+  level?: string
+  difficulty?: string
+  template?: string
+  mode?: string
+  categorySection?: string
+  language?: string
+  syllabus?: string
+  displayOrder?: number
+  clonedFrom?: string
+  clonedFromId?: string
+  cloneType?: string
+  marks?: number
+  totalMarks?: number
+  optionalSections?: string[]
+  createdAt?: string
+  updatedAt?: string
 }
 export type Policy = {
   autoFullscreen: boolean
@@ -55,11 +71,14 @@ export function client(pin: string): Api {
       method,
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(binary ? 120000 : 30000),
+      signal: AbortSignal.timeout(binary || path === 'admin/scan-text' ? 120000 : 30000),
       headers: { 'x-admin-pin': pin, 'Content-Type': binary ? 'application/pdf' : 'application/json' },
       body: binary ? payload : JSON.stringify(payload),
     })
     const data = await res.json().catch(() => null)
+    if (path==='admin/scan-text' && res.status===429 && Number.isInteger(data?.retrySeconds)) {
+      throw Object.assign(Error(data.error), {retrySeconds:data.retrySeconds})
+    }
     if (!res.ok || !data)
       throw Error(
         res.status === 401

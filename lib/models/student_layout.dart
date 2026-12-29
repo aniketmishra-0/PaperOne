@@ -152,6 +152,13 @@ class StudentLayout {
                 unlockAt: t.unlockAt,
                 sectionalMinutes: t.sectionalMinutes,
                 subjectCutoffs: t.subjectCutoffs,
+                categorySection: t.categorySection,
+                template: t.template,
+                mode: t.mode,
+                language: t.language,
+                syllabus: t.syllabus,
+                displayOrder: t.displayOrder,
+                optionalSections: t.optionalSections,
               ),
       );
     }

@@ -17,7 +17,7 @@ const student = (() => {
   if (channel) channel.onmessage = () => location.reload()
   function scoped(key) {
     return user &&
-      /^softprep_(cohort|saved_mock|done_|last_|playback_|tasks_|note_|dpp_|enrolled_)/.test(key)
+      /^softprep_(cohort|mistakes|saved_mock|done_|last_|playback_|tasks_|note_|dpp_|enrolled_)/.test(key)
       ? 'po.' + user.id + '.' + key
       : key
   }
@@ -159,7 +159,7 @@ const student = (() => {
     try {
       initial = await call('sync')
     } catch (e) {
-      if (e.status === 401) {
+      if (e.status || navigator.onLine) {
         sessionStorage.removeItem('po.study.cache')
         return
       }
@@ -211,8 +211,10 @@ const student = (() => {
     } catch (e) {
       if (e.status === 401) {
         sessionStorage.removeItem('po.study.cache')
+        user = null
+        progress = {}
         clearStudyAccess()
-        location.replace('/study?tab=account')
+        location.replace('/study/account')
         return
       }
       message('Sync pending · Tap to retry')
@@ -226,24 +228,50 @@ const student = (() => {
       })
     return sending
   }
-  function form(join = false) {
-    if (user) {
-      setTab('profile')
-      return
-    }
-    openModal(`<form id="student-auth" class="space-y-4">
-      <div class="flex items-center justify-between"><img width="44" class="rounded-xl" src="/paperone.png" alt="PaperOne">
-      <button aria-label="Close" class="soft-raised w-10 h-10 rounded-full" type="button" onclick="closeModal()">✕</button></div>
-      <h2 class="text-2xl font-bold">${join ? 'Create your account' : 'Student sign in'}</h2>
-      <p class="text-sm sub-text">Use the same account on your phone and the web to sync your tests and study progress.</p>
-      ${join ? '<label class="block text-sm font-semibold">Full name<input name="student" required maxlength="60" autocomplete="name" class="block w-full soft-input rounded-xl p-3 mt-2"></label>' : ''}
-      <label class="block text-sm font-semibold">Email<input name="email" type="email" required maxlength="254" autocomplete="username" class="block w-full soft-input rounded-xl p-3 mt-2"></label>
-      <label class="block text-sm font-semibold">Password<input type="password" name="password" autocomplete="${join ? 'new-password' : 'current-password'}" required minlength="10" maxlength="128" placeholder="At least 10 characters" class="block w-full soft-input rounded-xl p-3 mt-2"></label>
-      <p role="alert" class="text-sm font-semibold"></p>
-      <button class="primary-action w-full" type="submit">${join ? 'Create account' : 'Sign in'}</button>
-      <button type="button" class="w-full py-2 font-semibold text-sm" onclick="student.form(${!join})">${join ? 'Already registered? Sign in' : 'New to PaperOne? Create account'}</button>
-    </form>`)
+  function authMarkup(join, standalone) {
+    const examOptions = (typeof EXAMS !== 'undefined' && Array.isArray(EXAMS) ? EXAMS : [
+      { id: 'jee', name: 'JEE Main & Adv' },
+      { id: 'neet', name: 'NEET UG' },
+      { id: 'ssc', name: 'SSC Exams' },
+      { id: 'upsc', name: 'UPSC CSE' },
+      { id: 'banking', name: 'Banking' },
+      { id: 'railway', name: 'Railway' },
+      { id: 'teaching', name: 'Teaching Exams' },
+    ]).map((ex) => `<option value="${ex.id}" ${ex.id === (typeof selectedExam === 'string' ? selectedExam : 'jee') ? 'selected' : ''}>${escapeText(ex.name)}</option>`).join('')
+    return `<form id="student-auth" class="po-auth-form">
+      <div class="po-auth-top">
+        <div class="po-auth-brand"><img width="28" height="28" src="/paperone.png" alt="PaperOne"><strong>PaperOne</strong></div>
+        ${standalone ? '' : '<button aria-label="Close" class="gm-rect-btn gm-sq" type="button" onclick="closeModal()">✕</button>'}
+      </div>
+      <div class="po-auth-head">
+        <span class="gm-brief-kicker" style="margin-bottom:12px">${join ? 'CREATE STUDENT ACCOUNT' : 'STUDENT WORKSPACE'}</span>
+        <h2>${join ? 'Create your PaperOne account' : 'Sign in to PaperOne'}</h2>
+        <p>${join ? 'Enter your details and choose your target exam cohort once. You can change it later from Profile.' : 'Same account on web and mobile — sync tests, notes, cohort and progress.'}</p>
+      </div>
+      ${join ? '<label class="po-field"><span>Full name</span><input name="student" required maxlength="60" autocomplete="name" placeholder="Your full name"></label>' : ''}
+      ${join ? '<label class="po-field"><span>Phone number</span><input name="phone" type="tel" required minlength="7" maxlength="16" inputmode="tel" autocomplete="tel" placeholder="e.g. 9876543210"></label>' : ''}
+      <label class="po-field"><span>Email</span><input name="email" type="email" required maxlength="254" autocomplete="username" placeholder="you@example.com"></label>
+      <label class="po-field"><span>Password</span><input type="password" name="password" autocomplete="${join ? 'new-password' : 'current-password'}" required minlength="10" maxlength="128" placeholder="At least 10 characters"></label>
+      ${join ? `<label class="po-field"><span>Target exam cohort</span><select name="exam" required>${examOptions}</select></label>` : `<div class="text-right -mt-1"><button type="button" class="text-[12.5px] font-semibold sub-text underline underline-offset-2" data-forgot-password>Forgot password?</button></div>`}
+      <p role="alert" class="po-auth-error"></p>
+      <button class="gm-brief-cta" type="submit">${join ? 'Create account & Enter Home →' : 'Sign in →'}</button>
+      <div class="po-auth-switch">
+        <span>${join ? 'Already have an account?' : 'New to PaperOne?'}</span>
+        <button type="button" data-switch-auth>${join ? 'Sign in' : 'Create account'}</button>
+      </div>
+    </form>`
+  }
+  function bindAuth(join, standalone = false) {
     const f = document.getElementById('student-auth')
+    if (!f) return
+    // Inline event handlers resolve the registration field named "student" before the API.
+    f.querySelector('[data-switch-auth]').onclick = () => {
+      if (standalone) {
+        renderAuth(!join)
+        window.scrollTo(0, 0)
+      } else form(!join)
+    }
+    f.querySelector('[data-forgot-password]')?.addEventListener('click', forgotPassword)
     f.onsubmit = async (e) => {
       e.preventDefault()
       const button = f.querySelector('button[type="submit"]')
@@ -251,23 +279,116 @@ const student = (() => {
       const error = f.querySelector('[role="alert"]')
       error.textContent = 'Please wait…'
       try {
+        const chosenExam = join && f.elements.exam ? f.elements.exam.value : ''
         await call(join ? 'register' : 'login', {
           email: f.elements.email.value,
           password: f.elements.password.value,
           name: f.elements.student?.value,
-          exam: selectedExam,
+          phone: join ? f.elements.phone?.value : undefined,
+          exam: chosenExam || undefined,
         })
         sessionStorage.removeItem('po.study.cache')
         clearStudyAccess()
         channel?.postMessage('changed')
         const url = new URL(location.href)
-        if (url.searchParams.get('tab') === 'account') url.search = 'tab=home'
+        const hasPendingResult = !!sessionStorage.getItem('paperone_pending_result')
+        if (hasPendingResult) {
+          url.pathname = '/study/home'
+          url.search = '?restoreResult=1'
+        } else if (join && chosenExam) {
+          url.pathname = '/study/home'
+          url.search = '?exam=' + encodeURIComponent(chosenExam)
+        } else if (url.pathname === '/study/account' || url.searchParams.get('tab') === 'account') {
+          url.pathname = '/study/home'
+          url.search = ''
+        }
         location.replace(url)
       } catch (e) {
         button.disabled = false
         error.textContent = e.status ? e.message : 'Unable to connect. Try again.'
       }
     }
+  }
+  function form(join = false) {
+    if (user) {
+      setTab('profile')
+      return
+    }
+    openModal(authMarkup(join, false))
+    bindAuth(join)
+  }
+  function renderAuth(join = false) {
+    const preview=window.parent!==window && new URLSearchParams(location.search).get('preview')==='1'
+    if (user&&!preview) {
+      appReset()
+      setTab('home')
+      return
+    }
+    if (!preview) {
+      const url = new URL(location.href)
+      if (join) url.searchParams.set('mode', 'register')
+      else url.searchParams.delete('mode')
+      if (url.href !== location.href) window.history.replaceState(window.history.state, '', url)
+    }
+    activeTab = 'account'
+    setChromeVisible(false, false)
+    const app = document.getElementById('app-view')
+    app.classList.remove('home-active', 'catalog', 'briefing', 'exam-active', 'with-sidebar')
+    app.style.maxWidth = '100%'
+    app.style.padding = '0'
+    document.getElementById('tab-content').innerHTML =
+      `<div class="gm-brief po-auth-shell fade-up">
+        <header class="gm-brief-header">
+          <div class="gm-brief-hinner">
+            <a href="/" class="gm-brief-brand"><img src="/paperone.png" width="28" height="28" alt=""><span>PaperOne</span></a>
+            <nav class="gm-brief-nav" aria-label="Main">
+              <a href="/">Programs</a>
+              <a href="/batches">Batches</a>
+              <a href="/test-series">Test series</a>
+              <a href="/library">Library</a>
+              <a href="/free-tests">Free Zone</a>
+            </nav>
+            <div class="gm-brief-utils">
+              <a href="/" class="gm-rect-btn">← Explore site</a>
+            </div>
+          </div>
+        </header>
+        <div class="po-auth-stage">
+          <div class="po-auth-wrap">
+            <div class="po-auth-pitch">
+              <span class="gm-brief-kicker" data-caption="accountKicker"></span>
+              <h1 data-caption="accountTitle"></h1>
+              <p data-caption="accountIntro"></p>
+              <div class="po-auth-points">
+                <div><strong>01</strong><span data-caption="accountOne"></span></div>
+                <div><strong>02</strong><span data-caption="accountTwo"></span></div>
+                <div><strong>03</strong><span data-caption="accountThree"></span></div>
+              </div>
+            </div>
+            <section class="po-auth-card">
+              ${authMarkup(join, true)}
+            </section>
+          </div>
+        </div>
+      </div>`
+    const shell=document.querySelector('.po-auth-shell')
+    function captions(copy,hi){
+      shell.querySelectorAll('[data-caption]').forEach(node=>{
+        const key=node.dataset.caption
+        node.textContent=copy?.[hi?'hi':'en']?.[key]||window.accountLabels?.[key]?.[hi?1:0]||''
+      })
+    }
+    captions(studentDesign?.website,isHindi)
+    if(preview){
+      shell.inert=true
+      window.addEventListener('message',event=>{
+        if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='paperone-preview')return
+        captions(event.data.copy,event.data.hi)
+        document.documentElement.classList.toggle('theme-dark',event.data.dark)
+        document.documentElement.classList.toggle('theme-light',!event.data.dark)
+      })
+      window.parent.postMessage({type:'paperone-ready'},location.origin)
+    } else bindAuth(join, true)
   }
   async function logout() {
     if (!user) {
@@ -329,18 +450,111 @@ const student = (() => {
   window.addEventListener('visibilitychange', () => {
     if (user) sync(!document.hidden)
   })
+  async function updateProfile({ name, phone }) {
+    const data = await call('profile', { name, phone })
+    if (data?.user) {
+      user = data.user
+      userName = data.user.name
+    }
+    if (typeof data?.phone === 'string') {
+      if (data.phone) progress.phone = data.phone
+      else delete progress.phone
+    }
+    cache()
+    return data
+  }
+  async function fetchStandings(testId) {
+    const res = await fetch('/api/student/standings/' + encodeURIComponent(testId), {
+      cache: 'no-store',
+      headers: { 'x-paperone': 'web' },
+    })
+    if (!res.ok) throw new Error('Standings unavailable')
+    return res.json()
+  }
+  let passInfo = {
+    plan: 'free',
+    billing: 'yearly',
+    expiresAt: null,
+    oneAiDaily: 5,
+    pendingRequest: null,
+    plans: {
+      free: { id: 'free', label: 'Free', monthly: 0, yearly: 0, oneAiDaily: 5 },
+      pro: { id: 'pro', label: 'Pass Pro', monthly: 199, yearly: 999, oneAiDaily: 50 },
+      max: { id: 'max', label: 'Pass Pro Max', monthly: 399, yearly: 1999, oneAiDaily: -1 },
+    },
+  }
+  async function refreshPass() {
+    try {
+      const res = await fetch('/api/student/pass', { cache: 'no-store', headers: { 'x-paperone': 'web' } })
+      if (!res.ok) return passInfo
+      const data = await res.json()
+      passInfo = { ...passInfo, ...data }
+      if (typeof window.syncPassState === 'function') window.syncPassState(passInfo)
+    } catch {}
+    return passInfo
+  }
+  async function requestUpgrade({ plan, billing, note }) {
+    const res = await fetch('/api/student/upgrade-request', {
+      method: 'POST',
+      headers: { 'x-paperone': 'web', 'content-type': 'application/json' },
+      body: JSON.stringify({ plan, billing, note: note || '' }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Unable to submit upgrade request.')
+    passInfo = { ...passInfo, ...data }
+    if (typeof window.syncPassState === 'function') window.syncPassState(passInfo)
+    return passInfo
+  }
+  async function cancelUpgrade() {
+    const res = await fetch('/api/student/upgrade-request', {
+      method: 'DELETE',
+      headers: { 'x-paperone': 'web' },
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Unable to cancel request.')
+    passInfo = { ...passInfo, ...data }
+    if (typeof window.syncPassState === 'function') window.syncPassState(passInfo)
+    return passInfo
+  }
+  function forgotPassword() {
+    openModal(`<div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-[18px] font-extrabold main-text">Reset your password</h3>
+        <button type="button" class="gm-rect-btn gm-sq" onclick="closeModal()" aria-label="Close">✕</button>
+      </div>
+      <p class="text-[13.5px] sub-text leading-relaxed">Automated email reset is not configured on this local server. To recover your account safely, contact your PaperOne administrator to reset your password or create a new student account.</p>
+      <button type="button" class="gm-brief-cta" onclick="closeModal()">Got it</button>
+    </div>`)
+  }
+  function appReset() {
+    const app = document.getElementById('app-view')
+    if (app) {
+      app.style.maxWidth = ''
+      app.style.padding = ''
+    }
+  }
   return {
     set,
     sync,
     record,
     form,
+    renderAuth,
     logout,
     apply,
     restore,
     scoped,
     report,
     openAttempt,
+    updateProfile,
+    fetchStandings,
+    refreshPass,
+    requestUpgrade,
+    cancelUpgrade,
+    forgotPassword,
     day,
+    get pass() {
+      return passInfo
+    },
     get user() {
       return user
     },

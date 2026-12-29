@@ -119,6 +119,12 @@ test('PDF publication validates admin, document, batch and subject and scopes du
   const free=await (await upload('sprint-free')).json() as any;
   expect(await view()).toEqual([free.material]);
   expect((await server.fetch(new Request(base+'/'+free.material.id+'/file'))).status).toBe(200);
+  const rename=(admin=true)=>server.fetch(new Request(file,{method:'PATCH',headers:admin?headers:{},body:JSON.stringify({title:'Renamed',original:material.title,batchId:'sprint-free'})}));
+  expect((await rename(false)).status).toBe(401);
+  expect((await rename()).status).toBe(200);
+  expect((await rename()).status).toBe(409);
+  expect(await view()).toEqual([free.material]);
+  expect((await view(headers)).find((m:any)=>m.id===material.id)).toMatchObject({...material,title:'Renamed'});
   expect((await server.fetch(new Request(file,{method:'DELETE'}))).status).toBe(401);
   expect((await server.fetch(new Request(file,{method:'DELETE',headers}))).status).toBe(200);
   expect((await server.fetch(new Request(file+'/file'))).status).toBe(404);
@@ -216,11 +222,42 @@ test('Razorpay validates the owner, price, capture, replay, restoration, interru
 });
 
 
+async function review(question:unknown,confirmed=true,admin=true){
+  return server.fetch(new Request('http://localhost/api/admin/approve-question',{
+    method:'POST',headers:admin?{'x-admin-pin':process.env.ADMIN_PIN!}:{},body:JSON.stringify({question,confirmed})
+  }))
+}
+async function receiptFor(question:unknown){
+  const response=await review(question)
+  expect(response.status).toBe(200)
+  return (await response.json() as {receipt:string}).receipt
+}
+test('PaperAdmin requires exact approval for every question and both payloads',async()=>{
+  const q={text:'2+2',options:['3','4','5','6'],correctIndex:1,explanation:'4',sourceImage:'/uploads/img-a.png'}
+  const send=(fields:object)=>server.fetch(new Request('http://localhost/api/tests',{
+    method:'POST',headers:{'x-admin-pin':process.env.ADMIN_PIN!},body:JSON.stringify({title:'Review',questions:[q],...fields})
+  }))
+  expect((await review(q,true,false)).status).toBe(401)
+  expect((await review(q,false)).status).toBe(400)
+  expect((await review({...q,ans:0})).status).toBe(400)
+  expect((await review({...q,options:['4','4']})).status).toBe(400)
+  expect((await send({})).status).toBe(422)
+  expect((await send({_approvals:[crypto.randomUUID()]})).status).toBe(422)
+  const _approvals=[await receiptFor(q)]
+  for (const change of [{correctIndex:2},{options:['3','5','4','6']},{text:'2-2'},{explanation:'5'},{sourceImage:null}]) {
+    expect((await send({_approvals,questions:[{...q,...change}]})).status).toBe(422)
+    expect((await send({_approvals,qs:[{...q,...change}]})).status).toBe(422)
+  }
+  expect((await send({_approvals,questions:[q,q]})).status).toBe(422)
+  const response=await send({_approvals,qs:[q]})
+  expect(response.status).toBe(201)
+  expect(await response.text()).not.toContain(_approvals[0])
+})
 test('PaperAdmin descriptions sync to the catalog without changing questions or accepting stale edits', async () => {
   const pin = {'x-admin-pin':process.env.ADMIN_PIN!};
   const root = 'http://localhost/api/';
   const questions = [{text:'4 + 4', options:['8','9'],correctIndex:0}];
-  const item = {id:'qa-description',title:'Algebra',exam:'ssc',desc:'Old text',questions};
+  const item = {id:'qa-description',title:'Algebra',exam:'ssc',desc:'Old text',questions,_approvals:[await receiptFor(questions[0])]};
   const create = await server.fetch(new Request(root+'tests',{method:'POST',headers:pin,body:JSON.stringify(item)}));
   expect(create.status).toBe(201);
   const edit=(description:string, headers:Record<string,string>=pin)=>server.fetch(new Request(
@@ -266,8 +303,23 @@ test('layout editor authenticates, validates and publishes atomically, then rest
 
 test('Student discovery, study and PaperAdmin have separate entry points and matching batch prices',async()=>{
   const get=(path:string)=>server.fetch(new Request('http://localhost'+path));
+  for(const route of ['/study/home?exam=teaching','/study/home?preview=1','/study?tab=home','/study/profile','/study?cohort=1']){
+    const response=await get(route);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/study/account');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+  }
   const landing=await (await get('/')).text();
-  expect(landing).toContain('/explore.js');
+  expect(landing).toContain('__NEXT_DATA__');
+  expect(landing).toContain('Choose your exam');
+  for(const route of ['/exams/jee','/test-series/milestone-test-02','/batches/lakshya-jee','/privacy','/study/library','/study/tests']){
+    const page=await get(route);
+    expect(page.status).toBe(200);
+    const text=await page.text();
+    expect(text).toContain('__NEXT_DATA__');
+    for(const match of text.matchAll(/src="(\/_next\/[^"]+\.js)"/g))expect((await get(match[1])).status).toBe(200);
+  }
+  expect((await get('/_next/unknown.js')).status).toBe(404);
   for(const [asset, mime] of Object.entries({
     'students.webp':'image/webp','exams.webp':'image/webp',
     'manrope.woff2':'font/woff2','manrope-license.txt':'text/plain'
@@ -279,11 +331,11 @@ test('Student discovery, study and PaperAdmin have separate entry points and mat
   }
   expect(landing).not.toContain('studio.js');
   const study=await (await get('/study?tab=tests')).text();
-  expect(study).toContain('/api/bootstrap');
-  expect(study).toContain('student-layout.js');
+  expect(study).toContain('study-loading');
+  expect(await (await get('/study-engine.js')).text()).toContain('/api/bootstrap');
   expect(study).not.toContain('studio.js');
   expect(await (await get('/admin')).text()).toContain('studio.js');
-  for(const name of ['explore.css','explore.js','study-utilities.css','milestone/q01.png','milestone/s20.png']){
+  for(const name of ['explore.css','client-assets.js','study.css','study-utilities.css','milestone/q01.png','milestone/s20.png']){
     expect((await get('/'+name)).status).toBe(200);
   }
   expect((await get('/milestone/q21.png')).status).toBe(404);
@@ -392,3 +444,119 @@ test('Only one replica runs the daily backup and an expired job can retry', asyn
   await runBackupJob(upload);
   expect(calls).toBe(1);
 });
+
+test('Website editor validates fields, destinations and ordering and preserves website edits on app updates',async()=>{
+ const path='http://localhost/api/admin/layout';
+ const headers={'x-admin-pin':process.env.ADMIN_PIN!,'Content-Type':'application/json'};
+ const {layout,revision}=await (await server.fetch(new Request(path,{headers}))).json() as any;
+ const website={en:{lead:'Try PaperOne'},hi:{lead:'नई शुरुआत'},hidden:['stats'],faq:{en:[],hi:[]},order:[1,0,3,2],primary:'tests',secondary:'library'};
+ const write=(update:unknown,v=revision)=>server.fetch(new Request(path,{method:'PUT',headers,body:JSON.stringify({revision:v,layout:{...layout,website:update}})}));
+ expect((await write({...website,primary:'javascript:invalid'})).status).toBe(400);
+ expect((await write({...website,order:[0,1,1,2]})).status).toBe(400);
+ expect((await write({...website,hi:{intro:'<b>Title</b>'}})).status).toBe(400);
+ expect((await write(website)).status).toBe(200);
+ expect((await write(website)).status).toBe(409);
+ const saved=await (await write(undefined,revision+1)).json() as any;
+ expect(saved.layout.website).toEqual(website);
+ expect(saved.layout.tabs).toEqual(layout.tabs);
+});
+
+test('An edit keeps the paper ID, rejects stale updates and never recreates deleted tests',async()=>{
+ const path='http://localhost/api/tests';
+ const headers={'x-admin-pin':process.env.ADMIN_PIN!,'Content-Type':'application/json'};
+ const post=(data:unknown)=>server.fetch(new Request(path,{method:'POST',headers,body:JSON.stringify(data)}));
+ const q={text:'Sum',subject:'Maths',options:['1','2'],correctIndex:0}
+ const _approvals=[await receiptFor(q)]
+ const {test:paper}=await (await post({title:'Paper',id:'published-edit',exam:'jee',questions:[q],_approvals})).json() as any;
+ const edited={...paper,_approvals,title:'Edited',_editVersion:Bun.CryptoHasher.hash('sha256',JSON.stringify(paper),'hex')};
+ const result=await post(edited);
+ expect(result.status).toBe(200);
+ const {test:updated}=await result.json() as any;
+ expect(updated.id).toBe(paper.id);
+ expect(updated._editVersion).toBeUndefined();
+ expect((await post(edited)).status).toBe(409);
+ const catalog=await (await server.fetch(new Request('http://localhost/api/bootstrap?view=catalog'))).json() as any;
+ const listing=catalog.tests.find((p:any)=>p.id===paper.id);
+ expect(listing).toMatchObject({title:'Edited',topics:['Maths'],questionCount:1});
+ expect(listing.questions).toBeUndefined();
+ expect(listing.qs).toBeUndefined();
+ await server.fetch(new Request(path+'/'+paper.id,{method:'DELETE',headers}));
+ expect((await post(edited)).status).toBe(409);
+});
+
+test('Website publication validates folders, artwork and sections before updating student content',async()=>{
+  const {emptySite,homeSections}=await import('./src/site-copy');
+  const path='http://localhost/api/admin/layout';
+  const headers={'x-admin-pin':process.env.ADMIN_PIN!,'Content-Type':'application/json'};
+  const {layout,revision}=await (await server.fetch(new Request(path,{headers}))).json() as any;
+  const folder={id:'physics',kind:'folder',parent:'',title:'Physics',target:'',body:''};
+  const note={...folder,id:'lesson',kind:'note',parent:'physics',title:'First lesson',body:'Read chapter 1'};
+  const website={...emptySite(),order:[0,1,2,3],primary:'exams',secondary:'free',heroImage:'/uploads/img-123-abc123.webp',sections:homeSections.slice().reverse(),resources:[folder,note]};
+  const write=(change:object={},auth=true)=>server.fetch(new Request(path,{
+    method:'PUT',headers:auth?headers:{},body:JSON.stringify({revision,layout:{...layout,website:{...website,...change}}})
+  }));
+  expect((await write({},false)).status).toBe(401);
+  for(const change of [
+    {heroImage:'https://example.com/image.jpg'},
+    {benefitsImage:'/uploads/../image.jpg'},
+    {resources:[folder,{...note,parent:'missing'}]},
+    {resources:[folder,note,{...folder,id:'sub',parent:'lesson'}]},
+    {resources:[folder,folder]},
+    {resources:[{...folder,parent:'sub'},{...folder,id:'sub',parent:'physics'}]},
+    {resources:[folder,{...note,kind:'page',target:'javascript:invalid'}]},
+    {sections:[homeSections[1],...homeSections.slice(1)]}
+  ])expect((await write(change)).status).toBe(400);
+  expect((await write()).status).toBe(200);
+  expect((await write()).status).toBe(409);
+  const published=await (await server.fetch(new Request('http://localhost/api/layout'))).json() as any;
+  // A web-only publication must leave the app builder and Flutter layout intact.
+  expect(published.layout).toEqual({...layout,website});
+  expect(published.revision).toBe(revision+1);
+});
+
+test('PaperAdmin caches both independent readings and rejects ambiguous or reordered options',async()=>{
+  const original=globalThis.fetch
+  const {compareReadings,validateReading}=await import('./src/scanText')
+  const models=['test/one:free','test/two:free']
+  const saved=[process.env.OPENROUTER_VISION_MODEL,process.env.OPENROUTER_VERIFY_MODEL]
+  process.env.OPENROUTER_VISION_MODEL=models[0]
+  process.env.OPENROUTER_VERIFY_MODEL=models[1]
+  const image='data:image/png;base64,iVBORw0KGgo='
+  let calls=0
+  const scan=(question:string,admin=true)=>server.fetch(new Request('http://localhost/api/admin/scan-text',{
+    method:'POST',headers:{'content-type':'application/json',...(admin?{'x-admin-pin':process.env.ADMIN_PIN!}:{})},
+    body:JSON.stringify({question,solution:image,count:4}),
+  }))
+  try{
+    globalThis.fetch=(async(_,init)=>{
+      calls++
+      const {model}=JSON.parse(String(init?.body))
+      const content=JSON.stringify({question:'Select a number',options:['1','2','3','4'],ans:3,solution:'Step one\nStep two'})
+      return Response.json({model,choices:[{message:{content},finish_reason:'stop'}]})
+    }) as typeof fetch
+    expect((await scan(image,false)).status).toBe(401)
+    expect((await scan('https://example.org/test.png')).status).toBe(400)
+    for(const response of await Promise.all([scan(image),scan(image)])){
+      expect(await response.json()).toEqual({question:'Select a number',options:['1','2','3','4'],solution:'Step one\nStep two',models,reasons:[]})
+    }
+    expect((await scan(image)).status).toBe(200)
+    expect(calls).toBe(2)
+    const base={question:'x² ≥ 2',options:['1','2','3','4'],solution:'Step one'}
+    for(const change of [{options:['1','2']},{options:['1','3','2','4']},{options:['1','1','2','3']},{question:'x² > 2'},{question:'x2 ≥ 2'},{question:'चित्र देखें'}]){
+      const second=validateReading(JSON.stringify({...base,...change}),4)
+      expect(compareReadings(base,second,true,true)).toMatchObject({question:'',options:[],solution:'Step one'})
+    }
+    expect(compareReadings(base,{...base,solution:'Step two'},true,true)).toMatchObject({...base,solution:''})
+    process.env.OPENROUTER_VERIFY_MODEL='test/one'
+    expect((await scan(image)).status).toBe(503)
+    process.env.OPENROUTER_VERIFY_MODEL='test/bad'
+    globalThis.fetch=(async()=>Response.json({model:models[0],choices:[]})) as typeof fetch
+    expect((await scan(image)).status).toBe(503)
+  }finally{
+    globalThis.fetch=original
+    for(const [i,k] of ['OPENROUTER_VISION_MODEL','OPENROUTER_VERIFY_MODEL'].entries()){
+      if(saved[i]) process.env[k]=saved[i]
+      else delete process.env[k]
+    }
+  }
+})

@@ -56,3 +56,7 @@ server/client_secret*.json
 server/scripts/__pycache__/
 server/admin/node_modules/
 server/student/node_modules/
+server/student/.next/
+server/student/out/
+server/student/*.tsbuildinfo
+server/student/src/listings.json

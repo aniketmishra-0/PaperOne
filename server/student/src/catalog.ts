@@ -16,7 +16,7 @@ type Batch = {
   price: number
   free: boolean
   language: string
-  lectures: { ch: string; title: string }[]
+  lectures: { id: string; ch: string; title: string; subject: string; dur: string; desc: string }[]
 }
 type Topic = { chapter?: string; subject?: string; subj?: string }
 type Paper = {
@@ -24,8 +24,12 @@ type Paper = {
   title: string
   exam: string
   examId?: string
+  subExam?: string
   mins: number
   durationMinutes?: number
+  subjectCounts?: Partial<Record<string, number>>
+  marks?: number
+  diff?: string
   questionCount?: number
   qs?: Topic[]
   questions?: Topic[]
@@ -33,8 +37,16 @@ type Paper = {
   description?: string
   tag?: string
   cat: string
-  unlockAt?: string
+  unlockAt?: string | null
   isPro?: boolean
+  seriesTitle?: string
+  categorySection?: string
+  template?: string
+  mode?: string
+  language?: string
+  syllabus?: string
+  displayOrder?: number
+  optionalSections?: string[]
 }
 type Card = {
   id: string
@@ -56,6 +68,7 @@ type Overlay = {
   label?: string
 }
 type Layout = {
+  website?: import('../../src/site-copy').SiteCopy
   tabs: Overlay[]
   papers: Overlay[]
   batches: Overlay[]
@@ -68,11 +81,8 @@ type Boot = {
   announcement: string
   presentation: { layout: Layout; revision: number }
 }
-declare global {
-  interface Window {
-    paperCatalog: { courses: Batch[]; exams: Exam[]; papers: Paper[] }
-  }
-}
+import listings from './listings.json'
+export const seed = listings as { courses: Batch[]; exams: Exam[]; papers: Paper[] }
 export function get(k: string, fallback = '') {
   try {
     return localStorage.getItem(k) ?? fallback
@@ -98,7 +108,7 @@ function paperTopics(paper: Paper) {
 }
 
 export async function sync(signal: AbortSignal) {
-  const response = await fetch('/api/bootstrap', { cache: 'no-store', signal })
+  const response = await fetch('/api/bootstrap?view=catalog', { cache: 'no-store', signal })
   if (!response.ok) throw Error()
   const value: Boot = await response.json()
   if (!Array.isArray(value.tests) || !Array.isArray(value.taxonomy) || !value.presentation?.layout)
@@ -108,9 +118,9 @@ export async function sync(signal: AbortSignal) {
     ...value,
     tests: value.tests.map((t) => ({
       ...t,
-      topics: paperTopics(t),
+      topics: t.topics ?? paperTopics(t),
       questions: undefined,
-      questionCount: (t.questions || t.qs || []).length,
+      questionCount: t.questionCount ?? (t.questions || t.qs || []).length,
       qs: undefined,
     })),
   }
@@ -118,7 +128,6 @@ export async function sync(signal: AbortSignal) {
   return data
 }
 export function catalog(data: Boot | null) {
-  const seed = window.paperCatalog
   const layout = data?.presentation?.layout
   const exams = data?.taxonomy.length ? data.taxonomy : seed.exams
   const order = layout?.batches.map((r) => r.id) || []
@@ -156,7 +165,7 @@ export function catalog(data: Boot | null) {
         },
       ]
     })
-    .sort((a, b) => Number(b.featured) - Number(a.featured))
+    .sort((a, b) => Number(b.featured) - Number(a.featured) || (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
   const notice = layout?.sections.some((s) => s.id === 'notice' && !s.hidden) ? data?.announcement : ''
   return {
     courses,
@@ -167,9 +176,16 @@ export function catalog(data: Boot | null) {
     tabs: layout?.tabs || [],
   }
 }
+export function subSlug(name: string) {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
 export function study(tab = 'home', exam = '', id = '') {
-  const params = new URLSearchParams({ tab })
+  const params = new URLSearchParams()
   if (exam) params.set('exam', exam)
   if (id && ['batches', 'tests'].includes(tab)) params.set(tab === 'tests' ? 'test' : 'batch', id)
-  return '/study?' + params
+  return '/study/' + encodeURIComponent(tab) + (params.size ? '?' + params : '')
 }

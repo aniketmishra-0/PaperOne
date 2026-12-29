@@ -308,6 +308,13 @@ class MockTest {
     this.unlockAt,
     this.sectionalMinutes,
     this.subjectCutoffs,
+    this.categorySection = '',
+    this.template = '',
+    this.mode = '',
+    this.language = '',
+    this.syllabus = '',
+    this.displayOrder = 0,
+    this.optionalSections = const [],
   });
 
   final String id;
@@ -330,6 +337,13 @@ class MockTest {
   final DateTime? unlockAt;
   final Map<String, int>? sectionalMinutes;
   final Map<String, double>? subjectCutoffs;
+  final String categorySection;
+  final String template;
+  final String mode;
+  final String language;
+  final String syllabus;
+  final int displayOrder;
+  final List<String> optionalSections;
 
   // Standard-duration reference only. Preserve custom timings for shorter
   // drills, accommodations and papers that specify a different schedule.
@@ -427,6 +441,7 @@ class MockTest {
       : 'CBT';
   bool get isLocked => unlockAt != null && unlockAt!.isAfter(DateTime.now());
   String get effectiveSeriesTitle {
+    if (categorySection.trim().isNotEmpty) return categorySection.trim();
     if (seriesTitle.trim().isNotEmpty) return seriesTitle.trim();
     final parts = [
       examId.toUpperCase(),

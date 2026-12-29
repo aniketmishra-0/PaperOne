@@ -1,3 +1,5 @@
+import { canRead, readPaper } from './readScans'
+import { Review } from './Review'
 import { useEffect, useState, useRef } from 'react'
 import {
   ArrowRight,
@@ -10,12 +12,25 @@ import {
   ImagePlus,
   Clock3,
   FileCheck2,
+  Copy,
+  ArrowUp,
+  ArrowDown,
+  Pencil,
+  Table2,
+  LayoutList,
+  GitFork,
 } from 'lucide-react'
 import { useStudio, Button, Pick, TextField, Field, Textarea, Toggle, Spinner, Rail } from './ui'
 import {
   detailsProblem,
+  fromPublished,
+  cloneDraft,
+  paperVersion,
   issues,
   kinds,
+  templates,
+  modes,
+  languages,
   question,
   blank,
   publish,
@@ -28,11 +43,11 @@ import {
   type ImageUrl,
 } from './paper'
 import { download } from './Manage'
-import { imageData, importFiles, template } from './import'
+import { imageData, importFiles, template, milestoneTemplate } from './import'
 
-const stages = ['1  Details', '2  Questions', '3  Review']
+const stages = ['1  Basic Details', '2  Questions & Upload', '3  Review']
 const levels = { Easy: 'Easy', Moderate: 'Moderate', Hard: 'Hard' }
-export function Create() {
+export function Create({ testId }: { testId: string }) {
   const {
     data: { taxonomy, tests, storagePending },
     go,
@@ -43,19 +58,31 @@ export function Create() {
     confirm,
     api,
   } = useStudio()
+  const [autoRead, setAutoRead] = useState(() => localStorage.getItem('paperadmin.readScans') === '1')
+  const isClone = testId.startsWith('clone:')
+  const sourceId = isClone ? testId.slice(6) : testId
   const exam = taxonomy.find((t) => t.id === 'ssc')?.id || taxonomy[0]?.id
+  const [original] = useState(() => (!isClone && sourceId ? tests.find((t) => t.id === sourceId) : undefined))
+  const [cloneSource] = useState(() => (isClone ? tests.find((t) => t.id === sourceId) : undefined))
+  const key = isClone ? 'clone:' + sourceId : testId ? 'edit:' + testId : 'current'
+  const [problem, showProblem] = useState('')
   const [draft, set] = useState<Draft>(),
     [saved, status] = useState(''),
     [step, move] = useState(0),
     [index, pick] = useState(0),
+    [qView, setQView] = useState<'form' | 'table'>('form'),
+    [qFilter, setQFilter] = useState<'all' | 'issues' | 'ready'>('all'),
     [info, inform] = useState('')
   const current = useRef<Draft | undefined>(undefined)
   const dirty = useRef(false)
+  const reading = useRef(false)
+  const stopAfterCurrent = useRef(false)
+  const [scanning, setScanning] = useState(false)
   function persist() {
     const snapshot = current.current
     if (!snapshot || !dirty.current) return
     dirty.current = false
-    saveDraft(snapshot)
+    saveDraft(snapshot, key)
       .then(() => {
         if (current.current === snapshot) status('Saved on this device')
       })
@@ -66,24 +93,42 @@ export function Create() {
   }
   useEffect(() => {
     let active = true
-    readDraft()
-      .then((d) => {
-        if (!active) return
-        set(
-          d
-            ? {
-                meta: { ...blank(exam).meta, ...d.meta },
-                drafts: (d.drafts || []).map((q) => ({ ...question(), ...q })),
-                sectionTimes: d.sectionTimes || {},
-              }
-            : blank(exam),
-        )
-        status(d ? 'Saved on this device' : 'Local draft')
+    async function restore() {
+      if (isClone && !cloneSource) throw Error('Source test to clone was not found.')
+      if (!isClone && testId && !original) throw Error('This test is no longer published.')
+      const version = original ? await paperVersion(original) : undefined
+      const published = cloneSource
+        ? cloneDraft(cloneSource)
+        : original
+          ? { ...fromPublished(original), version }
+          : blank(exam)
+      let message = cloneSource
+        ? 'Cloned draft — update title & publish'
+        : original
+          ? 'Editing a published test'
+          : 'Local draft'
+      const saved = await readDraft(key).catch(() => {
+        message = 'Local storage unavailable'
+        return undefined
       })
-      .catch(() => {
-        set(blank(exam))
-        status('Local storage unavailable')
-      })
+      if (!active) return
+      if (saved && saved.version === version && (!original || saved.meta.id === original.id)) {
+        set({
+          ...saved,
+          meta: { ...blank(exam).meta, ...saved.meta },
+          drafts: (saved.drafts || []).map((q) => ({ ...question(), ...q })),
+          sectionTimes: saved.sectionTimes || {},
+          optionalSections: saved.optionalSections || [],
+        })
+        status('Saved on this device')
+      } else {
+        set(published)
+        status(saved?.version ? 'Newer published version loaded' : message)
+      }
+    }
+    restore().catch((e) => {
+      if (active) showProblem(e.message)
+    })
     const hide = () => {
       if (document.hidden) persist()
     }
@@ -91,6 +136,7 @@ export function Create() {
     window.addEventListener('pagehide', persist)
     return () => {
       active = false
+      reading.current = false
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', persist)
       persist()
@@ -100,8 +146,18 @@ export function Create() {
     const id = setTimeout(persist, 360)
     return () => clearTimeout(id)
   }, [draft])
+  if (problem)
+    return (
+      <section className="surface stack">
+        <p role="alert">{problem}</p>
+        <Button onClick={() => go('library')}>Back to test library</Button>
+      </section>
+    )
   if (!draft) return <Spinner />
-  const { meta: m, drafts: qs, sectionTimes } = draft
+  const { meta: m, drafts: qs, sectionTimes, optionalSections = [] } = draft
+  const existingSections = [
+    ...new Set(tests.map((t) => (t.categorySection || t.seriesTitle || '').trim()).filter(Boolean)),
+  ].sort()
   const update = (delta: Partial<Draft>) => {
     const d = { ...draft, ...delta }
     set(d)
@@ -111,7 +167,27 @@ export function Create() {
   }
   const meta = (fields: Partial<Meta>) => update({ meta: { ...m, ...fields } })
   const edit = (delta: Partial<Question>) =>
-    update({ drafts: qs.map((q, i) => (index === i ? { ...q, ...delta } : q)) })
+    update({ drafts: qs.map((q, i) => (index === i ? {
+      ...q, ...delta, _approval: undefined,
+      _scan: q._scan && {...q._scan,edited:true},
+      ...(q.img && 'img' in delta && !q.sourceImage ? {sourceImage:q._originalimg || q.img}:{}),
+      ...(q.expImg && 'expImg' in delta && !q.sourceSolution ? {sourceSolution:q._originalexpImg || q.expImg}:{}),
+    } : q)) })
+  const moveQ = (from: number, to: number) => {
+    if (to < 0 || to >= qs.length) return
+    const nextList = [...qs]
+    const [item] = nextList.splice(from, 1)
+    nextList.splice(to, 0, item)
+    update({ drafts: nextList })
+    pick(to)
+  }
+  const duplicateQ = (i: number) => {
+    const copy = { ...qs[i], _approval: undefined, opts: [...qs[i].opts], optImgs: [...qs[i].optImgs] }
+    const nextList = [...qs]
+    nextList.splice(i + 1, 0, copy)
+    update({ drafts: nextList })
+    pick(i + 1)
+  }
   const family = taxonomy.find((t) => t.id === m.exam),
     sections = subjects(qs)
   const next = (i: number) => {
@@ -134,12 +210,23 @@ export function Create() {
     update({ drafts: [...qs, question(qs.at(-1)?.subj)] })
     pick(qs.length)
   }
+  const read = (rows: Question[], save: (snapshot: Question[]) => void) => {
+    reading.current = true
+    stopAfterCurrent.current = false
+    setScanning(true)
+    return readPaper(rows, api, (done,total,snapshot,notice) => {
+      if (!reading.current) return false
+      inform((notice || 'Checking scans with two models')+' · '+done+' / '+total)
+      if (done && done % 5 === 0 && done < total) save([...snapshot])
+      if (stopAfterCurrent.current) return false
+    }).finally(()=>setScanning(false))
+  }
   function loadFiles(list: FileList | null) {
     const files = Array.from(list || [])
     if (!files.length || busy) return
     run(async () => {
-      const { rows, title, skipped } = await importFiles(files)
-      update({
+      const { rows: imported, title, skipped } = await importFiles(files)
+      const save = (rows: Question[]) => update({
         drafts: [...qs, ...rows],
         meta: {
           ...m,
@@ -148,12 +235,21 @@ export function Create() {
           neg: rows[0].negativeMarks ?? m.neg,
         },
       })
+      save(imported)
       pick(qs.length)
+      let message=''
+      if (autoRead && imported.some(canRead)) {
+        persist()
+        const result=await read(imported,save)
+        if (!reading.current) return
+        save(result.rows)
+        message=result.message
+      }
       inform(
         'Imported ' +
-          rows.length +
+          imported.length +
           ' questions' +
-          (skipped ? ' · Skipped ' + skipped + ' invalid rows' : ''),
+          (skipped ? ' · Skipped ' + skipped + ' invalid rows' : '') + message,
       )
     })
   }
@@ -169,13 +265,13 @@ export function Create() {
   const submit = async () => {
     if (
       !(await confirm(
-        'Publish this test?',
+        original ? 'Update this published test?' : 'Publish this test?',
         m.title +
           ' · ' +
           qs.length +
           ' questions · ' +
           (m.schedule ? new Date(m.schedule).toLocaleString() : 'Available immediately'),
-        'Publish test',
+        original ? 'Update test' : 'Publish test',
       ))
     )
       return
@@ -183,7 +279,7 @@ export function Create() {
       const ready = { ...draft, meta: { ...m, id: m.id || 'adm-' + crypto.randomUUID() } } as Draft
       update(ready)
       persist()
-      const { test } = await publish(ready, api)
+      const { test } = await publish(ready, api, original)
       patch({ tests: [test, ...tests.filter((t) => t.id !== test.id)] })
       const cleared = blank(exam)
       current.current = cleared
@@ -193,8 +289,8 @@ export function Create() {
       pick(0)
       move(0)
       try {
-        await saveDraft(cleared)
-        notify('Test published')
+        await saveDraft(cleared, key)
+        notify(original ? 'Test updated' : 'Test published')
       } catch {
         notify('Test published. Local draft could not be cleared.')
       }
@@ -209,6 +305,10 @@ export function Create() {
           <p className="text-xs" role="status">
             {saved}
           </p>
+          {scanning && <Button variant="outline" size="sm" onClick={()=>{
+            stopAfterCurrent.current=true
+            inform('Finishing current check. Remaining scans will stay as images.')
+          }}>Stop after current check</Button>}
           <Button
             size="sm"
             disabled={busy}
@@ -221,7 +321,7 @@ export function Create() {
                   'Reset draft',
                 )
               ) {
-                update(blank(exam))
+                update(original ? { ...fromPublished(original), version: draft.version } : blank(exam))
                 move(0)
                 pick(0)
                 inform('')
@@ -236,12 +336,19 @@ export function Create() {
         <fieldset disabled={busy} className="stack min-w-0">
           {step === 0 ? (
             <section className="stack surface">
-              <h2>Test details</h2>
-              {text('title', 'Test title', {
-                placeholder: 'SSC CGL · Algebra practice',
+              <div className="pair">
+                <h2>Basic details</h2>
+                {m.clonedFrom && (
+                  <span className="chip text-xs">
+                    <GitFork size={12} /> Cloned from: {m.clonedFrom}
+                  </span>
+                )}
+              </div>
+              {text('title', 'Test title *', {
+                placeholder: 'e.g. Daily Current Affairs Quiz for UPSC : 31st Dec',
                 maxLength: 200,
               })}
-              <Field label="Student description">
+              <Field label="Student instructions / description">
                 <Textarea
                   value={m.desc}
                   rows={4}
@@ -254,24 +361,59 @@ export function Create() {
               <p className="-mt-3 text-xs text-right">{m.desc.length} / 2000</p>
               <div className="duo">
                 <Pick
-                  label="Exam"
+                  label="Exam *"
                   value={m.exam}
                   options={Object.fromEntries(taxonomy.map((t) => [t.id, t.short]))}
                   change={(exam) => meta({ exam, subExam: '', tier: '' })}
                 />
-                <Pick label="Test type" value={m.cat} options={kinds} change={(cat) => meta({ cat })} />
-                {text('mins', 'Duration (minutes)', { type: 'number', min: 1, max: 720 })}
+                <Pick label="Test type *" value={m.cat} options={kinds} change={(cat) => meta({ cat })} />
                 <Pick
-                  label="Difficulty"
+                  label="Template"
+                  value={m.template || 'Standard'}
+                  options={templates}
+                  change={(template) => meta({ template })}
+                />
+                <Pick
+                  label="Mode"
+                  value={m.mode || 'ONLINE'}
+                  options={modes}
+                  change={(mode) => meta({ mode })}
+                />
+                <Pick
+                  label="Language"
+                  value={m.language || 'Bilingual'}
+                  options={languages}
+                  change={(language) => meta({ language })}
+                />
+                <Pick
+                  label="Difficulty *"
                   value={m.level}
                   options={levels}
                   change={(level) => meta({ level })}
                 />
+                {text('mins', 'Duration (minutes) *', { type: 'number', min: 1, max: 720 })}
+                {text('categorySection', 'Category section', {
+                  list: 'cat-sections',
+                  placeholder: 'e.g. Current Affairs Quiz, Static Quiz',
+                  maxLength: 80,
+                })}
+                <datalist id="cat-sections">
+                  {existingSections.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="duo">
+                {text('marks', 'Default positive marks (+)', { type: 'number', min: 0.01, step: 0.25 })}
+                {text('neg', 'Default negative marks (−)', { type: 'number', min: 0, step: 0.25 })}
               </div>
               <details className="border-y py-4">
-                <summary>Series, stage and schedule</summary>
+                <summary>Series, syllabus, timing & access</summary>
                 <div className="stack mt-5">
-                  {text('seriesTitle', 'Series name', { maxLength: 120 })}
+                  <div className="duo">
+                    {text('seriesTitle', 'Series name', { maxLength: 120 })}
+                    {text('displayOrder', 'Display order', { type: 'number', min: 0, step: 1 })}
+                  </div>
                   <div className="duo">
                     {text('subExam', 'Sub-exam', { list: 'sub-exams', maxLength: 40 })}
                     {text('tier', 'Stage', { list: 'tiers', maxLength: 40 })}
@@ -288,6 +430,15 @@ export function Create() {
                       <option key={s}>{s}</option>
                     ))}
                   </datalist>
+                  <Field label="Syllabus">
+                    <Textarea
+                      value={m.syllabus || ''}
+                      rows={3}
+                      maxLength={1000}
+                      onChange={(e) => meta({ syllabus: e.target.value })}
+                      placeholder="Chapters or topics covered in this test"
+                    />
+                  </Field>
                   {text('schedule', 'Opens at (local time)', { type: 'datetime-local' })}
                   <Toggle label="Pass Pro only" checked={m.isPro} change={(isPro) => meta({ isPro })} />
                 </div>
@@ -295,7 +446,7 @@ export function Create() {
               <div className="pair">
                 <p>{qs.length} questions</p>
                 <Button onClick={() => next(1)}>
-                  Questions <ArrowRight />
+                  Save & Next: Questions <ArrowRight />
                 </Button>
               </div>
             </section>
@@ -303,14 +454,50 @@ export function Create() {
             <>
               <section className="surface stack">
                 <div className="pair">
-                  <h2>Questions</h2>
-                  <Button variant="outline" onClick={add}>
-                    <Plus />
-                    Add manually
-                  </Button>
+                  <h2>Bulk upload & questions</h2>
+                  <div className="rowline !gap-2">
+                    <div className="flex rounded-lg border p-0.5 bg-muted/40">
+                      <button
+                        type="button"
+                        aria-label="Editor view"
+                        aria-pressed={qView === 'form'}
+                        onClick={() => setQView('form')}
+                        className={'px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 ' + (qView === 'form' ? 'bg-[var(--card)] shadow text-foreground' : 'text-muted-foreground')}
+                      >
+                        <LayoutList size={14} /> Editor
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Table view"
+                        aria-pressed={qView === 'table'}
+                        onClick={() => setQView('table')}
+                        className={'px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 ' + (qView === 'table' ? 'bg-[var(--card)] shadow text-foreground' : 'text-muted-foreground')}
+                      >
+                        <Table2 size={14} /> Table
+                      </button>
+                    </div>
+                    <Button variant="outline" onClick={add}>
+                      <Plus size={15} />
+                      Add manually
+                    </Button>
+                  </div>
+                </div>
+                <div className="well stack p-4">
+                  <Toggle label="OneAI · Convert scans to editable text on import" checked={autoRead}
+                    change={(on) => { setAutoRead(on); localStorage.setItem('paperadmin.readScans',on?'1':'0') }} />
+                  <p className="text-xs text-muted-foreground">
+                    Two OpenRouter models independently read eligible scans. Differences and unclear parts stay as images.
+                    Check the answer key and approve every question in Review, including AI matches.
+                  </p>
+                  {autoRead && qs.some(canRead) && <Button variant="outline" onClick={()=>run(async()=>{
+                    const result=await read(qs,drafts=>update({drafts}))
+                    if (!reading.current) return
+                    update({drafts:result.rows})
+                    inform('Paper'+result.message)
+                  })}>Convert remaining scans</Button>}
                 </div>
                 <label
-                  className="well flex flex-col gap-2 items-center p-6 text-center cursor-pointer focus-within:ring-1"
+                  className="well flex flex-col gap-2 items-center p-6 text-center cursor-pointer focus-within:ring-1 border-2 border-dashed border-border hover:border-primary/50 transition-colors"
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault()
@@ -329,24 +516,34 @@ export function Create() {
                     }}
                   />
                   {busy ? <Spinner /> : <UploadCloud />}
-                  <strong>{busy ? 'Working…' : 'Choose files or drop them here'}</strong>
-                  <span className="text-muted-foreground text-xs">Excel, CSV, TSV, ZIP or images</span>
+                  <strong>{busy ? 'Working…' : 'Drop Excel (.xlsx) + Images (.zip) together'}</strong>
+                  <span className="text-muted-foreground text-xs">
+                    Supports PenPencil / Milestone Excel + ZIP, Standard CSV/TSV, or numbered images (q1.png, q1_sol.png)
+                  </span>
                 </label>
-                <div className="pair">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => download(template, 'paperone_template.csv')}
-                  >
-                    <Download />
-                    CSV template
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => download(template, 'paperone_standard_template.csv')}
+                    >
+                      <Download size={14} />
+                      Standard CSV format
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => download(milestoneTemplate, 'paperone_milestone_format.csv')}
+                    >
+                      <Download size={14} />
+                      Milestone Excel format
+                    </Button>
+                  </div>
                   <details>
-                    <summary>Import guide</summary>
-                    <p className="mt-2">
-                      Select the Milestone Excel sheet and ZIP together. For numbered files, use q1.png,
-                      q1_a.png and q1_sol.png. Add answers.csv with one question number and A–D answer
-                      per row.
+                    <summary className="text-xs">Upload rules</summary>
+                    <p className="mt-2 text-xs max-w-md">
+                      Select the Excel sheet and images ZIP together. For numbered files, use q1.png, q1_a.png and q1_sol.png with answers.csv. Milestone format matches images by filename inside the sheet.
                     </p>
                   </details>
                 </div>
@@ -355,19 +552,150 @@ export function Create() {
                     Text tests can go live. Publishing images requires a Google Drive connection.
                   </p>
                 )}
-                {info && <p role="status">{info}</p>}
+                {info && <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{info}</p>}
                 {!!qs.length && (
-                  <Pick
-                    label="Jump to question"
-                    value={String(index)}
-                    options={Object.fromEntries(
-                      qs.map((q, i) => [i, 'Q' + (i + 1) + ' · ' + (errors[i] || q.subj || 'Ready')]),
+                  <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                    <div className="flex gap-1.5 flex-wrap">
+                      {(
+                        [
+                          ['all', `All (${qs.length})`],
+                          ['issues', `Needs review (${invalid})`],
+                          ['ready', `Ready (${qs.length - invalid})`],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="pill-tab"
+                          aria-pressed={qFilter === id}
+                          onClick={() => setQFilter(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {qView === 'form' && (
+                      <div className="min-w-[220px]">
+                        <Pick
+                          label=""
+                          aria-label="Jump to question"
+                          value={String(index)}
+                          options={Object.fromEntries(
+                            qs
+                              .map((q, i) => ({ q, i, err: errors[i] }))
+                              .filter(({ err }) =>
+                                qFilter === 'all' ? true : qFilter === 'issues' ? !!err : !err,
+                              )
+                              .map(({ q, i, err }) => [
+                                i,
+                                'Q' + (i + 1) + ' · ' + (err || q.subj || 'Ready'),
+                              ]),
+                          )}
+                          change={(i) => pick(+i)}
+                        />
+                      </div>
                     )}
-                    change={(i) => pick(+i)}
-                  />
+                  </div>
                 )}
               </section>
-              {qs[index] && (
+              {qView === 'table' && qs.length > 0 && (
+                <section className="surface !p-0 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Q#</th>
+                          <th className="min-w-[220px]">Question</th>
+                          <th>Subject</th>
+                          <th>+Marks</th>
+                          <th>−Marks</th>
+                          <th>Answer</th>
+                          <th>Status</th>
+                          <th className="text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {qs
+                          .map((q, i) => ({ q, i, err: errors[i] }))
+                          .filter(({ err }) =>
+                            qFilter === 'all' ? true : qFilter === 'issues' ? !!err : !err,
+                          )
+                          .map(({ q, i, err }) => (
+                            <tr key={i}>
+                              <td className="tabular-nums font-medium">{i + 1}</td>
+                              <td className="max-w-[300px]">
+                                <div className="truncate font-medium">{q.q || (q.img ? 'Image question' : '—')}</div>
+                                {q.chapter && <div className="text-xs text-muted-foreground">{q.chapter}</div>}
+                              </td>
+                              <td className="whitespace-nowrap">{q.subj || 'General'}</td>
+                              <td className="tabular-nums">+{q.marks ?? m.marks}</td>
+                              <td className="tabular-nums">−{q.negativeMarks ?? m.neg}</td>
+                              <td>
+                                <span className="chip text-[11px]">{q.ans >= 0 ? 'ABCDEF'[q.ans] : '—'}</span>
+                              </td>
+                              <td>
+                                <span
+                                  className={
+                                    'chip text-[11px] ' +
+                                    (err
+                                      ? 'bg-destructive/15 text-destructive'
+                                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300')
+                                  }
+                                >
+                                  {err || 'Ready'}
+                                </span>
+                              </td>
+                              <td className="text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-0.5">
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    title="Edit"
+                                    onClick={() => {
+                                      pick(i)
+                                      setQView('form')
+                                    }}
+                                  >
+                                    <Pencil size={14} />
+                                  </Button>
+                                  <Button size="icon" variant="ghost" title="Move up" disabled={i === 0} onClick={() => moveQ(i, i - 1)}>
+                                    <ArrowUp size={14} />
+                                  </Button>
+                                  <Button size="icon" variant="ghost" title="Move down" disabled={i === qs.length - 1} onClick={() => moveQ(i, i + 1)}>
+                                    <ArrowDown size={14} />
+                                  </Button>
+                                  <Button size="icon" variant="ghost" title="Duplicate" onClick={() => duplicateQ(i)}>
+                                    <Copy size={14} />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    title="Remove"
+                                    onClick={async () => {
+                                      if (
+                                        await confirm(
+                                          'Remove question ' + (i + 1) + '?',
+                                          'This only changes your local draft.',
+                                          'Remove',
+                                        )
+                                      ) {
+                                        update({ drafts: qs.filter((_, n) => n !== i) })
+                                        pick(Math.max(0, Math.min(index, qs.length - 2)))
+                                      }
+                                    }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+              {qView === 'form' && qs[index] && (
                 <QuestionForm
                   q={qs[index]}
                   index={index}
@@ -390,81 +718,84 @@ export function Create() {
                 />
               )}
               <section className="surface stack">
-                <h2>Default marks</h2>
+                <h2>Sections & default marks</h2>
                 <div className="duo">
                   {text('marks', 'Correct (+)', { type: 'number', min: 0.01, step: 0.25 })}
                   {text('neg', 'Wrong (−)', { type: 'number', min: 0, step: 0.25 })}
                 </div>
-                <p>Marks imported for individual questions take priority.</p>
-                {sections.length > 1 && (
-                  <details>
-                    <summary>Section timers (minutes)</summary>
-                    <div className="duo mt-3">
-                      {sections.map((name) => (
-                        <TextField
-                          key={name}
-                          label={name}
-                          type="number"
-                          min={1}
-                          value={Object.hasOwn(sectionTimes, name) ? sectionTimes[name] : ''}
-                          change={(v) => {
-                            const values = { ...sectionTimes }
-                            if (!v) delete values[name]
-                            else values[name] = +v
-                            update({ sectionTimes: values })
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </details>
+                <p className="text-xs">Marks set on individual questions take priority over defaults.</p>
+                {sections.length > 0 && (
+                  <div className="border-t pt-4 space-y-3">
+                    <h3 className="text-sm font-semibold">Test sections ({sections.length})</h3>
+                    {sections.map((name) => {
+                      const secCount = qs.filter((q) => (q.subj.trim() || 'General') === name).length
+                      const isOpt = optionalSections.includes(name)
+                      return (
+                        <div key={name} className="grid sm:grid-cols-[1fr_140px_auto] gap-3 items-center rounded-xl border p-3 bg-muted/20">
+                          <div>
+                            <div className="font-medium text-sm">{name}</div>
+                            <div className="text-xs text-muted-foreground">{secCount} question{secCount === 1 ? '' : 's'}</div>
+                          </div>
+                          {sections.length > 1 ? (
+                            <TextField
+                              label=""
+                              aria-label={`${name} timer minutes`}
+                              type="number"
+                              min={1}
+                              placeholder="Timer (min)"
+                              value={Object.hasOwn(sectionTimes, name) ? sectionTimes[name] : ''}
+                              change={(v) => {
+                                const values = { ...sectionTimes }
+                                if (!v) delete values[name]
+                                else values[name] = +v
+                                update({ sectionTimes: values })
+                              }}
+                            />
+                          ) : (
+                            <div />
+                          )}
+                          <label className="rowline !gap-2 text-xs cursor-pointer whitespace-nowrap">
+                            <input
+                              type="checkbox"
+                              checked={isOpt}
+                              onChange={(e) => {
+                                const nextOpt = e.target.checked
+                                  ? [...new Set([...optionalSections, name])]
+                                  : optionalSections.filter((s) => s !== name)
+                                update({ optionalSections: nextOpt })
+                              }}
+                            />
+                            Optional section
+                          </label>
+                        </div>
+                      )
+                    })}
+                  </div>
                 )}
               </section>
               <div className="pair">
                 <Button variant="outline" onClick={() => next(0)}>
                   <ArrowLeft />
-                  Details
+                  Basic Details
                 </Button>
                 <Button onClick={() => next(2)}>
-                  Review test <ArrowRight />
+                  Review & Publish <ArrowRight />
                 </Button>
               </div>
             </>
           ) : (
             <section className="surface stack">
-              <h2>Review questions</h2>
-              <p>
-                {!qs.length
-                  ? 'Add questions before publishing.'
-                  : invalid
-                    ? invalid + ' questions need attention.'
-                    : 'All answers selected. Verify the answer key before publishing.'}
-              </p>
-              {qs.map((q, i) => (
-                <button
-                  className="text-left rowline border-t pt-4"
-                  key={i}
-                  onClick={() => {
-                    pick(i)
-                    next(1)
-                  }}
-                >
-                  <span className="chip">{i + 1}</span>
-                  {q.img && <img className="size-16 object-contain" src={q.img} alt="Question" />}
-                  <span className="flex-1">
-                    <b>{q.q || q.subj || 'Image question'}</b>
-                    <span className="block text-muted-foreground text-xs mt-1">
-                      {errors[i] || 'Answer ' + 'ABCD'[q.ans] + ' · ' + q.opts[q.ans]}
-                    </span>
-                  </span>
-                  <ArrowRight size={15} />
-                </button>
-              ))}
+              {qs.length ? <Review draft={draft} errors={errors} index={index} pick={pick}
+                edit={()=>{setQView('form');setQFilter('all');next(1);requestAnimationFrame(()=>document.getElementById('question-text')?.scrollIntoView({block:'center'}))}}
+                replace={row=>{update({drafts:qs.map((q,i)=>i===index?row:q)});persist()}} />
+                : <p>Add questions before publishing.</p>}
               <div className="pair">
                 <Button variant="outline" onClick={() => next(1)}>
                   Questions
                 </Button>
                 <Button disabled={!!invalid || !qs.length || !family} onClick={submit}>
-                  {busy ? <Spinner /> : <FileCheck2 />}Publish test
+                  {busy ? <Spinner /> : <FileCheck2 />}
+                  {original ? 'Update test' : 'Publish test'}
                 </Button>
               </div>
             </section>
@@ -478,12 +809,12 @@ export function Create() {
             </div>
             <div className="ink p-6 stack">
               <div className="text-xs text-white/70">
-                {family?.short} · {kinds[m.cat]}
+                {family?.short} · {kinds[m.cat]} · {m.template || 'Standard'}
               </div>
               <h2 className="text-2xl">{m.title || 'Your test title'}</h2>
-              <div className="rowline text-xs">
+              <div className="rowline text-xs flex-wrap">
                 <Clock3 size={15} />
-                {m.mins} minutes · {m.level}
+                {m.mins} min · {m.level} · {m.mode || 'ONLINE'} · {m.language || 'Bilingual'}
               </div>
             </div>
             <div className="grid grid-cols-2 divide-x text-center">
@@ -496,9 +827,20 @@ export function Create() {
                 <p>Marks</p>
               </div>
             </div>
+            {m.categorySection && (
+              <div className="text-xs text-muted-foreground">
+                Section: <b className="text-foreground">{m.categorySection}</b>
+              </div>
+            )}
             <p className="whitespace-pre-wrap border-t pt-4">
               {m.desc || 'Your description will appear here.'}
             </p>
+            {m.syllabus && (
+              <div className="border-t pt-3 text-xs">
+                <b className="block mb-1">Syllabus</b>
+                <p className="whitespace-pre-wrap">{m.syllabus}</p>
+              </div>
+            )}
             {m.schedule && <p>Opens {new Date(m.schedule).toLocaleString()}</p>}
           </section>
           {qs.length > 0 && (
@@ -513,6 +855,7 @@ export function Create() {
                 {qs.map((q, i) => (
                   <Button
                     title={errors[i] || 'Edit answer'}
+                    disabled={busy}
                     size="sm"
                     key={i}
                     variant={errors[i] ? 'outline' : 'default'}
@@ -521,7 +864,7 @@ export function Create() {
                       next(1)
                     }}
                   >
-                    {i + 1} · {'ABCD'[q.ans] || '—'}
+                    {i + 1} · {'ABCDEF'[q.ans] || '—'}
                   </Button>
                 ))}
               </div>
@@ -532,15 +875,7 @@ export function Create() {
     </div>
   )
 }
-function Picture({
-  label,
-  url,
-  change,
-}: {
-  label: string
-  url?: ImageUrl
-  change: (v: ImageUrl) => void
-}) {
+function Picture({ label, url, change }: { label: string; url?: ImageUrl; change: (v: ImageUrl) => void }) {
   const { run } = useStudio()
   return (
     <div>
@@ -599,13 +934,63 @@ function QuestionForm({
         <TextField label="Subject" data-q="subj" value={q.subj} change={(subj) => edit({ subj })} />
         <TextField label="Chapter" value={q.chapter || ''} change={(chapter) => edit({ chapter })} />
       </div>
+      <div className="duo">
+        <TextField
+          label="Marks for correct answer"
+          type="number"
+          min={0.01}
+          step={0.25}
+          placeholder="Use default"
+          value={q.marks ?? ''}
+          change={(s) => edit({ marks: s === '' ? undefined : Number(s) })}
+        />
+        <TextField
+          label="Negative marks"
+          type="number"
+          min={0}
+          step={0.25}
+          placeholder="Use default"
+          value={q.negativeMarks ?? ''}
+          change={(s) => edit({ negativeMarks: s === '' ? undefined : Number(s) })}
+        />
+      </div>
+      {(q.sourceImage || q.sourceSolution) && <details className="well p-3">
+        <summary>Check OneAI text against the original scans</summary>
+        {q.sourceImage && <div>
+          <img src={q.sourceImage} alt="Original question" className="max-w-full" />
+          <Button variant="outline" onClick={()=>edit({img:q.sourceImage,q:'',opts:q.opts.map((_,i)=>String.fromCharCode(65+i)),optImgs:q.opts.map(()=>null)})}>Restore question scan</Button>
+        </div>}
+        {q.sourceSolution && <div>
+          <img src={q.sourceSolution} alt="Original solution" className="max-w-full" />
+          <Button variant="outline" onClick={()=>edit({expImg:q.sourceSolution,exp:''})}>Restore solution scan</Button>
+        </div>}
+      </details>}
       <Field label="Question">
         <Textarea id="question-text" value={q.q} onChange={(e) => edit({ q: e.target.value })} />
       </Field>
+      <details>
+        <summary>Hindi translation</summary>
+        <div className="stack mt-4">
+          <Field label="Question in Hindi">
+            <Textarea value={q.textHi || ''} onChange={(e) => edit({ textHi: e.target.value })} />
+          </Field>
+          {q.opts.map((_, i) => (
+            <TextField
+              key={i}
+              label={'Hindi option ' + 'ABCDEF'[i]}
+              value={q.optionsHi?.[i] || ''}
+              change={(value) => {
+                const rows = q.opts.map((_, n) => (n === i ? value : q.optionsHi?.[n] || ''))
+                edit({ optionsHi: rows.some(Boolean) ? rows : undefined })
+              }}
+            />
+          ))}
+        </div>
+      </details>
       <Picture
         url={q.img}
         label="question image"
-        change={(img) => edit({ img, _originalimg: undefined })}
+        change={(img) => edit({ img, _originalimg: undefined, _visualQuestion: undefined })}
       />
       {(q._originalimg || q._originalexpImg) && (
         <Button
@@ -625,13 +1010,11 @@ function QuestionForm({
       <details>
         <summary>Math symbols</summary>
         <div className="flex flex-wrap mt-2 gap-1">
-          {['∫', '∑', '√', 'x²', 'α', 'β', 'θ', 'π', 'Δ', '→', '≤', '≥', '≠', 'ε₀', 'Ω', 'μ'].map(
-            (s) => (
-              <Button key={s} variant="outline" size="icon" onClick={() => edit({ q: q.q + ' ' + s })}>
-                {s}
-              </Button>
-            ),
-          )}
+          {['∫', '∑', '√', 'x²', 'α', 'β', 'θ', 'π', 'Δ', '→', '≤', '≥', '≠', 'ε₀', 'Ω', 'μ'].map((s) => (
+            <Button key={s} variant="outline" size="icon" onClick={() => edit({ q: q.q + ' ' + s })}>
+              {s}
+            </Button>
+          ))}
         </div>
       </details>
       <div>
@@ -644,25 +1027,25 @@ function QuestionForm({
             <Button
               aria-pressed={q.ans === i}
               className="shrink-0"
-              aria-label={'Correct answer ' + 'ABCD'[i]}
+              aria-label={'Correct answer ' + 'ABCDEF'[i]}
               size="icon"
               variant={q.ans === i ? 'default' : 'outline'}
               onClick={() => edit({ ans: q.ans === i ? -1 : i })}
             >
-              {'ABCD'[i]}
+              {'ABCDEF'[i]}
             </Button>
             <TextField
               label=""
-              aria-label={'Option ' + 'ABCD'[i]}
+              aria-label={'Option ' + 'ABCDEF'[i]}
               data-option={i}
               value={o}
-              placeholder={'Option ' + 'ABCD'[i]}
+              placeholder={'Option ' + 'ABCDEF'[i]}
               change={(s) => edit({ opts: q.opts.map((v, n) => (n === i ? s : v)) })}
             />
             {q.ans === i && <Check size={16} />}
           </div>
           <Picture
-            label={'option ' + 'ABCD'[i] + ' image'}
+            label={'option ' + 'ABCDEF'[i] + ' image'}
             url={q.optImgs[i]}
             change={(url) => edit({ optImgs: q.optImgs.map((v, n) => (n === i ? url : v)) })}
           />
@@ -674,7 +1057,7 @@ function QuestionForm({
       <Picture
         label="solution image"
         url={q.expImg}
-        change={(expImg) => edit({ expImg, _originalexpImg: undefined })}
+        change={(expImg) => edit({ expImg, _originalexpImg: undefined, _visualSolution: undefined })}
       />
       <Pick
         label="Difficulty"

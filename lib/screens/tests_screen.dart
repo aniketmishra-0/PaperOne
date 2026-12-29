@@ -189,7 +189,7 @@ class _TestsScreenState extends State<TestsScreen> {
       }
       if (q.isNotEmpty) {
         final hay =
-            '${t.title} ${t.description} ${t.examId} ${t.subExam} ${t.tier} ${t.seriesTitle} ${t.syllabusTag} ${t.yearTag} ${t.shiftTag}'
+            '${t.title} ${t.description} ${t.examId} ${t.subExam} ${t.tier} ${t.seriesTitle} ${t.categorySection} ${t.template} ${t.syllabus} ${t.syllabusTag} ${t.yearTag} ${t.shiftTag}'
                 .toLowerCase();
         if (!hay.contains(q) &&
             !t.questions.any((item) => item.subject.toLowerCase().contains(q))) {
@@ -875,6 +875,10 @@ class ExamPaperCard extends StatelessWidget {
                 (Icons.assignment_outlined, '${test.questions.length} ${hi ? "प्रश्न" : "Qs"}'),
                 (Icons.timer_outlined, '${test.durationMinutes} min'),
                 (Icons.outlined_flag_rounded, '${test.totalMarks} ${hi ? "अंक" : "marks"}'),
+                if (test.template.isNotEmpty && test.template != 'Standard')
+                  (Icons.layers_outlined, test.template),
+                if (test.language.isNotEmpty)
+                  (Icons.translate_rounded, test.language),
               ])
                 Row(
                   mainAxisSize: MainAxisSize.min,

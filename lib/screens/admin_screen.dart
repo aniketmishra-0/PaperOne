@@ -390,7 +390,10 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
     });
   }
 
-  void _publishTest() {
+  bool _publishing = false;
+
+  Future<void> _publishTest() async {
+    if (_publishing) return;
     if (_drafts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -448,23 +451,56 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
     );
 
     final messenger = ScaffoldMessenger.of(context);
-    app.publishAdminTest(test,adminPin:widget.pin).then((synced) {
+    setState(() => _publishing = true);
+    try {
+      final synced = await app.publishAdminTest(
+        test,
+        adminPin: widget.pin,
+        confirmQuestion: (i, q) async {
+          if (!mounted) return false;
+          final valid = q.correctIndex >= 0 && q.correctIndex < q.options.length;
+          return await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text('Verify question ${i + 1} of ${questions.length}'),
+              content: SingleChildScrollView(
+                child: Text([
+                  q.text,
+                  for (var j = 0; j < q.options.length; j++)
+                    '${String.fromCharCode(65 + j)}. ${q.options[j]}',
+                  valid ? 'Answer key · ${String.fromCharCode(65 + q.correctIndex)}' : 'Missing answer key',
+                  q.explanation,
+                ].join('\n\n')),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back to draft')),
+                TextButton(
+                  onPressed: valid ? () => Navigator.pop(ctx, true) : null,
+                  child: Text(i + 1 == questions.length ? 'Approve & publish' : 'Approve & next'),
+                ),
+              ],
+            ),
+          ) ?? false;
+        },
+      );
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            synced
-                ? 'Published "${test.title}" live to server & Test Series!'
-                : 'Saved "${test.title}" locally (server offline).',
-          ),
+          content: Text(synced
+              ? 'Published "${test.title}" live to server & Test Series!'
+              : 'Not published. Draft retained. Check approvals and connection.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
-    });
-    setState(() {
-      _drafts.clear();
-      _tab = 2;
-    });
+      if (synced) {
+        setState(() {
+          _drafts.clear();
+          _tab = 2;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _publishing = false);
+    }
   }
 
   @override
@@ -535,8 +571,10 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
 
     return Scaffold(
       backgroundColor: p.background,
-      body: SafeArea(
-        child: LayoutBuilder(
+      body: AbsorbPointer(
+        absorbing: _publishing,
+        child: SafeArea(
+          child: LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = constraints.maxWidth >= 900;
             final workspace = Center(
@@ -1414,6 +1452,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
               ],
             );
           },
+          ),
         ),
       ),
     );

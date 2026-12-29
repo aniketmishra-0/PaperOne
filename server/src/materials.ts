@@ -80,6 +80,17 @@ export function materialRoutes(isAdmin: (c: Context) => boolean) {
     }
     return c.json({material},201);
   });
+  // Renaming a PDF never changes its storage path, offline ID or purchase scope.
+  routes.patch('/:id',bodyLimit({maxSize:4096}),async c=>{
+    const body=await c.req.json().catch(()=>null);
+    const title=typeof body?.title==='string'?body.title.trim():'';
+    if(!title||title.length>120||/[\x00-\x1f]/.test(title)||typeof body.original!=='string')
+      return c.json({error:'Enter a title of 1–120 characters.'},400);
+    const result=await db.query('UPDATE batch_pdfs SET title=? WHERE id=? AND title=?')
+      .run(title,c.req.param('id'),body.original);
+    if(!result.changes)return c.json({error:'This PDF changed. Refresh materials and try again.'},409);
+    return c.json({ok:true});
+  });
   routes.delete('/:id', async c => {
     const row = await db.query('SELECT id FROM batch_pdfs WHERE id=?').get(c.req.param('id')) as {id:string}|null;
     if (!row) return c.json({error:'PDF not found.'},404);

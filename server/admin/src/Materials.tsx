@@ -5,6 +5,7 @@ import { Button, TextField, Field, Pick, Spinner, Empty, Modal, useStudio } from
 type Buyer = { id: string; email: string; reference: string; gateway?: string }
 export function Materials() {
   const { api, busy, run, notify, confirm, data } = useStudio()
+  const [rename, selectPDF] = useState<{ id: string; original: string; title: string }>()
   const [catalog, set] = useState<Catalog>(),
     [error, fail] = useState(''),
     [batch, choose] = useState(''),
@@ -127,32 +128,78 @@ export function Materials() {
                   {new Date(m.createdAt).toLocaleDateString()}
                 </p>
               </div>
-              {data.role === 'Super Admin' && <Button
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  if (
-                    await confirm(
-                      'Unpublish ' + m.title + '?',
-                      'Paid offline copies may still open for up to 24 hours.',
-                      'Unpublish',
+              {data.role === 'Super Admin' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => selectPDF({ id: m.id, original: m.title, title: m.title })}
+                >
+                  Rename
+                </Button>
+              )}
+              {data.role === 'Super Admin' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    if (
+                      await confirm(
+                        'Unpublish ' + m.title + '?',
+                        'Paid offline copies may still open for up to 24 hours.',
+                        'Unpublish',
+                      )
                     )
-                  )
-                    run(async () => {
-                      await api('materials/' + encodeURIComponent(m.id), 'DELETE')
-                      refresh()
-                      notify('PDF unpublished')
-                    })
-                }}
-              >
-                Unpublish
-              </Button>}
+                      run(async () => {
+                        await api('materials/' + encodeURIComponent(m.id), 'DELETE')
+                        refresh()
+                        notify('PDF unpublished')
+                      })
+                  }}
+                >
+                  Unpublish
+                </Button>
+              )}
             </div>
           ))}
+          {rename && (
+            <Modal
+              title="Rename PDF"
+              description="The batch, subject and student access stay the same."
+              close={() => selectPDF(undefined)}
+              footer={
+                <Button
+                  disabled={busy || !rename.title.trim() || rename.title.trim() === rename.original}
+                  onClick={() =>
+                    run(async () => {
+                      await api('materials/' + encodeURIComponent(rename.id), 'PATCH', {
+                        title: rename.title,
+                        original: rename.original,
+                      })
+                      selectPDF(undefined)
+                      refresh()
+                      notify('PDF renamed')
+                    })
+                  }
+                >
+                  Save title
+                </Button>
+              }
+            >
+              <TextField
+                label="PDF title"
+                value={rename.title}
+                maxLength={120}
+                change={(title) => selectPDF({ ...rename, title })}
+              />
+            </Modal>
+          )}
           {!items.length && <Empty title="No PDFs in this subject" />}
         </section>
         {batch !== 'sprint-free' ? (
-          data.role === 'Super Admin' && <Access key={batch} batch={batch} revision={revision} refresh={refresh} />
+          data.role === 'Super Admin' && (
+            <Access key={batch} batch={batch} revision={revision} refresh={refresh} />
+          )
         ) : (
           <aside className="surface">
             <h2>Free batch</h2>
@@ -220,8 +267,8 @@ function Access({ batch, revision, refresh }: { batch: string; revision: number;
         <TextField label="Student email" value={email} type="email" change={address} required />
         <TextField label="Payment reference" value={reference} change={ref} required />
         <label className="rowline">
-          <input type="checkbox" required checked={verified} onChange={(e) => check(e.target.checked)} />
-          I verified payment for this batch
+          <input type="checkbox" required checked={verified} onChange={(e) => check(e.target.checked)} />I
+          verified payment for this batch
         </label>
         <Button disabled={busy || !verified}>Approve access</Button>
       </form>

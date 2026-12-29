@@ -118,7 +118,7 @@ export const DEFAULT_TAXONOMY: TaxonomyRecord[] = [
     subtitle: 'Medical Entrance',
     daysLeft: 128,
     learners: '21.8L',
-    subExams: ['UG'],
+    subExams: ['UG', 'PG', 'MDS', 'SS'],
     stages: ['Full Syllabus', 'Class 11', 'Class 12'],
     sortOrder: 2,
   },
@@ -126,26 +126,68 @@ export const DEFAULT_TAXONOMY: TaxonomyRecord[] = [
     id: 'ssc',
     short: 'SSC',
     name: 'SSC Exams',
-    subtitle: 'CGL · CHSL · MTS · CPO · GD',
+    subtitle: 'CGL · CHSL · MTS · CPO · GD · Steno · JE',
     daysLeft: 72,
     learners: '18.5L',
-    subExams: ['CGL', 'CHSL', 'MTS', 'CPO', 'GD', 'Steno'],
-    stages: ['Tier 1', 'Tier 2'],
+    subExams: ['CGL', 'CHSL', 'MTS', 'CPO', 'GD', 'Steno', 'JE', 'Selection Post', 'JHT'],
+    stages: ['Tier 1', 'Tier 2', 'Paper 1', 'Paper 2'],
     sortOrder: 3,
   },
   {
     id: 'upsc',
     short: 'UPSC',
     name: 'UPSC CSE',
-    subtitle: 'Prelims & Mains',
+    subtitle: 'CSE · CDS · CAPF · NDA · EPFO · ESE',
     daysLeft: 151,
     learners: '9.4L',
-    subExams: ['CSE', 'CDS', 'CAPF'],
+    subExams: ['CSE', 'CDS', 'CAPF', 'NDA', 'EPFO', 'ESE', 'IFoS', 'CMS'],
     stages: ['Prelims GS', 'CSAT', 'Mains'],
     sortOrder: 4,
   },
-  {id:'banking',short:'Banking',name:'Banking',subtitle:'Sectional practice',daysLeft:90,learners:'',subExams:['IBPS PO'],stages:['Prelims'],sortOrder:5},
-  {id:'railway',short:'Railway',name:'Railway',subtitle:'Computer based practice',daysLeft:90,learners:'',subExams:['NTPC'],stages:['CBT 1'],sortOrder:6},
+  {
+    id: 'banking',
+    short: 'Banking',
+    name: 'Banking',
+    subtitle: 'IBPS · SBI · RBI · NABARD',
+    daysLeft: 90,
+    learners: '',
+    subExams: ['IBPS PO', 'IBPS Clerk', 'IBPS RRB', 'IBPS SO', 'SBI PO', 'SBI Clerk', 'SBI SO', 'RBI Grade B', 'RBI Assistant', 'NABARD'],
+    stages: ['Prelims', 'Mains'],
+    sortOrder: 5,
+  },
+  {
+    id: 'railway',
+    short: 'Railway',
+    name: 'Railway',
+    subtitle: 'NTPC · Group D · ALP · RPF · JE',
+    daysLeft: 90,
+    learners: '',
+    subExams: ['NTPC', 'Group D', 'ALP', 'Technician', 'JE', 'RPF SI', 'RPF Constable', 'Paramedical'],
+    stages: ['CBT 1', 'CBT 2'],
+    sortOrder: 6,
+  },
+  {
+    id: 'teaching',
+    short: 'Teaching',
+    name: 'Teaching Exams',
+    subtitle: 'CTET · TET · KVS · NVS · DSSSB · NET',
+    daysLeft: 95,
+    learners: '',
+    subExams: ['CTET', 'UPTET', 'REET', 'HTET', 'Super TET', 'KVS', 'NVS', 'DSSSB', 'EMRS', 'UGC NET'],
+    stages: ['Paper 1', 'Paper 2'],
+    sortOrder: 7,
+  },
+  {
+    id: 'school',
+    short: 'Class 8–12',
+    name: 'Class 8–12 & Boards',
+    subtitle: 'CBSE · ICSE · State Boards · Olympiad',
+    daysLeft: 60,
+    learners: '',
+    subExams: ['Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'CBSE', 'ICSE', 'State Boards', 'NTSE', 'Olympiad'],
+    stages: ['Boards', 'Foundation', 'Pre-Board'],
+    sortOrder: 8,
+  },
 ];
 
 export const COHORTS = DEFAULT_TAXONOMY.map((t) => ({
@@ -226,6 +268,58 @@ if (!await getKv('simulator_categories_v1',false)) {
       .run(t.id,t.short,t.name,t.subtitle,t.daysLeft,t.learners,JSON.stringify(t.subExams),JSON.stringify(t.stages),t.sortOrder);
   }
   await setKv('simulator_categories_v1',true);
+}
+
+// Populate comprehensive sub-exams & stages for built-in exam categories once, merging with any admin additions.
+if (!await getKv('exam_subexams_v2', false)) {
+  for (const t of DEFAULT_TAXONOMY) {
+    const existing = await db
+      .query('SELECT subtitle, sub_exams, stages FROM exam_taxonomy WHERE id = ?')
+      .get(t.id) as { subtitle: string; sub_exams: string; stages: string } | null;
+    if (!existing) {
+      await db
+        .query('INSERT OR IGNORE INTO exam_taxonomy (id,short,name,subtitle,days_left,learners,sub_exams,stages,sort_order) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(t.id, t.short, t.name, t.subtitle, t.daysLeft, t.learners, JSON.stringify(t.subExams), JSON.stringify(t.stages), t.sortOrder);
+      continue;
+    }
+    let curSubs: string[] = [];
+    let curStages: string[] = [];
+    try {
+      const parsed = JSON.parse(existing.sub_exams);
+      if (Array.isArray(parsed)) curSubs = parsed.map((x) => String(x));
+    } catch {}
+    try {
+      const parsed = JSON.parse(existing.stages);
+      if (Array.isArray(parsed)) curStages = parsed.map((x) => String(x));
+    } catch {}
+    const mergedSubs = [...new Set([...curSubs, ...t.subExams])].slice(0, 20);
+    const mergedStages = [...new Set([...curStages, ...t.stages])].slice(0, 12);
+    await db
+      .query('UPDATE exam_taxonomy SET subtitle = ?, sub_exams = ?, stages = ? WHERE id = ?')
+      .run(t.subtitle, JSON.stringify(mergedSubs), JSON.stringify(mergedStages), t.id);
+  }
+  await setKv('exam_subexams_v2', true);
+}
+
+// Add Class 8–12 (school & boards) category once without modifying other admin edits.
+if (!await getKv('exam_school_v3', false)) {
+  const school = DEFAULT_TAXONOMY.find((t) => t.id === 'school');
+  if (school) {
+    await db
+      .query('INSERT OR IGNORE INTO exam_taxonomy (id,short,name,subtitle,days_left,learners,sub_exams,stages,sort_order) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(
+        school.id,
+        school.short,
+        school.name,
+        school.subtitle,
+        school.daysLeft,
+        school.learners,
+        JSON.stringify(school.subExams),
+        JSON.stringify(school.stages),
+        school.sortOrder,
+      );
+  }
+  await setKv('exam_school_v3', true);
 }
 
 export async function getKv<T>(key: string, fallback: T): Promise<T> {

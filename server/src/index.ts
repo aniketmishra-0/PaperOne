@@ -1,4 +1,7 @@
-import students from './students';
+import { readScans, ScanBusy } from './scanText';
+import { approveQuestion, reviewProblem } from './questionReview';
+import students, { adminPassRoutes, getStudentIdFromCookie, getStudentPass, hasStudentSession } from './students';
+import { getOneAiUsed, incrementOneAiUsed } from './aiQuota';
 import { layoutRoutes, studentLayout } from './layout';
 import { cloud, storagePending } from './database';
 import { scheduleBackups } from './backup';
@@ -10,7 +13,7 @@ import boards from './standings';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { exceedsLimit, htmlResponse, latency, requestAI, trace } from './operations';
-import { basename, join } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import {
   DEFAULT_ANNOUNCEMENT,
   DEFAULT_POLICY,
@@ -25,7 +28,7 @@ const publicDir = join(import.meta.dir, '..', 'public');
 const ALLOWED_CATS = new Set(['live', 'full', 'sectional', 'pyq']);
 const ADMIN_PIN = adminPin();
 if (cloud) {
-  for (const model of [process.env.OPENROUTER_MODEL, process.env.OPENROUTER_VISION_MODEL]) {
+  for (const model of [process.env.OPENROUTER_MODEL, process.env.OPENROUTER_VISION_MODEL, process.env.OPENROUTER_VERIFY_MODEL]) {
     if (model && model !== 'openrouter/free' && !model.endsWith(':free')) throw Error('Use a free OneAI model.');
   }
   if (!storagePending) scheduleBackups();
@@ -82,10 +85,30 @@ if (storagePending) {
   });
 }
 app.route('/api/admin/layout',layoutRoutes(isAuthorizedAdmin));
+app.route('/api/admin/pass',adminPassRoutes(isAuthorizedAdmin));
 app.get('/api/layout',async c=>{ c.header('Cache-Control','no-store'); return c.json(await studentLayout()); });
 app.route('/',boards);
 app.route('/api/payments',payments);
 app.route('/api/materials',materialRoutes(isAuthorizedAdmin));
+app.post('/api/admin/scan-text', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const body = await parseJsonObject(c);
+  const question = body?.question ?? '', solution = body?.solution ?? '', count = Number(body?.count);
+  if (!Number.isInteger(count) || count < 2 || count > 6 || (!question && !solution) ||
+      typeof question !== 'string' || typeof solution !== 'string' ||
+      [question,solution].some(s=>s && (s.length>5600000 || !/^data:image\/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(s)))) {
+    return c.json({error:'Expected local question or solution scans.'},400);
+  }
+  try { return c.json(await readScans(question,solution,count)); }
+  catch (e) {
+    if (e instanceof ScanBusy) {
+      if (e.seconds) c.header('Retry-After', String(e.seconds));
+      return c.json({error:e.seconds?'OneAI is busy.':'OneAI daily scan limit reached.',retrySeconds:e.seconds},429);
+    }
+    return c.json({error:'Scan reading unavailable. Original images retained.'},503);
+  }
+});
+
 app.post('/api/admin/check', c => studioRole(c) ? c.json({ok:true,role:studioRole(c)}) : c.json({error:'Invalid PIN'},401));
 
 app.onError((err, c) => {
@@ -205,6 +228,30 @@ app.get('/api/bootstrap', async (c) => {
     daysLeft: t.daysLeft,
     learners: t.learners,
   }));
+  if(c.req.query('view')==='catalog'){
+    const listings=tests.flatMap(test=>{
+      if(!test)return [];
+      const {
+        id,title,description,cat,exam,examId,mins,durationMinutes,tag,unlockAt,isPro,
+        seriesTitle,categorySection,template,mode,language,syllabus,displayOrder,optionalSections
+      }=test;
+      const questions=Array.isArray(test.questions)?test.questions:Array.isArray(test.qs)?test.qs:[];
+      const topics=[...new Set(questions.flatMap(q=>[q?.subject||q?.subj,q?.chapter])
+        .filter(v=>typeof v==='string'&&v.length>0))];
+      const counts=new Map<string,number>();
+      for(const q of questions){
+        const name=String(q?.subject||q?.subj||'General');
+        counts.set(name,(counts.get(name)||0)+1);
+      }
+      return [{id,title,description,cat,exam,examId,mins,durationMinutes,tag,unlockAt,isPro,topics,
+        seriesTitle,categorySection,template,mode,language,syllabus,
+        displayOrder:typeof displayOrder==='number'?displayOrder:Number(displayOrder)||0,
+        optionalSections:Array.isArray(optionalSections)?optionalSections:[],
+        marks:test.totalMarks??test.marks,diff:test.difficulty??test.level,
+        subjectCounts:Object.fromEntries(counts),questionCount:questions.length}];
+    });
+    return c.json({taxonomy,announcement,tests:listings,presentation});
+  }
   return c.json({ cohorts, taxonomy, announcement, policy, tests, presentation });
 });
 
@@ -225,7 +272,7 @@ app.post('/api/upload', async (c) => {
     return c.json({ error: 'Image too large (max 4 MB)' }, 413);
   }
   const safeName = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  await storeFile(safeName, 'image/'+(ext==='jpg'?'jpeg':ext), bytes, ['Question Images']);
+  await storeFile(safeName, 'image/'+(ext==='jpg'?'jpeg':ext), bytes, [body.purpose==='website'?'Website Images':'Question Images']);
   return c.json({ ok: true, filename: safeName, url: `/uploads/${safeName}` }, 201);
 });
 
@@ -271,6 +318,15 @@ app.get('/api/tests', async (c) => {
   return c.json({ tests: rows.map((r) => safeParsePayload(r.payload)).filter(Boolean) });
 });
 
+app.post('/api/admin/approve-question', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const body = await parseJsonObject(c);
+  if (body?.confirmed !== true) return c.json({error:'Confirm the question and answer key first.'},400);
+  const receipt = await approveQuestion(body.question);
+  if (!receipt) return c.json({error:'Check the question, distinct choices, marks and answer key.'},400);
+  return c.json({receipt});
+});
+
 app.post('/api/tests', async (c) => {
   if (!isAuthorizedAdmin(c)) return c.json({ error: 'Unauthorized: invalid admin PIN' }, 401);
   const body = await parseJsonObject(c);
@@ -296,6 +352,11 @@ app.post('/api/tests', async (c) => {
   const description = body.description ?? body.desc ?? '';
   if (typeof description !== 'string' || description.length > 2000)
     return c.json({ error: 'Use up to 2,000 characters for the description.' }, 400);
+  const version=body._editVersion;
+  delete body._editVersion;
+  const problem = await reviewProblem(body);
+  if (problem) return c.json({error:problem},422);
+  delete body._approvals;
   const payload = {
     ...body,
     description: description.trim(),
@@ -318,6 +379,15 @@ app.post('/api/tests', async (c) => {
     title,
     isCustom: true,
   };
+  if(version!==undefined){
+    const row=await db.query('SELECT payload FROM published_tests WHERE id=?').get(id);
+    if(!row||typeof version!=='string'||Bun.CryptoHasher.hash('sha256',JSON.stringify(safeParsePayload(String(row.payload))),'hex')!==version)
+      return c.json({error:'This test changed or was deleted. Refresh the catalog before editing.'},409);
+    const result=await db.query('UPDATE published_tests SET exam=?,sub_exam=?,tier=?,level=?,series_id=?,series_title=?,shift_tag=?,year_tag=?,is_pro=?,unlock_at=?,cat=?,title=?,payload=? WHERE id=? AND payload=?')
+      .run(exam,subExam,tier,level,seriesId,seriesTitle,shiftTag,yearTag,isPro?1:0,unlockAt,cat,title,JSON.stringify(payload),id,String(row.payload));
+    if(!result.changes)return c.json({error:'Another editor published first. Refresh the catalog.'},409);
+    return c.json({ok:true,test:payload});
+  }
   await db.query(
     `INSERT INTO published_tests
        (id, exam, sub_exam, tier, level, series_id, series_title, shift_tag, year_tag, is_pro, unlock_at, cat, title, payload, created_at)
@@ -473,11 +543,33 @@ app.post('/api/doubts', async (c) => {
 });
 
 // ---------- AI TUTOR (OpenRouter proxy — key stays safely on server) ----------
+async function checkOneAiQuota(c: Context) {
+  const studentId = await getStudentIdFromCookie(c);
+  const pass = await getStudentPass(studentId);
+  const limit = pass.oneAiDaily;
+  const key =
+    studentId || 'guest:' + (c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'local');
+  const used = getOneAiUsed(key);
+  return { pass, key, used, limit, exceeded: limit >= 0 && used >= limit };
+}
+function oneAiLimitResponse(c: Context, q: Awaited<ReturnType<typeof checkOneAiQuota>>) {
+  return c.json({
+    error: q.pass.plan === 'free'
+      ? `Daily OneAI limit (${q.limit}/day) reached on Free Plan. Upgrade to Pass Pro (50/day) or Pass Pro Max (Unlimited).`
+      : `Daily OneAI limit (${q.limit}/day) reached on Pass Pro. Upgrade to Pass Pro Max for Unlimited OneAI.`,
+    upgradeRequired: true,
+    plan: q.pass.plan,
+    used: q.used,
+    limit: q.limit,
+  }, 429);
+}
 app.post('/api/ai/chat', async (c) => {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     return c.json({ error: 'OPENROUTER_API_KEY is not configured on the server.' }, 503);
   }
+  const quota = await checkOneAiQuota(c);
+  if (quota.exceeded) return oneAiLimitResponse(c, quota);
   const body = await parseJsonObject(c);
   if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
 
@@ -498,13 +590,15 @@ app.post('/api/ai/chat', async (c) => {
     }))
     .filter((m) => m.content.length > 0);
 
-  if (messages.length === 0) {
-    return c.json({ error: 'At least one message is required.' }, 400);
-  }
-
   const images=body.images??[];
   if(!Array.isArray(images)||images.length>6||images.some(v=>typeof v!=='string'||v.length>5600000||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(v))) {
     return c.json({error:'Unsupported question images.'},400);
+  }
+  if (messages.length === 0 && images.length > 0) {
+    messages.push({ role: 'user', content: 'Solve this question image step-by-step with exact formulas.' });
+  }
+  if (messages.length === 0) {
+    return c.json({ error: 'At least one message is required.' }, 400);
   }
   const finalMessage=messages[messages.length-1];
   const input=images.length?[
@@ -556,7 +650,13 @@ app.post('/api/ai/chat', async (c) => {
         };
         const reply = data.choices?.[0]?.message?.content?.trim();
         if (reply) {
-          return c.json({ ok: true, reply, model: data.model || attempt.model });
+          const nextUsed = incrementOneAiUsed(quota.key);
+          return c.json({
+            ok: true,
+            reply,
+            model: data.model || attempt.model,
+            quota: { plan: quota.pass.plan, used: nextUsed, limit: quota.limit },
+          });
         }
         continue;
       }
@@ -579,8 +679,11 @@ app.post('/api/ai/chat', async (c) => {
 app.post('/api/ai/stream', async (c) => {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return c.json({ error: 'OPENROUTER_API_KEY not configured.' }, 503);
+  const quota = await checkOneAiQuota(c);
+  if (quota.exceeded) return oneAiLimitResponse(c, quota);
   const body = await parseJsonObject(c);
   if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
+  incrementOneAiUsed(quota.key);
 
   const rawMessages = Array.isArray(body.messages) ? body.messages : [];
   const exam = String(body.exam || 'JEE').trim().slice(0, 40);
@@ -846,9 +949,43 @@ for (const [asset, type] of Object.entries({
 app.get('/paperone.png', () => new Response(Bun.file(join(publicDir, 'paperone.png')), {
   headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
 }));
-app.get('/', c => htmlResponse(c, join(publicDir, 'index.html')));
-app.get('/privacy', c => htmlResponse(c, join(publicDir, 'privacy.html')));
-app.get('/study', c => htmlResponse(c, join(publicDir, 'study.html')));
+// Serve the Next export on the same origin as login, study sync and the reader.
+const siteDir=join(publicDir,'site');
+const nextFiles=new Set(new Bun.Glob('**/*').scanSync({cwd:siteDir,onlyFiles:true}));
+for(const file of nextFiles){
+  if(!file.endsWith('.html')||file==='404.html'||file==='500.html')continue;
+  const route=file==='index.html'?'/':'/'+file.slice(0,-5);
+  app.get(route,async c=>{
+    const tab = c.req.query('tab') || (route === '/study' ? 'home' : route.split('/')[2]);
+    const personal = (route === '/study' || route.startsWith('/study/')) &&
+      (route === '/study/home' || route === '/study/profile' || tab === 'home' || tab === 'profile' || c.req.query('cohort') === '1');
+    if (personal || !c.req.query('preview')) {
+      const signedIn = await hasStudentSession(c);
+      if (personal && !signedIn) {
+        c.header('Cache-Control', 'private, no-store');
+        return c.redirect('/study/account', 302);
+      }
+      if (!signedIn || c.req.query('preview')) return htmlResponse(c, join(siteDir,file));
+      if(route==='/'||route==='/exams'||route.startsWith('/exams/'))return c.redirect('/study/home',302);
+      if(route==='/batches'||route.startsWith('/batches/'))return c.redirect('/study/batches',302);
+      if(route==='/test-series'||route.startsWith('/test-series/')||route==='/free-tests'||route==='/previous-papers')return c.redirect('/study/tests',302);
+    }
+    return htmlResponse(c,join(siteDir,file));
+  });
+}
+app.get('/client-assets.js',()=>new Response(Bun.file(join(siteDir,'client-assets.js')),
+  {headers:{'Content-Type':'text/javascript','Cache-Control':'no-cache'}}));
+const siteNextDir=resolve(siteDir,'_next');
+app.get('/_next/*',async c=>{
+  let file:string;
+  try {file=decodeURIComponent(c.req.path.slice(1))}catch{return c.notFound()}
+  if(!file.startsWith('_next/')||!/\.(js|json|css|woff2)$/.test(file))return c.notFound();
+  const full=resolve(siteDir,file);
+  if(!full.startsWith(siteNextDir+sep))return c.notFound();
+  const asset=Bun.file(full);
+  if(!(await asset.exists()))return c.notFound();
+  return new Response(asset,{headers:{'Cache-Control':'public,max-age=31536000,immutable'}});
+});
 app.get('/milestone/:name', c => {
   const name=c.req.param('name');
   if(!/^[qs](?:0[1-9]|1[0-9]|20)\.png$/.test(name))return c.notFound();
@@ -856,7 +993,19 @@ app.get('/milestone/:name', c => {
     'Content-Type':'image/png','Cache-Control':'public,max-age=86400'
   }});
 });
-for (const asset of ['studio.css','studio.js','student-sync.js','student-layout.js','study-data.js','explore.js','explore.css','study-utilities.css']) {
+// Legacy /study/oneai route removed in favor of the floating OneAI assistant.
+app.get('/study/oneai', (c) => {
+  const exam = c.req.query('exam');
+  const params = new URLSearchParams({ open: 'oneai' });
+  if (exam) params.set('exam', exam);
+  return c.redirect('/study/home?' + params.toString(), 302);
+});
+// Redirect /practice on the public website to /library (keeping optional ?tab=... params).
+app.get('/practice', (c) => {
+  const url = new URL(c.req.url);
+  return c.redirect('/library' + url.search, 302);
+});
+for (const asset of ['studio.css','studio.js','student-sync.js','student-layout.js','study-data.js','study-engine.js','study.css','oneai-widget.js','oneai-widget.css','explore.css','study-utilities.css']) {
   app.get('/'+asset, () => new Response(Bun.file(join(publicDir,asset)), {headers:{
     'Content-Type': asset.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
     'Cache-Control': 'no-cache',
@@ -874,5 +1023,7 @@ console.log(`  • API Health      : http://localhost:${port}/api/health`);
 export default {
   hostname: '0.0.0.0',
   port,
+  // Scan comparison can wait up to 12s in the queue and 90s for both models.
+  idleTimeout: 120,
   fetch: app.fetch,
 };

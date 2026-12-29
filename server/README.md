@@ -10,9 +10,11 @@ Serves:
 
 ## Student web
 
-The Flutter application in `../lib` and the browser client in `student/src` and `public/study.html` run independently. Both load PaperAdmin publications through `/api/bootstrap` and request PDFs from `/api/materials`. Content includes exam groups, test descriptions and questions, announcements, exam policies and layout changes. Use the App builder for batch names, visibility, order and home cards. Layout sections control the learning workspace. The public catalog uses its own responsive page structure. Reload the web page or pull down on the mobile home screen to refresh.
+The Flutter application in `../lib` and the Next.js site in `student/pages` and `student/src` run independently. Both load PaperAdmin publications through `/api/bootstrap` and request PDFs from `/api/materials`. Content includes exam groups, test descriptions and questions, announcements, exam policies and layout changes. Use the App builder for batch names, visibility, order and home cards. Layout sections control the learning workspace. The public catalog uses its own responsive page structure. Reload the web page or pull down on the mobile home screen to refresh.
 
 From the repository root, run `dart tool/student_catalog.dart` after changing Flutter's bundled sample catalog. This generates `server/public/study-data.js` and the Milestone images. Run `bun run student:build` from `server/` after editing the web code. Include the built assets under `public/` in deployments. PaperAdmin publications take effect on the next sync without a rebuild.
+
+The student build requires Node.js and Bun. Next.js exports the public site and study routes to `public/site`. Hono serves the HTML, hashed chunks and APIs on one origin. Restart the server after rebuilding to reload the asset list. The study pages own the React shell, navigation and lesson plan. Existing exams, reader, purchase and sync handlers load from the public study scripts. The public catalog requests `/api/bootstrap?view=catalog` for listings without downloading questions. Legacy study deep links still work.
 
 The public homepage uses `student/src/main.tsx`, `student/src/Students.tsx` and `public/explore.css`. The monochrome student illustration and six exam icons are generated artwork in `public/students.webp` and `public/exams.webp`. The icons use a 3 × 2 grid in the order of `artIds`. Manrope is served locally under the license at `/manrope-license.txt`.
 
@@ -29,6 +31,32 @@ Run `bun test` in `server/` and `flutter test` at the project root to test sessi
 ## PaperAdmin
 
 Open `/admin` and sign in with the admin password. In **Create test**, write the title and student description, then use **Questions** to type questions or import a file. Open **Review** to check the answers and publish. Drafts are stored in IndexedDB on this device and browser. Signing out keeps the draft. Use **Reset draft** to clear it before leaving a shared device.
+
+### Importing scanned papers
+
+In **Create test → Questions & Upload**, select the Excel workbook and image ZIP together. For typed questions use the standard template or supply the Milestone question, options and solution columns directly. Numbered images also work with an answers.csv file.
+
+Super Admin can enable **OneAI · Convert scans to editable text on import** once per browser. This sends eligible scans to two independent vision models via OpenRouter. Only enable it for material you can share with both providers. Configure `OPENROUTER_API_KEY` and optionally set `OPENROUTER_VISION_MODEL` and `OPENROUTER_VERIFY_MODEL` to distinct explicit model IDs. Cloud mode requires free models. The server checks the returned identities and caches successful readings per model, scan content and choice count. Student visits never trigger transcription.
+
+Only matching text is inserted. A difference in the stem or any ordered option retains the question scan. Solutions are compared separately. Missing model results, visual material and unclear scans keep their images. If the service is busy, reopen the draft and use **Convert remaining scans**. Keep the workbook and ZIP until the draft is published.
+
+In **Review → Verification dashboard**, filter by **Differences**, **Original images** or **Pending**. Compare the original, ordered choices, units, symbols, solution and spreadsheet key. The models transcribe the scans and do not solve the question. Even matching text can be wrong. **Edit question** or restore the original scan as needed. Approve each question individually, including manual questions and image fallbacks. Approval uploads the images and saves a receipt in the local draft. Changing a reviewed question, key or marks requires fresh approval. Reopening an already published paper for a full edit or clone also requires fresh approval.
+
+Both web and Flutter publication require a Super Admin review via `POST /api/admin/approve-question` with `{question, confirmed: true}` for each exact question. Pass the returned receipts in question order as `_approvals` to `POST /api/tests`. The server checks all receipts before writing, rejects divergent mobile/web payloads and removes receipts from published data. Description-only edits do not replace questions.
+
+### Website editor
+
+The Flutter app, student website and PaperAdmin have separate UI code. The website and PaperAdmin use the API on their own origin. Flutter uses `SOFTPREP_API_URL` or the server saved on the device. Connect them to the same server to share published data. A local database and the production database are independent.
+
+The homepage defaults to the grid mosaic, statistics, OneAI advisor and three shortcuts. Reorder the four available shortcut links to select which three appear. The Flutter home screen keeps its own shortcut list.
+
+Open `/admin?edit=1` as Super Admin or use **Website editor** in PaperAdmin. Select a section in the preview or sidebar. Edit English and Hindi text, buttons, hero and benefits artwork, shortcuts, FAQ, sign-in copy and library headings. Use the arrows and eye controls for homepage order and visibility. The preview supports phone, desktop, light and dark views. Drafts stay in this browser until you publish or discard. Uploading an image transfers the file immediately, but students see the replacement after publication.
+
+**Folders** opens directly at `/admin?edit=1#folders`. Choose **New folder**, enter a title, then open it to add subfolders, notes, batches, tests, PDF references or internal links. Choose **Add content → Batch PDF** to link an existing file or upload one for a selected batch and subject. Confirming **Publish PDF** immediately publishes the document to that batch. The folder link appears when you publish the website. Names and note bodies appear publicly on the website. Use an access-controlled batch PDF for paid material. These folders organize website content and do not move Google Drive files. Up to 200 items share the layout's 512 KB request limit. Move or remove children before deleting a folder.
+
+Check the preview before choosing **Publish website**. Publishing shares a revision with App builder. Refresh after another administrator publishes, keeping a copy of any unfinished text. Use the catalog management screens for exam records, fees and test questions.
+
+**Test library → Edit test** updates a published single-choice test in place after checking the original version. Use **Batch PDFs → Rename** to correct a document title without reuploading it.
 
 **Test library → Edit description** updates the student catalog without changing test IDs or questions. The card shows two lines and the exam details screen shows the full description. The limit is 2,000 characters. Devices see edits on the next sync. To update a downloaded copy, save it again while online.
 

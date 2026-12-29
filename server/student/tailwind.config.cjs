@@ -1,1 +1,1 @@
-module.exports = { content: ['../public/study.html', '../public/student-layout.js','../public/student-sync.js'] }
+module.exports = { content: ['./pages/**/*.tsx','./src/Study*.tsx','../public/study-engine.js','../public/student-layout.js','../public/student-sync.js'] }

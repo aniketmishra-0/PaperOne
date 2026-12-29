@@ -845,6 +845,17 @@ class AppState extends ChangeNotifier {
       unlockAt: unlockAt,
       sectionalMinutes: sectionalMinutes,
       subjectCutoffs: subjectCutoffs,
+      categorySection: (raw['categorySection'] ?? '').toString().trim(),
+      template: (raw['template'] ?? '').toString().trim(),
+      mode: (raw['mode'] ?? '').toString().trim(),
+      language: (raw['language'] ?? '').toString().trim(),
+      syllabus: (raw['syllabus'] ?? '').toString().trim(),
+      displayOrder: (raw['displayOrder'] is num)
+          ? (raw['displayOrder'] as num).toInt()
+          : int.tryParse((raw['displayOrder'] ?? '0').toString()) ?? 0,
+      optionalSections: (raw['optionalSections'] is List)
+          ? (raw['optionalSections'] as List).map((e) => e.toString()).toList()
+          : const [],
       category: cat,
       durationMinutes:
           (raw['durationMinutes'] as num?)?.toInt() ??
@@ -1726,9 +1737,46 @@ class AppState extends ChangeNotifier {
   Future<bool> publishAdminTest(
     MockTest test, {
     required String adminPin,
+    required Future<bool> Function(int, Question) confirmQuestion,
   }) async {
-    _customTests.insert(0, test);
-    notifyListeners();
+    final questions = test.questions
+        .map(
+          (q) => {
+            'id': q.id,
+            'subject': q.subject,
+            'type': q.type.name,
+            'text': q.text,
+            if (q.textHi != null) 'textHi': q.textHi,
+            'options': q.options,
+            if (q.optionsHi != null) 'optionsHi': q.optionsHi,
+            'correctIndex': q.correctIndex,
+            if (q.correctIndices != null)
+              'correctIndices': q.correctIndices,
+            if (q.numericAnswer != null) 'numericAnswer': q.numericAnswer,
+            if (q.imageUrl != null) 'imageUrl': q.imageUrl,
+            if (q.optionImageUrls != null)
+              'optionImageUrls': q.optionImageUrls,
+            if (q.explanationImageUrl != null)
+              'explanationImageUrl': q.explanationImageUrl,
+            'topperSeconds': q.topperSeconds,
+            'explanation': q.explanation,
+            'marks': q.marks,
+            'negativeMarks': q.negativeMarks,
+          },
+        )
+        .toList();
+    final receipts = <String>[];
+    for (var i = 0; i < questions.length; i++) {
+      if (!await confirmQuestion(i, test.questions[i])) return false;
+      final approval = await _api.postJson(
+        '/api/admin/approve-question',
+        {'question': questions[i], 'confirmed': true},
+        headers: {'x-admin-pin': adminPin},
+      );
+      final receipt = approval.data?['receipt'];
+      if (approval.status != 200 || receipt is! String) return false;
+      receipts.add(receipt);
+    }
     final catToken = switch (test.category) {
       TestCategory.live => 'live',
       TestCategory.pyq => 'pyq',
@@ -1759,36 +1807,13 @@ class AppState extends ChangeNotifier {
         'difficulty': test.difficulty,
         'attemptsLabel': 'Published via Admin',
         'syllabusTag': test.syllabusTag,
-        'questions': test.questions
-            .map(
-              (q) => {
-                'id': q.id,
-                'subject': q.subject,
-                'type': q.type.name,
-                'text': q.text,
-                if (q.textHi != null) 'textHi': q.textHi,
-                'options': q.options,
-                if (q.optionsHi != null) 'optionsHi': q.optionsHi,
-                'correctIndex': q.correctIndex,
-                if (q.correctIndices != null)
-                  'correctIndices': q.correctIndices,
-                if (q.numericAnswer != null) 'numericAnswer': q.numericAnswer,
-                if (q.imageUrl != null) 'imageUrl': q.imageUrl,
-                if (q.optionImageUrls != null)
-                  'optionImageUrls': q.optionImageUrls,
-                if (q.explanationImageUrl != null)
-                  'explanationImageUrl': q.explanationImageUrl,
-                'topperSeconds': q.topperSeconds,
-                'explanation': q.explanation,
-                'marks': q.marks,
-                'negativeMarks': q.negativeMarks,
-              },
-            )
-            .toList(),
+        'questions': questions,
+        '_approvals': receipts,
       },
       headers: {'x-admin-pin': adminPin},
     );
     if (res.status >= 200 && res.status < 300) {
+      _customTests.insert(0, test);
       _serverOnline = true;
       notifyListeners();
       return true;

@@ -7,6 +7,11 @@ import 'package:softprep/data/mock_data.dart';
 import 'package:softprep/data/milestone_test_02.dart';
 import 'package:softprep/models/edtech_models.dart';
 
+// Website transcriptions are keyed by stable question ID, never the shuffled position.
+// The original scans and Flutter answer key stay authoritative.
+final webText = jsonDecode(File('tool/milestone_02_web.json').readAsStringSync())
+    as Map<String, dynamic>;
+
 Map<String, Object?> paper(MockTest t) => {
   'id': t.id,
   'title': t.title,
@@ -46,8 +51,14 @@ Map<String, Object?> paper(MockTest t) => {
         if (q.correctIndices != null) 'correctIndices': q.correctIndices,
         if (q.textHi != null) 'textHi': q.textHi,
         if (q.optionsHi != null) 'optionsHi': q.optionsHi,
-        if (q.imageUrl != null) 'img': media(q.imageUrl!),
-        if (q.explanationImageUrl != null)
+        if (webText.containsKey(q.id))
+          'sourceImage': media(q.imageUrl!)
+        else if (q.imageUrl != null)
+          'img': media(q.imageUrl!),
+        if (webText.containsKey(q.id)) ...{
+          'sourceSolution': media(q.explanationImageUrl!),
+          ...webText[q.id] as Map<String, dynamic>,
+        } else if (q.explanationImageUrl != null)
           'expImg': media(q.explanationImageUrl!),
       },
   ],

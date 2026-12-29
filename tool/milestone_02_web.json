@@ -1,0 +1,112 @@
+{
+  "milestone-test-02-q01": {
+    "q": "In △PQR, ∠R = ∠P, QR = 4 cm and PR = 5 cm. What is the length of PQ?",
+    "opts": ["4 cm", "5 cm", "2 cm", "2.5 cm"],
+    "exp": "Equal angles in a triangle have equal opposite sides.\nPQ is opposite ∠R and QR is opposite ∠P.\nTherefore PQ = QR = 4 cm."
+  },
+  "milestone-test-02-q02": {
+    "q": "In △ABC, AB = AC and ∠B = 50°. Find ∠C.",
+    "opts": ["40°", "50°", "80°", "130°"],
+    "exp": "AB and AC are the equal sides of an isosceles triangle.\nThe opposite angles are equal, so ∠C = ∠B = 50°."
+  },
+  "milestone-test-02-q03": {
+    "q": "In the figure, ∠ACD = 120° and ∠ABC = 40°. Find ∠BAC.",
+    "figure": [18, 96, 158, 140, 501, 382],
+    "figureAlt": "Triangle ABC with BC extended through C to D.",
+    "opts": ["80°", "60°", "50°", "40°"],
+    "exp": "∠ACD is an exterior angle of △ABC. It equals the sum of the two opposite interior angles.\n120° = ∠BAC + 40°\n∠BAC = 120° − 40° = 80°."
+  },
+  "milestone-test-02-q04": {
+    "q": "The differences between the semiperimeter of △ABC and its three sides are 8 cm, 7 cm and 9 cm. Find the semiperimeter s.",
+    "opts": ["10 cm", "24 cm", "15 cm", "30 cm"],
+    "exp": "Add the given differences. (s − a) + (s − b) + (s − c) = 8 + 7 + 9 = 24 cm.\nSince a + b + c = 2s, the left side is 3s − 2s = s.\nThe semiperimeter is 24 cm."
+  },
+  "milestone-test-02-q05": {
+    "q": "An isosceles triangle has a base of 2 cm and equal sides of 4 cm each. Find its area.",
+    "opts": ["√15 cm²", "√(15/2) cm²", "2√15 cm²", "4√15 cm²"],
+    "exp": "The altitude bisects the 2 cm base into two 1 cm segments.\nBy Pythagoras, h = √(4² − 1²) = √15 cm.\nArea = ½ × 2 × √15 = √15 cm²."
+  },
+  "milestone-test-02-q06": {
+    "q": "The sides of a triangle are 56 cm, 60 cm and 52 cm. Find its area.",
+    "opts": ["1211 cm²", "1422 cm²", "1344 cm²", "1392 cm²"],
+    "exp": "The semiperimeter is s = (56 + 60 + 52) / 2 = 84 cm.\nBy Heron’s formula, area = √[s(s − a)(s − b)(s − c)].\nArea = √(84 × 28 × 24 × 32) = 1344 cm²."
+  },
+  "milestone-test-02-q07": {
+    "q": "Two angles and the included side of one triangle are equal to the corresponding two angles and included side of another triangle. Which congruence rule applies?",
+    "opts": ["SSS", "ASA", "SAS", "None of the above"],
+    "exp": "The given side lies between the two known angles.\nThe matching elements are angle, side and angle, in that order. This is the ASA rule."
+  },
+  "milestone-test-02-q08": {
+    "q": "In the figure, O is the midpoint of AB. If ∠ACO = ∠BDO, which angle equals ∠OAC?",
+    "figure": [15, 91, 171, 118, 501, 364],
+    "figureAlt": "Lines AB and CD intersect at O. AC and BD join the opposite ends.",
+    "opts": ["∠OCA", "∠ODB", "∠OBD", "∠BOD"],
+    "exp": "AO = OB because O is the midpoint of AB.\n∠ACO = ∠BDO is given, and ∠AOC = ∠BOD because they are vertically opposite angles.\nTherefore △AOC ≅ △BOD by AAS.\nCorresponding angles are equal, so ∠OAC = ∠OBD."
+  },
+  "milestone-test-02-q09": {
+    "q": "If △ABC ≅ △DEF, which of the following is true?",
+    "opts": ["AB = DE, BC = EF, AC = DF", "AB = DF, BC = EF, ∠A = ∠D", "AB = DE, ∠A = ∠F, ∠B = ∠E", "BC = DE, ∠A = ∠D, ∠C = ∠F"],
+    "exp": "The order of the vertices gives A ↔ D, B ↔ E and C ↔ F.\nMatching each pair of endpoints gives AB = DE, BC = EF and AC = DF."
+  },
+  "milestone-test-02-q10": {
+    "q": "Find the area of an equilateral triangle with side 2√3 cm.",
+    "opts": ["5.196 cm²", "0.866 cm²", "3.496 cm²", "1.732 cm²"],
+    "exp": "For an equilateral triangle, area = (√3 / 4) × a².\nSubstitute a = 2√3 cm. Its square is 12 cm².\nArea = 3√3 cm² ≈ 5.196 cm²."
+  },
+  "milestone-test-02-q11": {
+    "q": "An isosceles triangle has perimeter 30 cm and equal sides of 12 cm each. Find its area.",
+    "opts": ["2√7 cm²", "4√11 cm²", "9√15 cm²", "28 cm²"],
+    "exp": "Base = 30 − 2 × 12 = 6 cm. The altitude divides this base into two equal parts.\nHeight = √(12² − 3²) = √135 = 3√15 cm.\nArea = ½ × 6 × 3√15 = 9√15 cm²."
+  },
+  "milestone-test-02-q12": {
+    "q": "A triangular side wall of a slide in a park is painted with the message “KEEP THE PARK GREEN AND CLEAN”. Its sides measure 15 m, 11 m and 6 m. Find the painted area.",
+    "figure": [22, 123, 444, 178, 501, 461],
+    "figureAlt": "Triangular wall with a 15 m base and sloping sides of 11 m and 6 m.",
+    "opts": ["20√2 m²", "10√2 m²", "20√3 m²", "20√5 m²"],
+    "exp": "Semiperimeter s = (15 + 11 + 6) / 2 = 16 m.\nBy Heron’s formula, area = √(16 × 1 × 5 × 10).\nThe painted area is √800 = 20√2 m²."
+  },
+  "milestone-test-02-q13": {
+    "q": "If △XYZ ≅ △RST by SSS, which statement is true?",
+    "opts": ["∠X = ∠S", "YZ = RS", "XZ = RT", "XY = ST"],
+    "exp": "The corresponding vertices are X ↔ R, Y ↔ S and Z ↔ T.\nThe side joining X and Z corresponds to the side joining R and T. Therefore XZ = RT."
+  },
+  "milestone-test-02-q14": {
+    "q": "In the figure, AC = AE, AB = AD and ∠BAD = ∠EAC. Which pair of lengths is equal?",
+    "figure": [0, 84, 268, 148, 501, 383],
+    "figureAlt": "B, D and C lie on one line. Segments AC and DE cross inside the figure.",
+    "opts": ["BD = CE", "BD = DE", "BC = CE", "BC = DE"],
+    "exp": "Add the common angle ∠DAC to the equal angles ∠BAD and ∠EAC. This gives ∠BAC = ∠DAE.\nAB = AD and AC = AE, so △ABC ≅ △ADE by SAS.\nThe corresponding sides BC and DE are equal."
+  },
+  "milestone-test-02-q15": {
+    "q": "If AB = QR, BC = PR and CA = PQ, which congruence statement is correct?",
+    "opts": ["△ABC ≅ △PQR", "△CBA ≅ △PRQ", "△BAC ≅ △RPQ", "△PQR ≅ △BCA"],
+    "exp": "AB and BC meet at B. Their corresponding sides QR and PR meet at R, so B ↔ R.\nThe other vertices match as C ↔ P and A ↔ Q.\nIn the order C, B, A the corresponding triangle is P, R, Q. Thus △CBA ≅ △PRQ."
+  },
+  "milestone-test-02-q16": {
+    "q": "A triangle has sides of length 56 cm, 60 cm and 52 cm. What is its area?",
+    "opts": ["1322 cm²", "1311 cm²", "1344 cm²", "1392 cm²"],
+    "exp": "The perimeter is 168 cm, so s = 84 cm.\nThe three differences s − a, s − b and s − c are 28, 24 and 32 cm.\nHeron’s formula gives √(84 × 28 × 24 × 32) = 1344 cm²."
+  },
+  "milestone-test-02-q17": {
+    "q": "Two sides of a triangle are 18 cm and 10 cm. If its perimeter is 42 cm, find the area.",
+    "opts": ["40 cm²", "21√11 cm²", "8√15 cm²", "232 cm²"],
+    "exp": "The third side is 42 − 18 − 10 = 14 cm.\nThe semiperimeter is 21 cm.\nArea = √(21 × 3 × 11 × 7) = √(441 × 11) = 21√11 cm²."
+  },
+  "milestone-test-02-q18": {
+    "q": "Which expression gives Heron’s formula for the area of a triangle with sides a, b and c and semiperimeter s?",
+    "opts": ["√[s(s + a)(s − b)(s − c)]", "√[s(s + a)(s + b)(s + c)]", "√[s(s − a)(s − b)(s − c)]", "√[s(s × a)(s × b)(s × c)]"],
+    "exp": "First calculate s = (a + b + c) / 2.\nMultiply s by the three differences s − a, s − b and s − c.\nThe square root of that product gives the area in square units."
+  },
+  "milestone-test-02-q19": {
+    "q": "In the figure, which congruence criterion proves that △ABC ≅ △DEF?",
+    "figure": [2, 91, 327, 139, 501, 371],
+    "figureAlt": "AB and DE share a single tick, BC and EF share two ticks, and angles B and E have equal arc markings.",
+    "opts": ["SSS", "ASA", "SAS", "RHS"],
+    "exp": "The matching marks show AB = DE and BC = EF.\n∠ABC and ∠DEF are equal and lie between those pairs of sides.\nTwo sides and the included angle give SAS congruence."
+  },
+  "milestone-test-02-q20": {
+    "q": "The sides of a triangular board are 6 cm, 8 cm and 10 cm. What is the cost of painting it at 9 paise per cm²?",
+    "opts": ["₹2", "₹2.16", "₹2.48", "₹3"],
+    "exp": "Since 6² + 8² = 10², this is a right triangle.\nArea = ½ × 6 × 8 = 24 cm².\nCost = 24 × 9 = 216 paise = ₹2.16."
+  }
+}

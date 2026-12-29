@@ -18,6 +18,7 @@ import {
   Monitor,
   Newspaper,
   PanelsTopLeft,
+  Globe,
   RefreshCw,
   ShieldCheck,
   Sun,
@@ -44,6 +45,7 @@ import { client, errorText, load, scheduled, count, type Data, type Api } from '
 import { Library, Rules, Reports, Exams } from './Manage'
 import { Materials } from './Materials'
 import { Create } from './Create'
+import { Website } from './Website'
 import { Builder } from './Builder'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './components/ui/dialog'
 const nav = {
@@ -52,6 +54,7 @@ const nav = {
   library: ['Test library', BookOpen],
   materials: ['Batch PDFs', FileText],
   layout: ['App builder', PanelsTopLeft],
+  website: ['Website editor', Globe],
   exams: ['Exam categories', GraduationCap],
   rules: ['Proctoring', ShieldCheck],
   reports: ['Reports & news', Newspaper],
@@ -120,9 +123,7 @@ function Login({ start }: { start: (s: Session) => void }) {
             <Artwork />
           </div>
           <div className="relative">
-            <div className="text-xs font-semibold tracking-widest text-white/70 mb-3">
-              ADMIN WORKSPACE
-            </div>
+            <div className="text-xs font-semibold tracking-widest text-white/70 mb-3">ADMIN WORKSPACE</div>
             <div className="tracking-tight text-3xl font-semibold">
               Set the paper.
               <br />
@@ -234,9 +235,7 @@ function Overview() {
             </span>
             <span className="flex-1">
               <span className="hidden sm:block text-xs font-medium text-muted-foreground">{title}</span>
-              <span className="sm:hidden block text-xs text-muted-foreground">
-                {title.split(' ')[0]}
-              </span>
+              <span className="sm:hidden block text-xs text-muted-foreground">{title.split(' ')[0]}</span>
               <b className="text-[26px] tracking-tight">{n}</b>
             </span>
             <ArrowUpRight size={15} className="text-muted-foreground" />
@@ -259,6 +258,12 @@ function Overview() {
         </div>
         <section className="surface !p-5">
           <h2 className="mb-2 px-2">Quick actions</h2>
+          <LinkRow
+            title="Edit student website"
+            page="website"
+            icon={<Globe size={18} />}
+            sub="Homepage, languages and live preview"
+          />
           <LinkRow
             title="Customize the app"
             page="layout"
@@ -314,9 +319,12 @@ function QuickSearch({ close }: { close: () => void }) {
   const [q, type] = useState('')
   const text = q.toLowerCase().trim()
   const links = pagesFor(data.role).filter((id) => nav[id][0].toLowerCase().includes(text))
-  const matches = data.role !== 'Super Admin' ? [] : data.tests
-    .filter((p) => [p.title, p.exam, p.seriesTitle].join(' ').toLowerCase().includes(text))
-    .slice(0, 8)
+  const matches =
+    data.role !== 'Super Admin'
+      ? []
+      : data.tests
+          .filter((p) => [p.title, p.exam, p.seriesTitle].join(' ').toLowerCase().includes(text))
+          .slice(0, 8)
   return (
     <Modal title="Find a page or test" description="Search by exam, title or workspace." close={close}>
       <Input
@@ -367,7 +375,7 @@ type Confirmation = { title: string; detail: string; action: string; resolve: (a
 function Workspace({ session: { api, initial }, logout }: { session: Session; logout: () => void }) {
   const theme = useTheme()
   const [data, setData] = useState(initial),
-    [page, setPage] = useState<Page>(pagesFor(initial.role)[0]),
+    [page, setPage] = useState<Page>(initial.role==='Super Admin'&&new URLSearchParams(location.search).has('edit')?'website':pagesFor(initial.role)[0]),
     [mobile, menu] = useState(false),
     [message, notify] = useState(''),
     [busy, setBusy] = useState(false),
@@ -417,6 +425,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
     setFilter(filter)
     setQuery(query)
     menu(false)
+    if(page==='website'&&id!=='website')history.replaceState(null,'','/admin')
     setPage(id)
     window.scrollTo(0, 0)
   }
@@ -465,16 +474,19 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
   )
   return (
     <Context.Provider value={{ api, data, patch, go, notify, confirm, run, busy }}>
-      <aside className="sidebar">{links}</aside>
+      <aside className="sidebar" inert={page==='website'}>{links}</aside>
       <Dialog open={mobile} onOpenChange={menu}>
-        <DialogContent className="inset-y-0 left-0 translate-x-0 translate-y-0 flex flex-col max-w-[290px] rounded-none overflow-auto p-4 pt-7">
+        <DialogContent
+          className="inset-y-0 left-0 translate-x-0 translate-y-0 flex flex-col max-w-[290px] rounded-none overflow-auto p-4 pt-7 border-0"
+          style={{ background: 'var(--sidebar-bg)', color: 'var(--sidebar-fg)' }}
+        >
           <DialogTitle className="sr-only">Navigation</DialogTitle>
           <DialogDescription className="sr-only">Choose a workspace</DialogDescription>
-          {links}
+          <div className="sidebar !flex !static !w-auto !h-auto !p-0 !shadow-none !bg-transparent">{links}</div>
         </DialogContent>
       </Dialog>
-      <div className="lg:ml-[234px]">
-        <header className="flex gap-2 justify-between items-center py-4 border-b px-4 md:px-9">
+      <div className="lg:ml-[252px]">
+        <header className="admin-topbar" inert={page==='website'}>
           <div className="rowline">
             <Button
               className="lg:hidden"
@@ -488,12 +500,18 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
             <span className="hidden lg:flex rowline text-muted-foreground text-sm">
               PaperOne <ChevronRight size={14} />
             </span>
-            <b className="font-semibold text-sm">{nav[page][0]}</b>
+            <b className="font-semibold text-sm">
+              {page === 'create' && initialQuery
+                ? initialQuery.startsWith('clone:')
+                  ? 'Clone test'
+                  : 'Edit test'
+                : nav[page][0]}
+            </b>
           </div>
           <div className="rowline !gap-1 sm:!gap-3">
             <Button
               variant="outline"
-              className="hidden md:flex text-muted-foreground font-medium"
+              className="hidden md:flex text-muted-foreground font-medium rounded-full"
               aria-label="Find a page or test"
               disabled={busy}
               onClick={() => find(true)}
@@ -503,8 +521,9 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
             </Button>
             <Button
               disabled={busy}
-              variant="ghost"
-              size="icon"
+              variant="outline"
+              size="sm"
+              className="rounded-full"
               title="Refresh overview and catalog"
               aria-label="Refresh catalog"
               onClick={() =>
@@ -514,23 +533,34 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
                 })
               }
             >
-              {busy ? <Spinner /> : <RefreshCw />}
+              {busy ? <Spinner /> : <RefreshCw size={15} />}
+              <span className="hidden sm:inline">Refresh</span>
             </Button>
             {theme}
           </div>
         </header>
-        <main className="max-w-[1450px] mx-auto p-4 md:p-8 xl:p-10 pb-28">
-          {page !== 'overview' && <h1 className="mb-6">{nav[page][0]}</h1>}
+        <main className="max-w-[1480px] mx-auto p-4 md:p-7 xl:p-8 pb-28">
+          {page !== 'overview' && (
+            <h1 className="mb-5">
+              {page === 'create' && initialQuery
+                ? initialQuery.startsWith('clone:')
+                  ? 'Clone test'
+                  : 'Edit test'
+                : nav[page][0]}
+            </h1>
+          )}
           {page === 'overview' ? (
             <Overview />
           ) : page === 'create' ? (
-            <Create />
+            <Create key={initialQuery} testId={initialQuery} />
           ) : page === 'library' ? (
             <Library
               key={initialFilter + initialQuery}
               initialFilter={initialFilter}
               initialQuery={initialQuery}
             />
+          ) : page === 'website' ? (
+            <Website />
           ) : page === 'layout' ? (
             <Builder />
           ) : page === 'materials' ? (

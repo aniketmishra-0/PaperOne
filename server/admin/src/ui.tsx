@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dialog'
 export { Button, Input, Textarea, Switch, Label }
 export type Page =
-  'overview' | 'create' | 'library' | 'layout' | 'materials' | 'rules' | 'reports' | 'exams'
+  'overview' | 'website' | 'create' | 'library' | 'layout' | 'materials' | 'rules' | 'reports' | 'exams'
 type Studio = {
   data: Data
   api: Api

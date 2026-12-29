@@ -80,6 +80,9 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
     final info = [
       t.yearTag,
       t.shiftTag,
+      if (t.template.isNotEmpty && t.template != 'Standard') t.template,
+      if (t.language.isNotEmpty) t.language,
+      if (t.mode.isNotEmpty && t.mode != 'ONLINE') t.mode,
       t.difficulty,
     ].where((s) => s.isNotEmpty).join('  ·  ');
     Widget rule(IconData icon, String label) => Padding(
@@ -383,7 +386,9 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
                         for (final entry in subjects.entries) ...[
                           Divider(height: 1, color: p.divider),
                           row(
-                            entry.key,
+                            t.optionalSections.contains(entry.key)
+                                ? '${entry.key} (${hi ? "वैकल्पिक" : "Optional"})'
+                                : entry.key,
                             '${entry.value.length}',
                             formatMarks(
                               entry.value.fold<double>(
@@ -412,6 +417,16 @@ class _TestBriefingScreenState extends State<TestBriefingScreen> {
                           ),
                       ]),
                       const SizedBox(height: 18),
+                      if (t.syllabus.isNotEmpty) ...[
+                        section(hi ? 'सिलेबस' : 'Syllabus', [
+                          const SizedBox(height: 8),
+                          Text(
+                            t.syllabus,
+                            style: theme.bodySmall?.copyWith(height: 1.5),
+                          ),
+                        ]),
+                        const SizedBox(height: 18),
+                      ],
                       section(hi ? 'अंक योजना' : 'Marking scheme', [
                         for (final scheme in schemes) ...[
                           const SizedBox(height: 14),
