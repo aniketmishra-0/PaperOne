@@ -227,7 +227,7 @@ def main():
             save(state)
         else:
             for key in optional_keys:
-                if key not in values:
+                if local.get(key) == "":
                     api.delete_space_secret(repo_id=repo, key=key)
             for key, value in values.items():
                 api.add_space_secret(repo_id=repo, key=key, value=value)
