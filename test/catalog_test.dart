@@ -40,8 +40,8 @@ void main() {
     final state = AppState()..selectExam('jee');
     final batch = MockData.batches.firstWhere((b) => b.id == 'lakshya-jee');
     final papers = state.catalogTests.where((t) => t.examId == batch.examId).toList();
-    state.addCustomTest(MockTest(
-      id: 'personal-drill',
+    final drill = MockTest(
+      id: 'gen-12345',
       title: 'My drill',
       examId: batch.examId,
       category: TestCategory.sectional,
@@ -52,7 +52,10 @@ void main() {
       syllabusTag: '',
       questions: [papers.first.questions.first],
       isCustom: true,
-    ));
+    );
+    state.keepOffline(drill);
+    expect(state.batchPapers(batch.examId).map((t) => t.id), isNot(contains(drill.id)));
+    state.addCustomTest(drill);
     await render(tester, state, BatchDetailScreen(batch: batch));
     await tester.ensureVisible(find.text('Physics'));
     await tester.tap(find.text('Physics'));

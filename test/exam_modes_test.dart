@@ -120,6 +120,7 @@ void main() {
     final restored = AppState();
     await Future<void>.delayed(Duration.zero);
     expect(restored.downloaded(original), isTrue);
+    expect(restored.batchPapers('jee').map((test) => test.id), contains(original.id));
     final q = restored.allTests
         .firstWhere((p) => p.id == original.id)
         .questions
