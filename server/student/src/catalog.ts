@@ -16,8 +16,9 @@ type Batch = {
   price: number
   free: boolean
   language: string
-  lectures: unknown[]
+  lectures: { ch: string; title: string }[]
 }
+type Topic = { chapter?: string; subject?: string; subj?: string }
 type Paper = {
   id: string
   title: string
@@ -26,8 +27,9 @@ type Paper = {
   mins: number
   durationMinutes?: number
   questionCount?: number
-  qs?: unknown[]
-  questions?: unknown[]
+  qs?: Topic[]
+  questions?: Topic[]
+  topics?: string[]
   description?: string
   tag?: string
   cat: string
@@ -90,6 +92,11 @@ export function cached() {
     return null
   }
 }
+function paperTopics(paper: Paper) {
+  const names = (paper.questions || paper.qs || []).flatMap((q) => [q.subject || q.subj, q.chapter])
+  return [...new Set(names.filter((name): name is string => !!name))]
+}
+
 export async function sync(signal: AbortSignal) {
   const response = await fetch('/api/bootstrap', { cache: 'no-store', signal })
   if (!response.ok) throw Error()
@@ -101,6 +108,7 @@ export async function sync(signal: AbortSignal) {
     ...value,
     tests: value.tests.map((t) => ({
       ...t,
+      topics: paperTopics(t),
       questions: undefined,
       questionCount: (t.questions || t.qs || []).length,
       qs: undefined,
@@ -144,6 +152,7 @@ export function catalog(data: Boot | null) {
           title: row?.title || t.title,
           featured: !!row?.featured,
           count,
+          topics: t.topics || paperTopics(t),
         },
       ]
     })

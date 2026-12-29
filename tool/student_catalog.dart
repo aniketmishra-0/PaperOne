@@ -102,6 +102,7 @@ void main() {
             for (final l in b.lectures)
               {
                 'id': l.id,
+                'subject': l.subject,
                 'ch': l.chapter,
                 'title': l.title,
                 'dur': l.duration,

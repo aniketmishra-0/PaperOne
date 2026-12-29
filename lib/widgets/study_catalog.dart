@@ -375,8 +375,8 @@ class BatchOverview extends StatelessWidget {
               const SizedBox(height: 17),
               StudyMetrics([
                 ('${batch.lectures.length}', hi ? 'लेक्चर' : 'Lectures'),
-                ('${batch.dppCount}', 'DPPs'),
-                ('${batch.testCount}', hi ? 'टेस्ट' : 'Tests'),
+                ('${batch.lectures.where((l) => l.hasDpp).length}', 'DPPs'),
+                ('${app.testsForExam(batch.examId).length}', hi ? 'टेस्ट' : 'Tests'),
               ]),
               const SizedBox(height: 16),
               if (enrolled) ...[

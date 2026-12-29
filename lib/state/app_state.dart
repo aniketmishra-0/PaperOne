@@ -588,6 +588,9 @@ class AppState extends ChangeNotifier {
   List<MockTest> get catalogTests =>
       layout.tests(allTests, savedTestSession?['testId']?.toString());
 
+  Iterable<MockTest> testsForExam(String examId) =>
+      catalogTests.where((test) => test.examId == examId);
+
   Future<void> refreshLayout() async {
     final origin = serverUrl;
     final next = StudentLayout.parse(await _api.getJson('/api/layout'));

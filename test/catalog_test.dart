@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:softprep/data/mock_data.dart';
 import 'package:softprep/models/edtech_models.dart';
+import 'package:softprep/screens/batch_detail_screen.dart';
 import 'package:softprep/screens/batches_screen.dart';
 import 'package:softprep/screens/mock_test_screen.dart';
 import 'package:softprep/screens/test_briefing_screen.dart';
@@ -32,6 +33,27 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Batch filters update progress and Tests shows the listed exam papers', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 4000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = AppState()..selectExam('jee');
+    final batch = MockData.batches.firstWhere((b) => b.id == 'lakshya-jee');
+    await render(tester, state, BatchDetailScreen(batch: batch));
+    await tester.ensureVisible(find.text('Physics'));
+    await tester.tap(find.text('Physics'));
+    await tester.pumpAndSettle();
+    expect(find.text('1/2 classes complete'), findsOneWidget);
+    expect(find.text('Electrostatics'), findsOneWidget);
+    final tests = find.text('Tests').last;
+    await tester.ensureVisible(tests);
+    await tester.tap(tests);
+    await tester.pumpAndSettle();
+    final papers = state.catalogTests.where((t) => t.examId == batch.examId);
+    expect(papers, isNotEmpty);
+    expect(find.byType(ExamPaperCard), findsNWidgets(papers.length));
+    expect(find.text('${papers.length}'), findsWidgets);
+  });
 
   testWidgets('Paid batches require verification after search and cannot self-enroll', (
     tester,

@@ -27,6 +27,7 @@ class Lecture {
     required this.id,
     required this.title,
     required this.duration,
+    required this.subject,
     required this.chapter,
     required this.faculty,
     required this.hasDpp,
@@ -38,6 +39,7 @@ class Lecture {
   final String id;
   final String title;
   final String duration;
+  final String subject;
   final String chapter;
   final String faculty;
   final bool hasDpp;
