@@ -76,24 +76,25 @@ export async function htmlResponse(c: Context, path: string) {
   }
 }
 
-let failures = 0;
-let retryAt = 0;
+const breakers = new Map<string, {failures: number; retryAt: number}>();
 
 // Count upstream outages only. Validation and other client errors don't trip the breaker.
-export async function requestAI(options: RequestInit) {
-  if (Date.now() < retryAt) return new Response(null, {status:503});
+export async function requestAI(model: string, options: RequestInit) {
+  const breaker = breakers.get(model) ?? {failures: 0, retryAt: 0};
+  breakers.set(model, breaker);
+  if (Date.now() < breaker.retryAt) return new Response(null, {status:503});
   try {
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', options);
-    if (response.status >= 500) failures++;
-    else failures = 0;
+    if (response.status >= 500) breaker.failures++;
+    else breaker.failures = 0;
     return response;
   } catch (error) {
-    failures++;
+    breaker.failures++;
     throw error;
   } finally {
-    if (failures >= 5) {
-      retryAt = Date.now() + 30000;
-      failures = 0;
+    if (breaker.failures >= 5) {
+      breaker.retryAt = Date.now() + 30000;
+      breaker.failures = 0;
     }
   }
 }

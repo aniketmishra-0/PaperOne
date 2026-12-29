@@ -537,7 +537,7 @@ app.post('/api/ai/chat', async (c) => {
         payload.reasoning = { effort: 'none' };
       }
 
-      const response = await requestAI({
+      const response = await requestAI(attempt.model, {
         method: 'POST',
         signal: AbortSignal.timeout(attempt.timeoutMs),
         headers: {
@@ -605,7 +605,7 @@ app.post('/api/ai/stream', async (c) => {
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
   const systemPrompt = `You are OneAI, the study assistant in PaperOne for Indian competitive exams (${exam}). Give clear, fast, concise step-by-step answers with exact formulas. Use short bullet points.`;
 
-  const upstream = await requestAI({
+  const upstream = await requestAI(model, {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
     headers: {
@@ -656,7 +656,7 @@ Output ONLY a raw JSON array (no markdown fences) where each item has:
 {"subject":"string","topic":"string","front":"short question","formula":"key formula/rule","back":"1-sentence intuition"}`;
 
   try {
-    const response = await requestAI({
+    const response = await requestAI(model, {
       method: 'POST',
       signal: AbortSignal.timeout(15000),
       headers: {
@@ -745,7 +745,7 @@ Return ONLY a valid JSON array (no markdown fences, no commentary) where each it
         ],
       };
       if (attempt.noReasoning) payload.reasoning = { effort: 'none' };
-      const response = await requestAI({
+      const response = await requestAI(attempt.model, {
         method: 'POST',
         signal: AbortSignal.timeout(14000),
         headers: {
