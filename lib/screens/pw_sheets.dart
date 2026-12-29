@@ -1,6 +1,7 @@
 import '../widgets/batch_pdf_shelf.dart';
 import 'pdf_reader_screen.dart';
 import 'dart:async';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import '../data/mock_data.dart';
 import '../state/app_state.dart';

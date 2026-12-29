@@ -2,6 +2,7 @@ import '../widgets/layout_cards.dart';
 import '../widgets/batch_pdf_shelf.dart';
 import 'pdf_reader_screen.dart';
 import 'dart:math' as math;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../data/mock_data.dart';
