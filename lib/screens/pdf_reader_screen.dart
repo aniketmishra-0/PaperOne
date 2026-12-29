@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../services/batch_pdfs.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -122,7 +123,9 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
           ? await pdf.PdfDocument.openData(widget.bytes!)
           : file == null
           ? await pdf.PdfDocument.openAsset(source)
-          : await pdf.PdfDocument.openData(await file.readAsBytes());
+          : kIsWeb
+          ? await pdf.PdfDocument.openData(await file.readAsBytes())
+          : await pdf.PdfDocument.openFile(file.path);
       if (!mounted || doc.pagesCount == 0) {
         await doc.close();
         if (mounted) setState(() => _failed = true);
