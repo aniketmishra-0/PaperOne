@@ -514,6 +514,15 @@ test('Website publication validates folders, artwork and sections before updatin
   expect(published.revision).toBe(revision+1);
 });
 
+test('Local Vision requires complete, ordered labels and preserves math signs',async()=>{
+  const {splitVisionText}=await import('./src/localVision')
+  expect(splitVisionText('What is 2 + 2?\n(A)3 (B)4 (C)5 (D)6','2 + 2 = 4',4))
+    .toEqual({question:'What is 2 + 2?',options:['3','4','5','6'],solution:'2 + 2 = 4'})
+  expect(splitVisionText('x²\nA. −1.2\nB. +1.2','',2).options).toEqual(['−1.2','+1.2'])
+  for(const bad of ['A. 1 C. 3 B. 2 D. 4','A. 1 B. 2 C. 3','A. 1 A. 2 C. 3 D. 4','1 2 3 4'])
+    expect(splitVisionText('Question\n'+bad,'Solution',4)).toEqual({question:'',options:[],solution:'Solution'})
+})
+
 test('PaperAdmin caches both independent readings and rejects ambiguous or reordered options',async()=>{
   const original=globalThis.fetch
   const {compareReadings,validateReading}=await import('./src/scanText')
@@ -547,6 +556,10 @@ test('PaperAdmin caches both independent readings and rejects ambiguous or reord
       expect(compareReadings(base,second,true,true)).toMatchObject({question:'',options:[],solution:'Step one'})
     }
     expect(compareReadings(base,{...base,solution:'Step two'},true,true)).toMatchObject({...base,solution:''})
+    const math={...base,solution:'3 + 2 = 5'}
+    expect(compareReadings(math,{...base,solution:'3+2=5'},true,true).solution).toBe(math.solution)
+    for(const solution of ['3−2=5','3+2=6','3+2=5.0','3 2=5'])
+      expect(compareReadings(math,{...base,solution},true,true).solution).toBe('')
     process.env.OPENROUTER_VERIFY_MODEL='test/one'
     expect((await scan(image)).status).toBe(503)
     process.env.OPENROUTER_VERIFY_MODEL='test/bad'
@@ -556,6 +569,55 @@ test('PaperAdmin caches both independent readings and rejects ambiguous or reord
     globalThis.fetch=original
     for(const [i,k] of ['OPENROUTER_VISION_MODEL','OPENROUTER_VERIFY_MODEL'].entries()){
       if(saved[i]) process.env[k]=saved[i]
+      else delete process.env[k]
+    }
+  }
+})
+
+test('Scan cooldown honours seconds, HTTP dates and exponential backoff', async()=>{
+  const {retryDelay}=await import('./src/scanText')
+  const now=Date.UTC(2026,11,30)
+  expect(retryDelay('140',now,0)).toBe(140000)
+  expect(retryDelay(new Date(now+170000).toUTCString(),now,0)).toBe(170000)
+  expect(retryDelay('invalid',now,1)).toBe(120000)
+  expect(retryDelay(null,now,9)).toBe(900000)
+})
+
+test('OneAI switches to independent server readers on 429 and avoids repeated provider calls', async()=>{
+  const {spyOn}=await import('bun:test')
+  const local=await import('./src/localVision')
+  const reader=spyOn(local,'readLocalVision').mockImplementation(async (_,__,___,model)=>({
+    question:'Choose a value', options:['1','2','3','4'],
+    solution:model===local.localReaders[0]?'First reading':'Different reading',
+  }))
+  const original=globalThis.fetch
+  const saved={...process.env}
+  const models=['test/throttled-a','test/throttled-b']
+  process.env.OPENROUTER_VISION_MODEL=models[0]
+  process.env.OPENROUTER_VERIFY_MODEL=models[1]
+  let calls=0
+  globalThis.fetch=(async()=>{
+    calls++
+    return Response.json({error:{message:'daily limit reached'}},{status:429,headers:{'Retry-After':'300'}})
+  }) as typeof fetch
+  try {
+    for (const [i,localOnly] of [true,false,false].entries()){
+      const image='data:image/png;base64,'+Buffer.from('scan-'+i).toString('base64')
+      const res=await server.fetch(new Request('http://localhost/api/admin/scan-text',{
+        method:'POST',headers:{'content-type':'application/json','x-admin-pin':process.env.ADMIN_PIN!},
+        body:JSON.stringify({question:image,solution:image,count:4,localOnly}),
+      }))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({question:'Choose a value',options:['1','2','3','4'],
+        solution:'',reasons:['Solutions differ'],models:local.localReaders,...(localOnly?{}:{fallback:true})})
+      expect(calls).toBe(localOnly?0:2)
+    }
+    expect(reader).toHaveBeenCalledTimes(6)
+  } finally {
+    reader.mockRestore()
+    globalThis.fetch=original
+    for(const k of ['OPENROUTER_VISION_MODEL','OPENROUTER_VERIFY_MODEL']){
+      if(saved[k]) process.env[k]=saved[k]
       else delete process.env[k]
     }
   }

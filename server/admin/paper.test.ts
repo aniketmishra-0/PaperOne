@@ -175,3 +175,18 @@ test('protect diagram scans and flag inconsistent perimeter values for review', 
   expect(measurementConflict(prefix+'14 cm.')).toBe(false)
   expect(measurementConflict(prefix+'140 mm.')).toBe(false)
 })
+
+test('A busy provider does not interrupt later rows or replace unverified images',async()=>{
+  const img='data:image/png;base64,abcd'
+  const scanned={...question('Maths'),img,opts:[...'ABCD'],ans:2}
+  let calls=0
+  const api=(async (_path:string,_method:string,body:any)=>{
+    if(!body.localOnly) throw Error('Expected local readers')
+    if(++calls<=3) throw Object.assign(Error('busy'),{retrySeconds:300})
+    return {question:'Verified',options:['One','Two','Three','Four'],solution:'',models:['x','y'],reasons:[]}
+  }) as Api
+  const result=await readPaper(Array.from({length:4},()=>({...scanned})),api,()=>{},true)
+  expect(calls).toBe(4)
+  for(const q of result.rows.slice(0,3)) expect(q).toMatchObject(scanned)
+  expect(result.rows[3]).toMatchObject({q:'Verified',ans:2,sourceImage:img,img:null})
+})

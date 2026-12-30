@@ -1,12 +1,25 @@
 import { createHash } from 'node:crypto'
 import { getKv, setKv } from './db'
 import { requestAI } from './operations'
+import { localModel, localReaders, readLocalVision } from './localVision'
 
 type Reading = { question: string; options: string[]; solution: string }
-export class ScanBusy extends Error {
-  constructor(public seconds: number) {
-    super('OneAI scan limit reached')
-  }
+// Keep provider outages out of the batch loop. Cache hits never consume quota.
+class UnexpectedModel extends Error {}
+const cooling = new Map<string, {until: number; strikes: number}>()
+export function retryDelay(header: string | null, now: number, strikes: number) {
+  const deadline = header && !/^\d+(?:\.\d+)?$/.test(header)
+    ? Date.parse(header) - now : Number(header) * 1000
+  return Math.max(Number.isFinite(deadline) ? deadline : 0, Math.min(900000, 60000 * 2 ** strikes))
+}
+
+function pause(model: string, header: string | null = null, daily = false) {
+  const now = Date.now()
+  const prior = cooling.get(model)
+  const strikes = prior?.strikes ?? 0
+  const tomorrow = new Date(now).setUTCHours(24, 0, 0, 0)
+  const until = Math.max(prior?.until || 0, now + retryDelay(header, now, strikes), daily ? tomorrow : 0)
+  cooling.set(model, {until, strikes: Math.min(strikes + 1, 5)})
 }
 const nextScanAt = new Map<string, number>()
 const inFlight = new Map<string, Promise<Reading>>()
@@ -60,6 +73,8 @@ function normalize(s: string) {
     .trim()
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+/g, ' ')
+    // OCR often omits spaces around arithmetic operators. Never join separate numbers.
+    .replace(/(\d) *([+−=×÷]) *(?=\d)/g, '$1$2')
 }
 function identity(model: string) {
   return model
@@ -79,6 +94,12 @@ async function readModel(model: string, question: string, solution: string, coun
   const current = inFlight.get(key)
   if (current) return current
   const read = async () => {
+    if (localReaders.includes(model)) {
+      const raw = await readLocalVision(question, solution, count, model)
+      const reading = validateReading(JSON.stringify(raw), count)
+      if (reading.question || reading.solution) await setKv(key, reading)
+      return reading
+    }
     const apiKey = process.env.OPENROUTER_API_KEY?.trim()
     if (!apiKey) throw Error('unavailable')
     const content = []
@@ -98,12 +119,14 @@ async function readModel(model: string, question: string, solution: string, coun
     // Space out uncached calls. Free vision endpoints can reject rapid sequential uploads.
     const start = Math.max(Date.now(), nextScanAt.get(model) || 0)
     const wait = start - Date.now()
-    if (wait > 12000) throw new ScanBusy(12)
+    const blocked = () => (cooling.get(model)?.until || 0) > Date.now()
+    if (blocked() || wait > 12000) throw Error('Use local reader')
     nextScanAt.set(model, start + 6200)
     if (wait) await Bun.sleep(wait)
+    if (blocked()) throw Error('Use local reader')
     const response = await requestAI(model, {
       method: 'POST',
-      signal: AbortSignal.timeout(90000),
+      signal: AbortSignal.timeout(20000),
       headers: {
         Authorization: 'Bearer ' + apiKey,
         'Content-Type': 'application/json',
@@ -123,27 +146,27 @@ async function readModel(model: string, question: string, solution: string, coun
           { role: 'user', content },
         ],
       }),
+    }).catch(error => {
+      pause(model)
+      throw error
     })
     if (response.status === 429) {
-      const seconds = Number(response.headers.get('retry-after'))
-      const reason = (await response.json().catch(() => null)) as {
-        error?: { message?: string }
-      } | null
-      if (/per-day|daily/i.test(reason?.error?.message || '')) throw new ScanBusy(0)
-      throw new ScanBusy(Number.isFinite(seconds) && seconds > 0 ? Math.max(10, Math.ceil(seconds)) : 10)
+      const body = await response.json().catch(() => null) as {error?: {message?: string}} | null
+      pause(model, response.headers.get('retry-after'), /per.day|daily/i.test(body?.error?.message || ''))
+      throw Error('Use local reader')
     }
-    if (!response.ok) throw Error('unavailable')
+    if (!response.ok) {
+      pause(model, response.headers.get('retry-after'))
+      throw Error('unavailable')
+    }
+    if (!blocked()) cooling.delete(model)
     const data = (await response.json()) as {
       model?: string
       choices?: { message?: { content: string }; finish_reason?: string }[]
     }
     const choice = data.choices?.[0]
-    if (
-      !data.model ||
-      identity(data.model) !== identity(model) ||
-      !choice?.message?.content ||
-      choice.finish_reason !== 'stop'
-    )
+    if (!data.model || identity(data.model) !== identity(model)) throw new UnexpectedModel()
+    if (!choice?.message?.content || choice.finish_reason !== 'stop')
       throw Error('invalid')
     const reading = validateReading(choice.message.content, count)
     if (!question) {
@@ -188,27 +211,44 @@ export function compareReadings(a: Reading, b: Reading, question: boolean, solut
   }
 }
 
-export async function readScans(question: string, solution: string, count: number) {
-  const models = [
+export async function readScans(question: string, solution: string, count: number, localOnly = false) {
+  const models = localOnly ? localReaders : [
     process.env.OPENROUTER_VISION_MODEL?.trim() || 'particle-ai/particle-1:free',
-    process.env.OPENROUTER_VERIFY_MODEL?.trim() || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    process.env.OPENROUTER_VERIFY_MODEL?.trim() ||
+      (process.platform === 'darwin' ? localModel : 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'),
   ]
   if (
-    models.some((m) => !m.includes('/') || identity(m).startsWith('openrouter/')) ||
+    models.some((m) => !m.includes('/') || identity(m).startsWith('openrouter/') ||
+      (identity(m).startsWith('local/') && !localReaders.includes(m))) ||
     identity(models[0]) === identity(models[1])
   )
     throw Error('Two distinct vision models required')
   // Separate requests. Neither model sees the other's reading or the spreadsheet key.
-  const results = await Promise.allSettled(
-    models.map((model) => readModel(model, question, solution, count)),
-  )
-  const [first, second] = results
-  for (const result of results) {
-    if (result.status === 'rejected' && result.reason instanceof ScanBusy) throw result.reason
+  const readings = new Map<string, Reading>()
+  async function collect(candidates: string[]) {
+    const results = await Promise.allSettled(
+      candidates.map(model => readModel(model, question, solution, count)),
+    )
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') readings.set(candidates[i], result.value)
+      else if (result.reason instanceof UnexpectedModel) throw result.reason
+    })
   }
-  if (first.status === 'rejected' || second.status === 'rejected') throw Error('Incomplete verification')
+  await collect(models)
+  if (readings.size < 2 && !localOnly) {
+    // Use only independent CPU engines. Don't count a retry of one model as verification.
+    const spare = localReaders.filter(model => !models.includes(model))
+    if (readings.size === 0) await collect(spare)
+    else for (const model of spare) {
+      await collect([model])
+      if (readings.size === 2) break
+    }
+  }
+  if (readings.size !== 2) throw Error('Incomplete verification')
+  const [first, second] = readings.values()
   return {
-    ...compareReadings(first.value, second.value, !!question, !!solution),
-    models,
+    ...compareReadings(first, second, !!question, !!solution),
+    models: [...readings.keys()],
+    ...(!localOnly && models.some(m => !readings.has(m)) ? { fallback: true } : {}),
   }
 }

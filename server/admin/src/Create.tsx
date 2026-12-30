@@ -59,6 +59,7 @@ export function Create({ testId }: { testId: string }) {
     api,
   } = useStudio()
   const [autoRead, setAutoRead] = useState(() => localStorage.getItem('paperadmin.readScans') === '1')
+  const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('paperadmin.localOnly') === '1')
   const isClone = testId.startsWith('clone:')
   const sourceId = isClone ? testId.slice(6) : testId
   const exam = taxonomy.find((t) => t.id === 'ssc')?.id || taxonomy[0]?.id
@@ -216,10 +217,10 @@ export function Create({ testId }: { testId: string }) {
     setScanning(true)
     return readPaper(rows, api, (done,total,snapshot,notice) => {
       if (!reading.current) return false
-      inform((notice || 'Checking scans with two models')+' · '+done+' / '+total)
+      inform((notice || 'Checking scans with two readers')+' · '+done+' / '+total)
       if (done && done % 5 === 0 && done < total) save([...snapshot])
       if (stopAfterCurrent.current) return false
-    }).finally(()=>setScanning(false))
+    }, localOnly).finally(()=>setScanning(false))
   }
   function loadFiles(list: FileList | null) {
     const files = Array.from(list || [])
@@ -485,8 +486,13 @@ export function Create({ testId }: { testId: string }) {
                 <div className="well stack p-4">
                   <Toggle label="OneAI · Convert scans to editable text on import" checked={autoRead}
                     change={(on) => { setAutoRead(on); localStorage.setItem('paperadmin.readScans',on?'1':'0') }} />
+                  {autoRead && <Toggle label="Use server OCR only" checked={localOnly}
+                    change={on => { setLocalOnly(on); localStorage.setItem('paperadmin.localOnly',on?'1':'0') }} />}
                   <p className="text-xs text-muted-foreground">
-                    Two OpenRouter models independently read eligible scans. Differences and unclear parts stay as images.
+                    {localOnly ? 'Two readers run on the PaperOne server. Scans stay off OpenRouter.' :
+                      'OneAI uses OpenRouter and switches to server OCR when providers are busy.'}
+                    {' '}Only matching text replaces a scan. Differences stay as images.
+
                     Check the answer key and approve every question in Review, including AI matches.
                   </p>
                   {autoRead && qs.some(canRead) && <Button variant="outline" onClick={()=>run(async()=>{

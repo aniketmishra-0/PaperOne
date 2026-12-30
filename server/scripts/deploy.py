@@ -34,7 +34,7 @@ def bundle(dest):
         for path in (ROOT / name).rglob("*"):
             if path.is_symlink():
                 sys.exit("Remove symbolic links from the server bundle.")
-            if path.is_file() and (path.relative_to(ROOT).as_posix()=="public/manrope-license.txt" or path.suffix == ".ts" or path.name == "bundled-keys.json" or
+            if path.is_file() and (path.relative_to(ROOT).as_posix()=="public/manrope-license.txt" or path.relative_to(ROOT).as_posix() == "src/scanOCR.py" or path.suffix == ".ts" or path.name == "bundled-keys.json" or
                                    (path.is_relative_to(ROOT / "public/site/_next/data") and path.suffix == ".json") or
                                    (name == "public" and path.suffix in (".js", ".html", ".css", ".png", ".svg", ".woff2", ".webp")) or
                                    re.fullmatch(r"public/notes/n-[1-4]\.pdf", str(path.relative_to(ROOT)))):

@@ -192,7 +192,7 @@ function ReviewItem({
           {q._scan.reasons.join(' · ')}
           {q._scan.readings && (
             <details className="mt-2">
-              <summary>Compare both AI readings</summary>
+              <summary>Compare readings and use a draft</summary>
               <div className="duo mt-3">
                 {q._scan.readings.map((r, i) => (
                   <div key={i} className="space-y-2 whitespace-pre-wrap">
@@ -204,6 +204,18 @@ function ReviewItem({
                       </p>
                     ))}
                     <p>{r.solution}</p>
+                    {q.img && !q._visualQuestion && r.question && r.options.length === q.opts.length &&
+                      <Button size="sm" variant="outline" onClick={() => replace({
+                        ...q, _approval: undefined, _scan: { ...q._scan!, edited: true },
+                        q: r.question, opts: [...r.options], sourceImage: q._originalimg || q.img!,
+                        img: null, _originalimg: undefined,
+                      })}>Use question draft</Button>}
+                    {q.expImg && !q._visualSolution && r.solution &&
+                      <Button size="sm" variant="outline" onClick={() => replace({
+                        ...q, _approval: undefined, _scan: { ...q._scan!, edited: true },
+                        exp: r.solution, sourceSolution: q._originalexpImg || q.expImg!,
+                        expImg: null, _originalexpImg: undefined,
+                      })}>Use solution draft</Button>}
                   </div>
                 ))}
               </div>

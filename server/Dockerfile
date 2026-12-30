@@ -1,4 +1,13 @@
-FROM oven/bun:1-alpine AS base
+FROM oven/bun:1 AS runtime
+FROM python:3.11-slim-bookworm AS base
+COPY --from=runtime /usr/local/bin/bun /usr/local/bin/bun
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr libgl1 libglib2.0-0 libgomp1 wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 1000 bun
+RUN pip install --no-cache-dir --only-binary=:all: rapidocr-onnxruntime==1.4.4 \
+      numpy==1.26.4 onnxruntime==1.19.2 opencv-python==4.10.0.84
+ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
 # Install dependencies first for better layer caching
@@ -13,6 +22,7 @@ COPY public ./public
 # Persistent SQLite directory (mount a volume here in production)
 RUN mkdir -p /app/data && chown bun:bun /app/data
 USER bun
+RUN tesseract --version && echo '["",""]' | python3 src/scanOCR.py
 
 ENV NODE_ENV=production
 ENV PORT=3000

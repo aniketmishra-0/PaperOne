@@ -76,9 +76,6 @@ export function client(pin: string): Api {
       body: binary ? payload : JSON.stringify(payload),
     })
     const data = await res.json().catch(() => null)
-    if (path==='admin/scan-text' && res.status===429 && Number.isInteger(data?.retrySeconds)) {
-      throw Object.assign(Error(data.error), {retrySeconds:data.retrySeconds})
-    }
     if (!res.ok || !data)
       throw Error(
         res.status === 401

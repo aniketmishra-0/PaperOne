@@ -1,7 +1,7 @@
 import { type Api, type Paper } from './api'
 export type ImageUrl = string | null
 export type Reading = { question: string; options: string[]; solution: string }
-export type ScanCheck = { models: string[]; reasons: string[]; readings?: Reading[]; edited?: boolean }
+export type ScanCheck = { fallback?: boolean; models: string[]; reasons: string[]; readings?: Reading[]; edited?: boolean }
 export type Question = {
   _scan?: ScanCheck
   _approval?: { receipt: string; snapshot: string }

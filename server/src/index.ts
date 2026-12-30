@@ -1,4 +1,4 @@
-import { readScans, ScanBusy } from './scanText';
+import { readScans } from './scanText';
 import { approveQuestion, reviewProblem } from './questionReview';
 import students, { adminPassRoutes, getStudentIdFromCookie, getStudentPass, hasStudentSession } from './students';
 import { getOneAiUsed, incrementOneAiUsed } from './aiQuota';
@@ -99,12 +99,8 @@ app.post('/api/admin/scan-text', async c => {
       [question,solution].some(s=>s && (s.length>5600000 || !/^data:image\/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(s)))) {
     return c.json({error:'Expected local question or solution scans.'},400);
   }
-  try { return c.json(await readScans(question,solution,count)); }
-  catch (e) {
-    if (e instanceof ScanBusy) {
-      if (e.seconds) c.header('Retry-After', String(e.seconds));
-      return c.json({error:e.seconds?'OneAI is busy.':'OneAI daily scan limit reached.',retrySeconds:e.seconds},429);
-    }
+  try { return c.json(await readScans(question,solution,count,body?.localOnly === true)); }
+  catch {
     return c.json({error:'Scan reading unavailable. Original images retained.'},503);
   }
 });
@@ -1023,7 +1019,7 @@ console.log(`  • API Health      : http://localhost:${port}/api/health`);
 export default {
   hostname: '0.0.0.0',
   port,
-  // Scan comparison can wait up to 12s in the queue and 90s for both models.
+  // Allow for queued requests, provider timeouts and CPU fallback.
   idleTimeout: 120,
   fetch: app.fetch,
 };
