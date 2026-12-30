@@ -4,6 +4,7 @@ import {
   Search,
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
   ChevronRight,
   Compass,
   Eye,
@@ -420,6 +421,11 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
   const [initialFilter, setFilter] = useState(0),
     [initialQuery, setQuery] = useState('')
   const [finder, find] = useState(false)
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    content: false,
+    settings: false,
+  })
+  const toggleGroup = (k: string) => setOpenGroups((g) => ({ ...g, [k]: !g[k] }))
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -472,12 +478,36 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
       return () => clearTimeout(t)
     }
   }, [message])
+  const rolePages = pagesFor(data.role)
+  const coreIds: Page[] = (['overview', 'cohorts', 'library', 'create'] as Page[]).filter((id) =>
+    rolePages.includes(id),
+  )
+  const contentIds: Page[] = (['materials', 'layout', 'website'] as Page[]).filter((id) =>
+    rolePages.includes(id),
+  )
+  const settingsIds: Page[] = (['exams', 'rules', 'reports'] as Page[]).filter((id) =>
+    rolePages.includes(id),
+  )
+  const renderNavBtn = (id: Page) => {
+    const [name, Icon] = nav[id]
+    return (
+      <button
+        key={id}
+        className="side-link my-0.5"
+        aria-current={page === id ? 'page' : undefined}
+        onClick={() => go(id)}
+      >
+        <Icon size={17} />
+        <span className="truncate">{name}</span>
+      </button>
+    )
+  }
   const links = (
     <>
-      <div className="px-2.5 space-y-3">
-        <div className="rowline justify-between">
+      <div className="px-2 space-y-3">
+        <div className="flex items-center justify-between gap-2 min-w-0">
           <Brand />
-          <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-white/80">
+          <span className="text-[9.5px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-white/80 whitespace-nowrap shrink-0">
             ADMIN
           </span>
         </div>
@@ -514,25 +544,55 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
           </div>
         )}
       </div>
-      <nav className="mt-5 flex-1">
-        {pagesFor(data.role).map((id, i) => {
-          const [name, Icon] = nav[id]
-          return (
-            <div key={id}>
-              {(i === 0 || i === 5) && (
-                <div className="eyebrow ml-3 mt-7 mb-3">{i ? 'Manage' : 'Workspace'}</div>
-              )}
-              <button
-                className="side-link my-1"
-                aria-current={page === id ? 'page' : undefined}
-                onClick={() => go(id)}
-              >
-                <Icon size={18} />
-                {name}
-              </button>
-            </div>
-          )
-        })}
+      <nav className="mt-5 flex-1 space-y-4">
+        <div>
+          <div className="eyebrow ml-3 mb-1.5">Workspace</div>
+          {coreIds.map(renderNavBtn)}
+        </div>
+
+        {contentIds.length > 0 && (
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleGroup('content')}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[.15em] text-white/50 hover:text-white/80 transition-colors"
+            >
+              <span>Content & Studio</span>
+              <ChevronDown
+                size={13}
+                className={
+                  'transition-transform ' +
+                  (openGroups.content || contentIds.includes(page) ? 'rotate-0' : '-rotate-90')
+                }
+              />
+            </button>
+            {(openGroups.content || contentIds.includes(page) || contentIds.length === 1) && (
+              <div className="mt-0.5">{contentIds.map(renderNavBtn)}</div>
+            )}
+          </div>
+        )}
+
+        {settingsIds.length > 0 && (
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleGroup('settings')}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[.15em] text-white/50 hover:text-white/80 transition-colors"
+            >
+              <span>Settings & Reports</span>
+              <ChevronDown
+                size={13}
+                className={
+                  'transition-transform ' +
+                  (openGroups.settings || settingsIds.includes(page) ? 'rotate-0' : '-rotate-90')
+                }
+              />
+            </button>
+            {(openGroups.settings || settingsIds.includes(page) || settingsIds.length === 1) && (
+              <div className="mt-0.5">{settingsIds.map(renderNavBtn)}</div>
+            )}
+          </div>
+        )}
       </nav>
       <div className="pt-6">
         <a href="/" target="_blank" rel="noreferrer" className="side-link">
@@ -616,6 +676,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
           <div className="rowline !gap-1 sm:!gap-3">
             <Button
               variant="outline"
+              data-topbar-btn="true"
               className="hidden md:flex text-muted-foreground font-medium rounded-full"
               aria-label="Find a page or test"
               disabled={busy}
@@ -627,6 +688,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
             <Button
               disabled={busy}
               variant="outline"
+              data-topbar-btn="true"
               size="sm"
               className="rounded-full"
               title="Refresh overview and catalog"

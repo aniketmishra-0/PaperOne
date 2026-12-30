@@ -195,6 +195,19 @@ export function Create({ testId }: { testId: string }) {
     const id = setTimeout(persist, 360)
     return () => clearTimeout(id)
   }, [draft])
+  const loadStatus = () => {
+    api<{ localWorkerOnline: boolean }>('admin/import/status', 'GET')
+      .then((res) => setLocalWorkerOnline(Boolean(res.localWorkerOnline)))
+      .catch(() => setLocalWorkerOnline(false))
+  }
+  const loadHistory = () => {
+    api<{ jobs: typeof jobHistory }>('admin/import/jobs?limit=15', 'GET')
+      .then((res) => setJobHistory(res.jobs || []))
+      .catch(() => {})
+  }
+  useEffect(() => {
+    loadStatus()
+  }, [])
   if (problem)
     return (
       <section className="surface stack">
@@ -259,19 +272,6 @@ export function Create({ testId }: { testId: string }) {
     update({ drafts: [...qs, question(qs.at(-1)?.subj)] })
     pick(qs.length)
   }
-  const loadStatus = () => {
-    api<{ localWorkerOnline: boolean }>('admin/import/status', 'GET')
-      .then((res) => setLocalWorkerOnline(Boolean(res.localWorkerOnline)))
-      .catch(() => setLocalWorkerOnline(false))
-  }
-  const loadHistory = () => {
-    api<{ jobs: typeof jobHistory }>('admin/import/jobs?limit=15', 'GET')
-      .then((res) => setJobHistory(res.jobs || []))
-      .catch(() => {})
-  }
-  useEffect(() => {
-    loadStatus()
-  }, [])
 
   const read = (rows: Question[], save: (snapshot: Question[]) => void, title?: string) => {
     reading.current = true

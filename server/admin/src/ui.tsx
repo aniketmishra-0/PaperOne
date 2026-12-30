@@ -135,9 +135,9 @@ export function Spinner() {
 }
 export function Brand() {
   return (
-    <div className="rowline text-xl font-bold tracking-[-.05em]">
-      <img width="36" height="36" src="/paperone.png" alt="" className="rounded-[11px]" />
-      PaperAdmin
+    <div className="rowline !gap-2 text-[17px] font-bold tracking-[-.04em] whitespace-nowrap shrink-0">
+      <img width="30" height="30" src="/paperone.png" alt="" className="rounded-[9px] shrink-0" />
+      <span>PaperAdmin</span>
     </div>
   )
 }

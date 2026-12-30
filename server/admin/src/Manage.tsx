@@ -798,7 +798,7 @@ export function Library({
                     />
                   </th>
                   <th className="w-12">S.No.</th>
-                  <th className="min-w-[260px]">Name</th>
+                  <th className="min-w-[220px]">Name</th>
                   <th>Type</th>
                   <th>Template</th>
                   <th>Access</th>
@@ -806,8 +806,8 @@ export function Library({
                   <th>Marks</th>
                   <th>Order</th>
                   <th>Status</th>
-                  <th className="min-w-[140px]">Cloned from</th>
-                  <th className="text-right w-16">Actions</th>
+                  <th className="hidden xl:table-cell min-w-[130px]">Cloned from</th>
+                  <th className="text-right w-14">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -874,7 +874,7 @@ export function Library({
                           {isUpcoming ? 'Scheduled' : 'Published'}
                         </span>
                       </td>
-                      <td className="text-xs text-muted-foreground max-w-[160px] truncate" title={t.clonedFrom || ''}>
+                      <td className="hidden xl:table-cell text-xs text-muted-foreground max-w-[150px] truncate" title={t.clonedFrom || ''}>
                         {t.clonedFrom || '—'}
                       </td>
                       <td className="text-right relative">

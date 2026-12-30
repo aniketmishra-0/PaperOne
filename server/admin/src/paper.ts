@@ -174,12 +174,24 @@ export const question = (subj = ''): Question => ({
 })
 let db: IDBDatabase | undefined
 export async function readDraft(key = 'current'): Promise<Draft | undefined> {
+  if (typeof indexedDB === 'undefined') return undefined
   if (!db)
     db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Draft storage timed out')), 1200)
       const req = indexedDB.open('paperadmin-workspace', 1)
       req.onupgradeneeded = () => req.result.createObjectStore('drafts')
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        clearTimeout(timer)
+        resolve(req.result)
+      }
+      req.onerror = () => {
+        clearTimeout(timer)
+        reject(req.error)
+      }
+      req.onblocked = () => {
+        clearTimeout(timer)
+        reject(Error('Draft storage blocked'))
+      }
     })
   const req = db.transaction('drafts').objectStore('drafts').get(key)
   return new Promise((resolve, reject) => {
