@@ -1,6 +1,6 @@
 # PaperOne — Google Play Store Launch Pack
 
-Upload-ready assets and copy-paste metadata for **`com.paperone.app`** (`v1.0.0`, `versionCode 8`).
+Upload-ready assets and copy-paste metadata for **`com.paperone.app`** (`v1.0.0`, `versionCode 1`).
 
 ---
 
@@ -78,8 +78,10 @@ WHO IS PAPERONE FOR?
 - Any student who wants structured mocks, clean PDF notes, and focused revision without clutter.
 
 SUPPORT & PRIVACY
-Privacy Policy: https://punepcmc-vp.hf.space/privacy
-Website: https://punepcmc-vp.hf.space
+Privacy Policy: https://paperone.aniket.one/privacy
+Delete Account: https://paperone.aniket.one/delete-account
+Terms: https://paperone.aniket.one/terms
+Website: https://paperone.aniket.one
 Support Email: [ADD_YOUR_SUPPORT_EMAIL]
 ```
 
@@ -124,7 +126,8 @@ PaperOne के साथ शांत और फोकस्ड तरीके
 • मिस्टेक नोटबुक और फ्लैशकार्ड्स — कमजोर टॉपिक जल्दी मजबूत करें।
 • इंग्लिश और हिन्दी सपोर्ट — अपनी पसंद की भाषा में पढ़ें।
 
-प्राइवेसी पॉलिसी: https://punepcmc-vp.hf.space/privacy
+प्राइवेसी पॉलिसी: https://paperone.aniket.one/privacy
+अकाउंट डिलीट करें: https://paperone.aniket.one/delete-account
 सपोर्ट ईमेल: [ADD_YOUR_SUPPORT_EMAIL]
 ```
 
@@ -140,8 +143,10 @@ PaperOne के साथ शांत और फोकस्ड तरीके
 | Tags (choose up to 5) | `Education`, `Test preparation`, `Exam`, `Study`, `AI` |
 | Free or Paid | **Free** (contains paid batches / optional purchases if enabled) |
 | Ads | **No** (no ad SDK integrated) |
-| Privacy Policy URL | `https://punepcmc-vp.hf.space/privacy` |
-| Website URL | `https://punepcmc-vp.hf.space` |
+| Privacy Policy URL | `https://paperone.aniket.one/privacy` |
+| Account Deletion URL | `https://paperone.aniket.one/delete-account` |
+| Terms URL | `https://paperone.aniket.one/terms` |
+| Website URL | `https://paperone.aniket.one` |
 | Support Email | `[ADD_YOUR_SUPPORT_EMAIL]` *(required before publishing)* |
 | Content Rating | Complete IARC questionnaire (Education, user-generated shared doubts area, no violence/gambling — likely **3+ / Everyone**) |
 | Target Audience | **13–15, 16–17, 18+** (avoid selecting under-13 unless complying with Google Play Families Policy) |

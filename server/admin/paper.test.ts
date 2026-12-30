@@ -190,3 +190,31 @@ test('A busy provider does not interrupt later rows or replace unverified images
   for(const q of result.rows.slice(0,3)) expect(q).toMatchObject(scanned)
   expect(result.rows[3]).toMatchObject({q:'Verified',ans:2,sourceImage:img,img:null})
 })
+
+import { unzipSync, strFromU8 } from 'fflate'
+import { buildXlsxBytes, STANDARD_XLSX_ROWS, MILESTONE_XLSX_ROWS } from './src/xlsxTemplate'
+test('generated Excel (.xlsx) templates contain valid OOXML structure and headers', () => {
+  const stdBytes = buildXlsxBytes(STANDARD_XLSX_ROWS, 'Questions')
+  const stdEntries = unzipSync(stdBytes)
+  expect(Object.keys(stdEntries).sort()).toEqual([
+    '[Content_Types].xml',
+    '_rels/.rels',
+    'xl/_rels/workbook.xml.rels',
+    'xl/styles.xml',
+    'xl/workbook.xml',
+    'xl/worksheets/sheet1.xml',
+  ])
+  const stdSheet = strFromU8(stdEntries['xl/worksheets/sheet1.xml'])
+  expect(stdSheet).toContain('SI unit of electric charge?')
+  expect(stdSheet).toContain('विद्युत आवेश की SI इकाई क्या है?')
+  expect(stdSheet).toContain('r="O1"')
+
+  const msBytes = buildXlsxBytes(MILESTONE_XLSX_ROWS, 'Questions')
+  const msEntries = unzipSync(msBytes)
+  const msSheet = strFromU8(msEntries['xl/worksheets/sheet1.xml'])
+  expect(msSheet).toContain('Display Order*')
+  expect(msSheet).toContain('Question Image')
+  expect(msSheet).toContain('Sol Image')
+  expect(msSheet).toContain('Volt~Coulomb~Ohm~Watt')
+  expect(msSheet).toContain('q2_sol.png')
+})

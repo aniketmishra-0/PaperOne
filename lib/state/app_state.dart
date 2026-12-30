@@ -582,15 +582,38 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _syncTimer?.cancel();
+    _liveReconnectTimer?.cancel();
+    _liveSub?.cancel();
     pdfs.dispose();
     super.dispose();
   }
 
   bool _disposed = false;
+  bool _isSyncing = false;
+  bool get isSyncing => _isSyncing;
+  bool _liveConnected = false;
+  bool get liveConnected => _liveConnected;
+  StreamSubscription<Map<String, dynamic>>? _liveSub;
+  Timer? _liveReconnectTimer;
+  String? _liveAnnouncementBanner;
+  String? get liveAnnouncementBanner => _liveAnnouncementBanner;
+  void dismissLiveAnnouncementBanner() {
+    if (_liveAnnouncementBanner == null) return;
+    _liveAnnouncementBanner = null;
+    notifyListeners();
+  }
+
+  final List<BatchCourse> _remoteBatches = [];
   StudentLayout _layout = StudentLayout.fallback;
   StudentLayout get layout => _layout;
-  List<BatchCourse> get catalogBatches =>
-      layout.catalog(MockData.batches, isEnrolled);
+  List<BatchCourse> get catalogBatches {
+    final seen = <String>{};
+    final merged = <BatchCourse>[];
+    for (final b in [..._remoteBatches, ...MockData.batches]) {
+      if (seen.add(b.id)) merged.add(b);
+    }
+    return layout.catalog(merged, isEnrolled);
+  }
   List<MockTest> get catalogTests =>
       layout.tests(allTests, savedTestSession?['testId']?.toString());
 
@@ -1006,111 +1029,287 @@ class AppState extends ChangeNotifier {
     return res.status >= 200 && res.status < 300;
   }
 
+  BatchCourse? _parseRemoteBatch(dynamic raw) {
+    if (raw is! Map) return null;
+    final id = raw['id']?.toString().trim() ?? '';
+    final title = raw['title']?.toString().trim() ?? '';
+    if (id.isEmpty || title.isEmpty || raw['isActive'] == false) return null;
+    final examId = raw['examId']?.toString().trim().toLowerCase() ?? 'general';
+    final faculty = raw['faculty']?.toString().trim() ?? 'PaperOne Faculty';
+    final initials = faculty
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .take(2)
+        .map((w) => w[0].toUpperCase())
+        .join();
+    final subjects = (raw['subjects'] is List)
+        ? (raw['subjects'] as List).map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList()
+        : <String>['General'];
+    final plans = (raw['plans'] is List)
+        ? (raw['plans'] as List).whereType<Map>().map((p) => Map<String, dynamic>.from(p)).toList()
+        : <Map<String, dynamic>>[];
+    final hw = (raw['homework'] is List)
+        ? (raw['homework'] as List).whereType<Map>().map((h) => Map<String, dynamic>.from(h)).toList()
+        : <Map<String, dynamic>>[];
+    final anns = (raw['announcements'] is List)
+        ? (raw['announcements'] as List).whereType<Map>().map((a) => Map<String, dynamic>.from(a)).toList()
+        : <Map<String, dynamic>>[];
+    final faqs = (raw['faqs'] is List)
+        ? (raw['faqs'] as List).whereType<Map>().map((f) => Map<String, dynamic>.from(f)).toList()
+        : <Map<String, dynamic>>[];
+    final highlights = (raw['highlights'] is List)
+        ? (raw['highlights'] as List).map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList()
+        : <String>[];
+    final attachedTestIds = (raw['attachedTestIds'] is List)
+        ? (raw['attachedTestIds'] as List).map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList()
+        : <String>[];
+    final price = (raw['price'] as num?)?.round() ?? 0;
+    final originalPrice = plans.isNotEmpty
+        ? plans
+            .map((p) => (p['price'] as num?)?.round() ?? 0)
+            .fold<int>(price, (a, b) => b > a ? b : a)
+        : price;
+    final rawLectures = raw['lectures'] is List ? raw['lectures'] as List : const [];
+    final lectures = <Lecture>[
+      for (var i = 0; i < rawLectures.length; i++)
+        if (rawLectures[i] is Map && (rawLectures[i]['title']?.toString().trim().isNotEmpty ?? false))
+          Lecture(
+            id: rawLectures[i]['id']?.toString() ?? '$id-lec-$i',
+            title: rawLectures[i]['title'].toString(),
+            duration: rawLectures[i]['duration']?.toString() ?? '',
+            subject: rawLectures[i]['subject']?.toString() ?? subjects.first,
+            chapter: rawLectures[i]['chapter']?.toString() ?? '',
+            faculty: faculty,
+            hasDpp: hw.any((h) => h['subject'] == rawLectures[i]['subject']),
+            hasNotes: true,
+            summary: '',
+          ),
+    ];
+    return BatchCourse(
+      id: id,
+      title: title,
+      subtitle: (raw['subName']?.toString().trim().isNotEmpty ?? false)
+          ? raw['subName'].toString().trim()
+          : (raw['subtitle']?.toString() ?? ''),
+      examId: examId,
+      subjects: subjects.isEmpty ? const ['General'] : subjects,
+      facultyName: faculty,
+      facultyInitials: initials.isEmpty ? 'PO' : initials,
+      price: price,
+      originalPrice: originalPrice < price ? price : originalPrice,
+      isFree: price == 0,
+      rating: 4.8,
+      studentsLabel: raw['batchMode']?.toString() ?? 'ONLINE',
+      dppCount: hw.length,
+      testCount: attachedTestIds.length,
+      language: raw['language']?.toString() ?? 'Bilingual',
+      startDate: raw['startDate']?.toString() ?? '',
+      lectures: lectures,
+      batchCode: raw['batchCode']?.toString() ?? '',
+      batchType: raw['batchType']?.toString() ?? 'REGULAR',
+      batchMode: raw['batchMode']?.toString() ?? 'ONLINE',
+      thumbnailUrl: raw['thumbnailUrl']?.toString() ?? '',
+      highlights: highlights,
+      attachedTestIds: attachedTestIds,
+      plans: plans,
+      homework: hw,
+      announcements: anns,
+      faqs: faqs,
+    );
+  }
+
+  void _applyLiveAnnouncement(String text, {bool pushBanner = true}) {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    final changed = cleaned != _announcement;
+    _announcement = cleaned;
+    if (changed && pushBanner) {
+      _liveAnnouncementBanner = cleaned;
+      final nid = 'ann-${sha256.convert(utf8.encode(cleaned)).toString().substring(0, 10)}';
+      if (!_dismissedNotificationIds.contains(nid) && !_notifications.any((n) => n.id == nid)) {
+        _notifications.insert(
+          0,
+          AppNotification(
+            id: nid,
+            title: isHindi ? 'नई घोषणा' : 'New Announcement',
+            body: cleaned,
+            category: 'Announcement',
+            timeAgo: isHindi ? 'अभी' : 'Just now',
+            targetTab: 0,
+            isRead: false,
+          ),
+        );
+      }
+    }
+  }
+
+  void ensureLiveStream() {
+    if (_disposed || _liveSub != null || !_serverOnline) return;
+    final origin = serverUrl;
+    _liveSub = _api.streamEvents().listen(
+      (evt) {
+        if (_disposed || origin != serverUrl) return;
+        final type = evt['type']?.toString() ?? '';
+        if (type == 'hello') {
+          if (!_liveConnected) {
+            _liveConnected = true;
+            notifyListeners();
+          }
+          return;
+        }
+        if (type == 'announcement' && evt['text'] is String) {
+          _applyLiveAnnouncement(evt['text'] as String, pushBanner: true);
+          notifyListeners();
+          return;
+        }
+        if (const {'batches', 'tests', 'taxonomy', 'policy', 'layout', 'doubts'}.contains(type)) {
+          unawaited(syncFromServer());
+        }
+      },
+      onDone: () {
+        _liveSub = null;
+        if (_liveConnected) {
+          _liveConnected = false;
+          notifyListeners();
+        }
+        _scheduleLiveReconnect();
+      },
+      onError: (_) {
+        _liveSub = null;
+        if (_liveConnected) {
+          _liveConnected = false;
+          notifyListeners();
+        }
+        _scheduleLiveReconnect();
+      },
+      cancelOnError: true,
+    );
+  }
+
+  void _scheduleLiveReconnect() {
+    if (_disposed || _liveReconnectTimer != null || !_serverOnline) return;
+    _liveReconnectTimer = Timer(const Duration(seconds: 6), () {
+      _liveReconnectTimer = null;
+      ensureLiveStream();
+    });
+  }
+
   Future<bool> syncFromServer() async {
     if (_disposed) return false;
-    unawaited(syncProgress());
-    pdfs.refresh();
-    final origin = serverUrl;
-    final boot = await _api.getJson('/api/bootstrap');
-    if (_disposed || origin != serverUrl) return false;
-    if (boot == null || boot['tests'] is! List || boot['taxonomy'] is! List) {
-      if (_serverOnline) {
-        _serverOnline = false;
-        notifyListeners();
-      }
-      return false;
-    }
-    _serverOnline = true;
-    final nextLayout = StudentLayout.parse(boot['presentation']);
-    if (nextLayout != null && nextLayout.revision >= layout.revision) {
-      _layout = nextLayout;
-    }
-    final rawTax = boot['taxonomy'];
-    if (rawTax is List && rawTax.isNotEmpty) {
-      final parsedTax = <ExamTarget>[];
-      for (final item in rawTax) {
-        if (item is! Map) continue;
-        final id = item['id']?.toString().trim() ?? '';
-        if (id.isEmpty) continue;
-        parsedTax.add(
-          ExamTarget(
-            id: id,
-            shortName: item['short']?.toString() ?? id.toUpperCase(),
-            name: item['name']?.toString() ?? id.toUpperCase(),
-            subtitle: item['subtitle']?.toString() ?? 'Competitive Exam',
-            daysLeft: (item['daysLeft'] as num?)?.toInt() ?? 90,
-            learners: item['learners']?.toString() ?? '',
-            subExams: (item['subExams'] is List)
-                ? (item['subExams'] as List).map((e) => e.toString()).toList()
-                : const [],
-            stages: (item['stages'] is List)
-                ? (item['stages'] as List).map((e) => e.toString()).toList()
-                : const [],
-          ),
-        );
-      }
-      if (parsedTax.isNotEmpty) {
-        _taxonomy
-          ..clear()
-          ..addAll(parsedTax);
-      }
-    }
-    final ann = boot['announcement'];
-    if (ann is String && ann.trim().isNotEmpty) {
-      _announcement = ann.trim();
-    }
-    final rawTests = boot['tests'];
-    if (rawTests is List) {
-      final parsedTests = rawTests
-          .map(_parseRemoteTest)
-          .whereType<MockTest>()
-          .toList();
-      _publishedPaperIds = parsedTests.map((test) => test.id).toSet();
-      _remoteTests
-        ..clear()
-        ..addAll(parsedTests);
-    }
-    _lastCatalogSync = DateTime.now();
+    _isSyncing = true;
     notifyListeners();
-    final doubtsRes = await _api.getJson('/api/doubts');
-    if (_disposed || origin != serverUrl) return false;
-    final remoteDoubts = doubtsRes?['doubts'];
-    if (remoteDoubts is List && remoteDoubts.isNotEmpty) {
-      final parsed = <DoubtItem>[];
-      for (final item in remoteDoubts) {
-        if (item is! Map) continue;
-        final author = item['author']?.toString() ?? 'Student';
-        final initials = author
-            .trim()
-            .split(RegExp(r'\s+'))
-            .where((w) => w.isNotEmpty)
-            .take(2)
-            .map((w) => w[0].toUpperCase())
-            .join();
-        parsed.add(
-          DoubtItem(
-            id: item['id']?.toString() ?? 'd-${parsed.length}',
-            author: author,
-            authorInitials: initials.isEmpty ? 'ST' : initials,
-            subject: item['subject']?.toString() ?? 'General',
-            question: item['question']?.toString() ?? '',
-            answer: item['answer']?.toString() ?? 'Pending mentor reply.',
-            answeredBy: 'PaperOne Faculty',
-            timeAgo: 'Synced',
-            upvotes: 1,
-            isResolved: true,
-          ),
-        );
+    try {
+      unawaited(syncProgress());
+      pdfs.refresh();
+      final origin = serverUrl;
+      final boot = await _api.getJson('/api/bootstrap');
+      if (_disposed || origin != serverUrl) return false;
+      if (boot == null || boot['tests'] is! List || boot['taxonomy'] is! List) {
+        if (_serverOnline) _serverOnline = false;
+        return false;
       }
-      if (parsed.isNotEmpty) {
-        _doubts
+      _serverOnline = true;
+      final nextLayout = StudentLayout.parse(boot['presentation']);
+      if (nextLayout != null && nextLayout.revision >= layout.revision) {
+        _layout = nextLayout;
+      }
+      final rawTax = boot['taxonomy'];
+      if (rawTax is List && rawTax.isNotEmpty) {
+        final parsedTax = <ExamTarget>[];
+        for (final item in rawTax) {
+          if (item is! Map) continue;
+          final id = item['id']?.toString().trim() ?? '';
+          if (id.isEmpty) continue;
+          parsedTax.add(
+            ExamTarget(
+              id: id,
+              shortName: item['short']?.toString() ?? id.toUpperCase(),
+              name: item['name']?.toString() ?? id.toUpperCase(),
+              subtitle: item['subtitle']?.toString() ?? 'Competitive Exam',
+              daysLeft: (item['daysLeft'] as num?)?.toInt() ?? 90,
+              learners: item['learners']?.toString() ?? '',
+              subExams: (item['subExams'] is List)
+                  ? (item['subExams'] as List).map((e) => e.toString()).toList()
+                  : const [],
+              stages: (item['stages'] is List)
+                  ? (item['stages'] as List).map((e) => e.toString()).toList()
+                  : const [],
+            ),
+          );
+        }
+        if (parsedTax.isNotEmpty) {
+          _taxonomy
+            ..clear()
+            ..addAll(parsedTax);
+        }
+      }
+      final rawBatches = boot['batches'];
+      if (rawBatches is List) {
+        final parsedBatches = rawBatches.map(_parseRemoteBatch).whereType<BatchCourse>().toList();
+        _remoteBatches
           ..clear()
-          ..addAll(parsed)
-          ..addAll(MockData.initialDoubts);
+          ..addAll(parsedBatches);
       }
+      final ann = boot['announcement'];
+      if (ann is String && ann.trim().isNotEmpty) {
+        _applyLiveAnnouncement(ann, pushBanner: _lastCatalogSync != null);
+      }
+      final rawTests = boot['tests'];
+      if (rawTests is List) {
+        final parsedTests = rawTests
+            .map(_parseRemoteTest)
+            .whereType<MockTest>()
+            .toList();
+        _publishedPaperIds = parsedTests.map((test) => test.id).toSet();
+        _remoteTests
+          ..clear()
+          ..addAll(parsedTests);
+      }
+      _lastCatalogSync = DateTime.now();
+      ensureLiveStream();
+      notifyListeners();
+      final doubtsRes = await _api.getJson('/api/doubts');
+      if (_disposed || origin != serverUrl) return false;
+      final remoteDoubts = doubtsRes?['doubts'];
+      if (remoteDoubts is List && remoteDoubts.isNotEmpty) {
+        final parsed = <DoubtItem>[];
+        for (final item in remoteDoubts) {
+          if (item is! Map) continue;
+          final author = item['author']?.toString() ?? 'Student';
+          final initials = author
+              .trim()
+              .split(RegExp(r'\s+'))
+              .where((w) => w.isNotEmpty)
+              .take(2)
+              .map((w) => w[0].toUpperCase())
+              .join();
+          parsed.add(
+            DoubtItem(
+              id: item['id']?.toString() ?? 'd-${parsed.length}',
+              author: author,
+              authorInitials: initials.isEmpty ? 'ST' : initials,
+              subject: item['subject']?.toString() ?? 'General',
+              question: item['question']?.toString() ?? '',
+              answer: item['answer']?.toString() ?? 'Pending mentor reply.',
+              answeredBy: 'PaperOne Faculty',
+              timeAgo: 'Synced',
+              upvotes: 1,
+              isResolved: true,
+            ),
+          );
+        }
+        if (parsed.isNotEmpty) {
+          _doubts
+            ..clear()
+            ..addAll(parsed)
+            ..addAll(MockData.initialDoubts);
+        }
+      }
+      return true;
+    } finally {
+      _isSyncing = false;
+      if (!_disposed) notifyListeners();
     }
-    notifyListeners();
-    return true;
   }
 
   Future<({MockTest? test, String? error})> generateAiMockTest({

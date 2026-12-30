@@ -52,8 +52,16 @@ import {
 import { download } from './Manage'
 import { imageData, importFiles, template, milestoneTemplate } from './import'
 
-const stages = ['Basic details', 'Questions & upload', 'Review & publish']
+const stages = ['Basic details', 'Timing & language', 'Questions & upload', 'Review & publish']
 const levels = { Easy: 'Easy', Moderate: 'Moderate', Hard: 'Hard' }
+const questionTypes: Record<string, string> = {
+  mcq: 'Single Choice (MCQ)',
+  multiCorrect: 'Multiple Correct',
+  numeric: 'Numeric / Integer',
+  assertionReason: 'Assertion & Reason',
+  matchFollowing: 'Match the Following',
+  passage: 'Comprehension / Passage',
+}
 export function Create({ testId }: { testId: string }) {
   const {
     data: { taxonomy, tests, storagePending },
@@ -100,7 +108,8 @@ export function Create({ testId }: { testId: string }) {
   } | null>(null)
   const pauseRef = useRef(false)
   const isClone = testId.startsWith('clone:')
-  const sourceId = isClone ? testId.slice(6) : testId
+  const openQuestions = testId.startsWith('qs:')
+  const sourceId = isClone ? testId.slice(6) : openQuestions ? testId.slice(3) : testId
   const exam =
     (activeCohort && taxonomy.find((t) => t.id === activeCohort)?.id) ||
     taxonomy.find((t) => t.id === 'ssc')?.id ||
@@ -117,7 +126,7 @@ export function Create({ testId }: { testId: string }) {
   const [problem, showProblem] = useState('')
   const [draft, set] = useState<Draft>(),
     [saved, status] = useState(''),
-    [step, move] = useState(0),
+    [step, move] = useState(openQuestions ? 2 : 0),
     [index, pick] = useState(0),
     [qView, setQView] = useState<'form' | 'table'>('form'),
     [qFilter, setQFilter] = useState<'all' | 'issues' | 'ready'>('all'),
@@ -479,8 +488,60 @@ export function Create({ testId }: { testId: string }) {
 
               <section className="stack surface">
                 <div className="border-b pb-3">
-                  <h2>Format, language & timing</h2>
-                  <p className="text-xs mt-0.5">Configure exam pattern, language, duration, and scoring defaults.</p>
+                  <h2>Series metadata, tags &amp; syllabus (optional)</h2>
+                  <p className="text-xs mt-0.5">Optional exam sub-tags, shift info, display order, and student syllabus.</p>
+                </div>
+                <div className="duo">
+                  {text('seriesTitle', 'Series name', { maxLength: 120 })}
+                  {text('subExam', 'Sub-exam', { list: 'sub-exams', maxLength: 40 })}
+                  {text('tier', 'Stage', { list: 'tiers', maxLength: 40 })}
+                  {text('yearTag', 'Year', { maxLength: 20 })}
+                  {text('shiftTag', 'Shift', { maxLength: 60 })}
+                  {text('displayOrder', 'Display order', { type: 'number', min: 0, step: 1 })}
+                </div>
+                <datalist id="sub-exams">
+                  {family?.subExams.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </datalist>
+                <datalist id="tiers">
+                  {family?.stages.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </datalist>
+                <Field label="Syllabus">
+                  <Textarea
+                    value={m.syllabus || ''}
+                    rows={3}
+                    maxLength={1000}
+                    onChange={(e) => meta({ syllabus: e.target.value })}
+                    placeholder="Chapters or topics covered in this test"
+                  />
+                </Field>
+              </section>
+
+              <div className="surface !py-4 pair">
+                <Button variant="outline" onClick={() => go('library')}>
+                  <ArrowLeft size={15} /> Back to library
+                </Button>
+                <div className="rowline !gap-4">
+                  <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">
+                    {qs.length} questions · {m.mins || '—'} min · +{m.marks} / −{m.neg}
+                  </span>
+                  <button type="button" className="pp-btn-pink" onClick={() => next(1)}>
+                    Save &amp; Next <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : step === 1 ? (
+            <div className="stack">
+              <section className="stack surface">
+                <div className="border-b pb-3">
+                  <h2>Timing, language &amp; scoring scheme</h2>
+                  <p className="text-xs mt-0.5">
+                    Configure exam template, delivery mode, language, total duration, marking defaults, and publish schedule.
+                  </p>
                 </div>
                 <div className="duo">
                   <Pick
@@ -504,7 +565,6 @@ export function Create({ testId }: { testId: string }) {
                   {text('mins', 'Duration (minutes) *', { type: 'number', min: 1, max: 720 })}
                   {text('marks', 'Default positive marks (+)', { type: 'number', min: 0.01, step: 0.25 })}
                   {text('neg', 'Default negative marks (−)', { type: 'number', min: 0, step: 0.25 })}
-                  {text('displayOrder', 'Display order', { type: 'number', min: 0, step: 1 })}
                   {text('schedule', 'Opens at (local time)', { type: 'datetime-local' })}
                 </div>
                 <div className="rounded-xl border bg-muted/30 p-4">
@@ -518,59 +578,94 @@ export function Create({ testId }: { testId: string }) {
               </section>
 
               <section className="stack surface">
-                <details>
-                  <summary className="text-sm font-semibold">Series metadata, tags & syllabus (optional)</summary>
-                  <div className="stack mt-4">
-                    <div className="duo">
-                      {text('seriesTitle', 'Series name', { maxLength: 120 })}
-                      {text('subExam', 'Sub-exam', { list: 'sub-exams', maxLength: 40 })}
-                      {text('tier', 'Stage', { list: 'tiers', maxLength: 40 })}
-                      {text('yearTag', 'Year', { maxLength: 20 })}
-                      {text('shiftTag', 'Shift', { maxLength: 60 })}
-                    </div>
-                    <datalist id="sub-exams">
-                      {family?.subExams.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </datalist>
-                    <datalist id="tiers">
-                      {family?.stages.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </datalist>
-                    <Field label="Syllabus">
-                      <Textarea
-                        value={m.syllabus || ''}
-                        rows={3}
-                        maxLength={1000}
-                        onChange={(e) => meta({ syllabus: e.target.value })}
-                        placeholder="Chapters or topics covered in this test"
-                      />
-                    </Field>
+                <div className="border-b pb-3">
+                  <h2>Sections &amp; sectional timers</h2>
+                  <p className="text-xs mt-0.5">
+                    Sections are grouped automatically from question subjects. Add optional timers or mark optional sections.
+                  </p>
+                </div>
+                {sections.length > 0 ? (
+                  <div className="space-y-3">
+                    {sections.map((name) => {
+                      const secCount = qs.filter((q) => (q.subj.trim() || 'General') === name).length
+                      const isOpt = optionalSections.includes(name)
+                      return (
+                        <div
+                          key={name}
+                          className="grid sm:grid-cols-[1fr_150px_auto] gap-3 items-center rounded-xl border p-3.5 bg-slate-50/70 dark:bg-slate-900/40"
+                        >
+                          <div>
+                            <div className="font-semibold text-sm">{name}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {secCount} question{secCount === 1 ? '' : 's'}
+                            </div>
+                          </div>
+                          {sections.length > 1 ? (
+                            <TextField
+                              label=""
+                              aria-label={`${name} timer minutes`}
+                              type="number"
+                              min={1}
+                              placeholder="Timer (min)"
+                              value={Object.hasOwn(sectionTimes, name) ? sectionTimes[name] : ''}
+                              change={(v) => {
+                                const values = { ...sectionTimes }
+                                if (!v) delete values[name]
+                                else values[name] = +v
+                                update({ sectionTimes: values })
+                              }}
+                            />
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Single section</span>
+                          )}
+                          <label className="rowline !gap-2 text-xs cursor-pointer whitespace-nowrap font-medium">
+                            <input
+                              type="checkbox"
+                              className="size-4 accent-indigo-600"
+                              checked={isOpt}
+                              onChange={(e) => {
+                                const nextOpt = e.target.checked
+                                  ? [...new Set([...optionalSections, name])]
+                                  : optionalSections.filter((s) => s !== name)
+                                update({ optionalSections: nextOpt })
+                              }}
+                            />
+                            Optional section
+                          </label>
+                        </div>
+                      )
+                    })}
                   </div>
-                </details>
+                ) : (
+                  <p className="text-xs">
+                    Add or bulk-upload questions in the next step to configure per-section timers and optional sections.
+                  </p>
+                )}
               </section>
 
               <div className="surface !py-4 pair">
-                <Button variant="outline" onClick={() => go('library')}>
-                  <ArrowLeft size={15} /> Back to library
+                <Button variant="outline" onClick={() => next(0)}>
+                  <ArrowLeft size={15} /> Basic details
                 </Button>
-                <div className="rowline !gap-4">
-                  <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">
-                    {qs.length} questions · {m.mins || '—'} min · +{m.marks} / −{m.neg}
-                  </span>
-                  <Button onClick={() => next(1)}>
-                    Save & Next <ArrowRight size={15} />
-                  </Button>
-                </div>
+                <button type="button" className="pp-btn-pink" onClick={() => next(2)}>
+                  Save &amp; Add Questions <ArrowRight size={15} />
+                </button>
               </div>
             </div>
-          ) : step === 1 ? (
+          ) : step === 2 ? (
             <>
               <section className="surface stack">
                 <div className="pair">
-                  <h2>Bulk upload & questions</h2>
-                  <div className="rowline !gap-2">
+                  <h2>Questions &amp; quick upload</h2>
+                  <div className="rowline !gap-2 flex-wrap">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full border-indigo-300 text-indigo-700 dark:border-indigo-800 dark:text-indigo-300"
+                      onClick={() => go('bulk', 0, original?.id || '')}
+                    >
+                      <UploadCloud size={14} /> Open Bulk Upload
+                    </Button>
                     <div className="flex rounded-lg border p-0.5 bg-muted/40">
                       <button
                         type="button"
@@ -1035,86 +1130,37 @@ export function Create({ testId }: { testId: string }) {
                   previous={() => pick(index - 1)}
                 />
               )}
-              <section className="surface stack">
-                <h2>Sections & default marks</h2>
-                <div className="duo">
-                  {text('marks', 'Correct (+)', { type: 'number', min: 0.01, step: 0.25 })}
-                  {text('neg', 'Wrong (−)', { type: 'number', min: 0, step: 0.25 })}
+              <section className="surface !py-4 !px-5 pair">
+                <div className="text-xs text-muted-foreground">
+                  <strong className="text-foreground">{sections.length || 1} section{sections.length === 1 ? '' : 's'}</strong> · Default marks: <strong className="text-foreground">+{m.marks} / −{m.neg}</strong> · Individual question marks take priority.
                 </div>
-                <p className="text-xs">Marks set on individual questions take priority over defaults.</p>
-                {sections.length > 0 && (
-                  <div className="border-t pt-4 space-y-3">
-                    <h3 className="text-sm font-semibold">Test sections ({sections.length})</h3>
-                    {sections.map((name) => {
-                      const secCount = qs.filter((q) => (q.subj.trim() || 'General') === name).length
-                      const isOpt = optionalSections.includes(name)
-                      return (
-                        <div key={name} className="grid sm:grid-cols-[1fr_140px_auto] gap-3 items-center rounded-xl border p-3 bg-muted/20">
-                          <div>
-                            <div className="font-medium text-sm">{name}</div>
-                            <div className="text-xs text-muted-foreground">{secCount} question{secCount === 1 ? '' : 's'}</div>
-                          </div>
-                          {sections.length > 1 ? (
-                            <TextField
-                              label=""
-                              aria-label={`${name} timer minutes`}
-                              type="number"
-                              min={1}
-                              placeholder="Timer (min)"
-                              value={Object.hasOwn(sectionTimes, name) ? sectionTimes[name] : ''}
-                              change={(v) => {
-                                const values = { ...sectionTimes }
-                                if (!v) delete values[name]
-                                else values[name] = +v
-                                update({ sectionTimes: values })
-                              }}
-                            />
-                          ) : (
-                            <div />
-                          )}
-                          <label className="rowline !gap-2 text-xs cursor-pointer whitespace-nowrap">
-                            <input
-                              type="checkbox"
-                              checked={isOpt}
-                              onChange={(e) => {
-                                const nextOpt = e.target.checked
-                                  ? [...new Set([...optionalSections, name])]
-                                  : optionalSections.filter((s) => s !== name)
-                                update({ optionalSections: nextOpt })
-                              }}
-                            />
-                            Optional section
-                          </label>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
+                <Button size="sm" variant="outline" onClick={() => next(1)}>
+                  Edit timers &amp; defaults
+                </Button>
               </section>
-              <div className="pair">
-                <Button variant="outline" onClick={() => next(0)}>
-                  <ArrowLeft />
-                  Basic Details
+              <div className="surface !py-4 pair">
+                <Button variant="outline" onClick={() => next(1)}>
+                  <ArrowLeft size={15} /> Timing &amp; language
                 </Button>
-                <Button onClick={() => next(2)}>
-                  Review & Publish <ArrowRight />
-                </Button>
+                <button type="button" className="pp-btn-pink" onClick={() => next(3)}>
+                  Review &amp; Publish <ArrowRight size={15} />
+                </button>
               </div>
             </>
           ) : (
             <section className="surface stack">
               {qs.length ? <Review draft={draft} errors={errors} index={index} pick={pick}
-                edit={()=>{setQView('form');setQFilter('all');next(1);requestAnimationFrame(()=>document.getElementById('question-text')?.scrollIntoView({block:'center'}))}}
+                edit={()=>{setQView('form');setQFilter('all');next(2);requestAnimationFrame(()=>document.getElementById('question-text')?.scrollIntoView({block:'center'}))}}
                 replace={row=>{update({drafts:qs.map((q,i)=>i===index?row:q)});persist()}} />
                 : <p>Add questions before publishing.</p>}
               <div className="pair">
-                <Button variant="outline" onClick={() => next(1)}>
-                  Questions
+                <Button variant="outline" onClick={() => next(2)}>
+                  <ArrowLeft size={15} /> Questions
                 </Button>
-                <Button disabled={!!invalid || !qs.length || !family} onClick={submit}>
-                  {busy ? <Spinner /> : <FileCheck2 />}
+                <button type="button" className="pp-btn-pink" disabled={!!invalid || !qs.length || !family} onClick={submit}>
+                  {busy ? <Spinner /> : <FileCheck2 size={15} />}
                   {original ? 'Update test' : 'Publish test'}
-                </Button>
+                </button>
               </div>
             </section>
           )}
@@ -1179,7 +1225,7 @@ export function Create({ testId }: { testId: string }) {
                     variant={errors[i] ? 'outline' : 'default'}
                     onClick={() => {
                       pick(i)
-                      next(1)
+                      next(2)
                     }}
                   >
                     {i + 1} · {'ABCDEF'[q.ans] || '—'}
@@ -1249,8 +1295,9 @@ function QuestionForm({
       edit({ opts: q.opts.map((v, n) => (n === formulaFor.optIdx ? out : v)) })
     }
   }
+  const [qLang, setQLang] = useState<'en' | 'hi'>('en')
   return (
-    <section className="surface stack">
+    <div className="stack">
       {formulaFor && (
         <FormulaEditorModal
           initialLatex={formulaFor.initial}
@@ -1258,192 +1305,342 @@ function QuestionForm({
           onClose={() => setFormulaFor(null)}
         />
       )}
-      <div className="pair">
-        <h2>Question {index + 1}</h2>
-        <Button variant="ghost" onClick={remove}>
-          <Trash2 />
-          Remove
-        </Button>
-      </div>
-      <div className="duo">
-        <TextField label="Subject" data-q="subj" value={q.subj} change={(subj) => edit({ subj })} />
-        <TextField label="Chapter" value={q.chapter || ''} change={(chapter) => edit({ chapter })} />
-      </div>
-      <div className="duo">
-        <TextField
-          label="Marks for correct answer"
-          type="number"
-          min={0.01}
-          step={0.25}
-          placeholder="Use default"
-          value={q.marks ?? ''}
-          change={(s) => edit({ marks: s === '' ? undefined : Number(s) })}
-        />
-        <TextField
-          label="Negative marks"
-          type="number"
-          min={0}
-          step={0.25}
-          placeholder="Use default"
-          value={q.negativeMarks ?? ''}
-          change={(s) => edit({ negativeMarks: s === '' ? undefined : Number(s) })}
-        />
-      </div>
-      {(q.sourceImage || q.sourceSolution) && <details className="well p-3">
-        <summary>Check OneAI text against the original scans</summary>
-        {q.sourceImage && <div>
-          <img src={q.sourceImage} alt="Original question" className="max-w-full" />
-          <Button variant="outline" onClick={()=>edit({img:q.sourceImage,q:'',opts:q.opts.map((_,i)=>String.fromCharCode(65+i)),optImgs:q.opts.map(()=>null)})}>Restore question scan</Button>
-        </div>}
-        {q.sourceSolution && <div>
-          <img src={q.sourceSolution} alt="Original solution" className="max-w-full" />
-          <Button variant="outline" onClick={()=>edit({expImg:q.sourceSolution,exp:''})}>Restore solution scan</Button>
-        </div>}
-      </details>}
-      <Field label="Question">
-        <Textarea id="question-text" value={q.q} onChange={(e) => edit({ q: e.target.value })} />
-      </Field>
-      {q.q && (q.q.includes('$') || q.q.includes('\\[')) && (
-        <div className="well p-3 text-sm">
-          <div className="eyebrow mb-1">Math preview</div>
-          <MathText text={q.q} />
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => setFormulaFor({ kind: 'q', initial: '' })}>
-          <Sigma size={14} /> Open Formula Editor
-        </Button>
-      </div>
-      <details>
-        <summary>Hindi translation</summary>
-        <div className="stack mt-4">
-          <Field label="Question in Hindi">
-            <Textarea value={q.textHi || ''} onChange={(e) => edit({ textHi: e.target.value })} />
-          </Field>
-          {q.opts.map((_, i) => (
-            <TextField
-              key={i}
-              label={'Hindi option ' + 'ABCDEF'[i]}
-              value={q.optionsHi?.[i] || ''}
-              change={(value) => {
-                const rows = q.opts.map((_, n) => (n === i ? value : q.optionsHi?.[n] || ''))
-                edit({ optionsHi: rows.some(Boolean) ? rows : undefined })
-              }}
-            />
-          ))}
-        </div>
-      </details>
-      <Picture
-        url={q.img}
-        label="question image"
-        change={(img) => edit({ img, _originalimg: undefined, _visualQuestion: undefined })}
-      />
-      {(q._originalimg || q._originalexpImg) && (
-        <Button
-          variant="outline"
-          onClick={() =>
-            edit({
-              img: q._originalimg || q.img,
-              expImg: q._originalexpImg || q.expImg,
-              _originalimg: undefined,
-              _originalexpImg: undefined,
-            })
-          }
-        >
-          Restore margins
-        </Button>
-      )}
-      <details>
-        <summary>Math symbols</summary>
-        <div className="flex flex-wrap mt-2 gap-1">
-          {['∫', '∑', '√', 'x²', 'α', 'β', 'θ', 'π', 'Δ', '→', '≤', '≥', '≠', 'ε₀', 'Ω', 'μ'].map((s) => (
-            <Button key={s} variant="outline" size="icon" onClick={() => edit({ q: q.q + ' ' + s })}>
-              {s}
-            </Button>
-          ))}
-        </div>
-      </details>
-      <div>
-        <h3>Answer choices</h3>
-        <p>Select the letter of the correct answer.</p>
-      </div>
-      {q.opts.map((o, i) => (
-        <div key={i}>
-          <div className="rowline mb-2">
-            <Button
-              aria-pressed={q.ans === i}
-              className="shrink-0"
-              aria-label={'Correct answer ' + 'ABCDEF'[i]}
-              size="icon"
-              variant={q.ans === i ? 'default' : 'outline'}
-              onClick={() => edit({ ans: q.ans === i ? -1 : i })}
-            >
-              {'ABCDEF'[i]}
-            </Button>
-            <TextField
-              label=""
-              aria-label={'Option ' + 'ABCDEF'[i]}
-              data-option={i}
-              value={o}
-              placeholder={'Option ' + 'ABCDEF'[i]}
-              change={(s) => edit({ opts: q.opts.map((v, n) => (n === i ? s : v)) })}
-            />
-            <Button
-              size="icon"
-              variant="ghost"
-              title={'Formula editor for Option ' + 'ABCDEF'[i]}
-              onClick={() => setFormulaFor({ kind: 'opt', optIdx: i, initial: o })}
-            >
-              <Sigma size={14} />
-            </Button>
-            {q.ans === i && <Check size={16} />}
-          </div>
-          {o && /[$\\√∛∜∠△≅°⁰-⁹₀-₉→⇌πθλμΩΔ]/.test(o) && (
-            <div className="mb-2 pl-12 text-sm">
-              <MathText text={o} />
+
+      {/* Card 1: Basic Details (Pen & Pencil Add Question Style) */}
+      <section className="surface stack !gap-4">
+        <div className="pair border-b pb-3">
+          <div className="rowline !gap-2.5">
+            <span className="size-8 rounded-lg bg-indigo-600 text-white text-xs font-bold grid place-items-center shrink-0">
+              Q{index + 1}
+            </span>
+            <div>
+              <h2>Basic Details</h2>
+              <p className="text-xs">Type, subject, chapter, marks and difficulty for Question {index + 1}.</p>
             </div>
-          )}
-          <Picture
-            label={'option ' + 'ABCDEF'[i] + ' image'}
-            url={q.optImgs[i]}
-            change={(url) => edit({ optImgs: q.optImgs.map((v, n) => (n === i ? url : v)) })}
+          </div>
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={remove}>
+            <Trash2 size={14} /> Remove
+          </Button>
+        </div>
+        <div className="duo">
+          <Pick
+            label="Question Type"
+            value={q.questionType || 'mcq'}
+            options={questionTypes}
+            change={(t) => edit({ questionType: t as Question['questionType'], type: t as Question['questionType'] })}
+          />
+          <Pick
+            label="Difficulty level"
+            options={{ '': 'Use test difficulty', ...levels }}
+            value={q.difficulty || ''}
+            change={(difficulty) => edit({ difficulty })}
+          />
+          <TextField label="Subject" data-q="subj" value={q.subj} change={(subj) => edit({ subj })} />
+          <TextField label="Chapter" value={q.chapter || ''} change={(chapter) => edit({ chapter })} />
+          <TextField
+            label="Positive marks (+)"
+            type="number"
+            min={0.01}
+            step={0.25}
+            placeholder="Use default"
+            value={q.marks ?? ''}
+            change={(s) => edit({ marks: s === '' ? undefined : Number(s) })}
+          />
+          <TextField
+            label="Negative marks (−)"
+            type="number"
+            min={0}
+            step={0.25}
+            placeholder="Use default"
+            value={q.negativeMarks ?? ''}
+            change={(s) => edit({ negativeMarks: s === '' ? undefined : Number(s) })}
           />
         </div>
-      ))}
-      <Field label="Solution">
-        <Textarea value={q.exp} onChange={(e) => edit({ exp: e.target.value })} />
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => setFormulaFor({ kind: 'exp', initial: '' })}>
-          <Sigma size={14} /> Insert solution formula
-        </Button>
-      </div>
-      {q.exp && /[$\\√∛∜∠△≅°⁰-⁹₀-₉→⇌πθλμΩΔ]/.test(q.exp) && (
-        <div className="well p-3 text-sm">
-          <div className="eyebrow mb-1">Solution math preview</div>
-          <MathText text={q.exp} />
-        </div>
+      </section>
+
+      {/* Card 2: Comprehension / Passage (conditional) */}
+      {(q.questionType === 'passage' || q.passageText || q.passageId || q.passageImage) && (
+        <section className="surface stack !gap-3.5">
+          <h2 className="border-b pb-2.5">Comprehension / Passage Content</h2>
+          <TextField
+            label="Passage / Comprehension ID"
+            value={q.passageId || ''}
+            placeholder="e.g. PASS-01"
+            change={(passageId) => edit({ passageId })}
+          />
+          <Field label="Passage text">
+            <Textarea
+              rows={3}
+              value={q.passageText || ''}
+              onChange={(e) => edit({ passageText: e.target.value })}
+            />
+          </Field>
+          <Picture
+            url={q.passageImage || null}
+            label="passage image"
+            change={(passageImage) => edit({ passageImage })}
+          />
+        </section>
       )}
-      <Picture
-        label="solution image"
-        url={q.expImg}
-        change={(expImg) => edit({ expImg, _originalexpImg: undefined, _visualSolution: undefined })}
-      />
-      <Pick
-        label="Difficulty"
-        options={{ '': 'Use test difficulty', ...levels }}
-        value={q.difficulty || ''}
-        change={(difficulty) => edit({ difficulty })}
-      />
-      <div className="pair">
+
+      {/* Card 3: Question Content */}
+      <section className="surface stack !gap-4">
+        <div className="pair border-b pb-3">
+          <h2>Question Content</h2>
+          <div className="pp-pill-bar">
+            <button
+              type="button"
+              className="pill-tab !h-7 !text-[11px]"
+              aria-pressed={qLang === 'en'}
+              onClick={() => setQLang('en')}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              className="pill-tab !h-7 !text-[11px]"
+              aria-pressed={qLang === 'hi'}
+              onClick={() => setQLang('hi')}
+            >
+              Hindi
+            </button>
+          </div>
+        </div>
+
+        {(q.sourceImage || q.sourceSolution) && (
+          <details className="well p-3.5">
+            <summary className="text-xs font-semibold">Check OneAI text against original scans</summary>
+            <div className="grid sm:grid-cols-2 gap-3 mt-3">
+              {q.sourceImage && (
+                <div className="space-y-2">
+                  <div className="eyebrow">Original question scan</div>
+                  <img src={q.sourceImage} alt="Original question" className="max-w-full rounded-lg border bg-white" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      edit({
+                        img: q.sourceImage,
+                        q: '',
+                        opts: q.opts.map((_, i) => String.fromCharCode(65 + i)),
+                        optImgs: q.opts.map(() => null),
+                      })
+                    }
+                  >
+                    Restore question scan
+                  </Button>
+                </div>
+              )}
+              {q.sourceSolution && (
+                <div className="space-y-2">
+                  <div className="eyebrow">Original solution scan</div>
+                  <img src={q.sourceSolution} alt="Original solution" className="max-w-full rounded-lg border bg-white" />
+                  <Button size="sm" variant="outline" onClick={() => edit({ expImg: q.sourceSolution, exp: '' })}>
+                    Restore solution scan
+                  </Button>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
+
+        {qLang === 'en' ? (
+          <>
+            <Field label="Question text (English)">
+              <Textarea id="question-text" rows={4} value={q.q} onChange={(e) => edit({ q: e.target.value })} />
+            </Field>
+            {q.q && (q.q.includes('$') || q.q.includes('\\[')) && (
+              <div className="well p-3 text-sm">
+                <div className="eyebrow mb-1">Math preview</div>
+                <MathText text={q.q} />
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setFormulaFor({ kind: 'q', initial: '' })}>
+                <Sigma size={14} /> Open Formula Editor
+              </Button>
+            </div>
+            <details>
+              <summary className="text-xs">Quick math symbols</summary>
+              <div className="flex flex-wrap mt-2 gap-1">
+                {['∫', '∑', '√', 'x²', 'α', 'β', 'θ', 'π', 'Δ', '→', '≤', '≥', '≠', 'ε₀', 'Ω', 'μ'].map((s) => (
+                  <Button key={s} variant="outline" size="icon" className="size-8" onClick={() => edit({ q: q.q + ' ' + s })}>
+                    {s}
+                  </Button>
+                ))}
+              </div>
+            </details>
+          </>
+        ) : (
+          <Field label="Question in Hindi">
+            <Textarea rows={4} value={q.textHi || ''} onChange={(e) => edit({ textHi: e.target.value })} />
+          </Field>
+        )}
+
+        <div className="pt-2 border-t flex flex-wrap items-center gap-3">
+          <Picture
+            url={q.img}
+            label="question image"
+            change={(img) => edit({ img, _originalimg: undefined, _visualQuestion: undefined })}
+          />
+          {(q._originalimg || q._originalexpImg) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                edit({
+                  img: q._originalimg || q.img,
+                  expImg: q._originalexpImg || q.expImg,
+                  _originalimg: undefined,
+                  _originalexpImg: undefined,
+                })
+              }
+            >
+              Restore margins
+            </Button>
+          )}
+        </div>
+      </section>
+
+      {/* Card 4: Options & Answer Key */}
+      <section className="surface stack !gap-4">
+        <div className="pair border-b pb-3">
+          <div>
+            <h2>Answer Choices &amp; Correct Key</h2>
+            <p className="text-xs">Click the letter badge (A–{'ABCDEF'[q.opts.length - 1]}) to mark the correct answer.</p>
+          </div>
+          {q.opts.length < 6 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => edit({ opts: [...q.opts, ''], optImgs: [...q.optImgs, null] })}
+            >
+              <Plus size={13} /> Add option
+            </Button>
+          )}
+        </div>
+        {q.opts.map((o, i) => {
+          const isAns = q.ans === i
+          return (
+            <div
+              key={i}
+              className={
+                'rounded-xl border p-3.5 space-y-2.5 transition-colors ' +
+                (isAns ? 'border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/25' : 'bg-slate-50/50 dark:bg-slate-900/30')
+              }
+            >
+              <div className="rowline !gap-2">
+                <button
+                  type="button"
+                  aria-pressed={isAns}
+                  aria-label={'Correct answer ' + 'ABCDEF'[i]}
+                  onClick={() => edit({ ans: isAns ? -1 : i })}
+                  className={
+                    'size-9 rounded-lg text-xs font-bold grid place-items-center shrink-0 transition-colors border ' +
+                    (isAns
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-background text-foreground border-border hover:border-indigo-400')
+                  }
+                >
+                  {'ABCDEF'[i]}
+                </button>
+                {qLang === 'en' ? (
+                  <TextField
+                    label=""
+                    aria-label={'Option ' + 'ABCDEF'[i]}
+                    data-option={i}
+                    value={o}
+                    placeholder={'Option ' + 'ABCDEF'[i]}
+                    change={(s) => edit({ opts: q.opts.map((v, n) => (n === i ? s : v)) })}
+                  />
+                ) : (
+                  <TextField
+                    label=""
+                    aria-label={'Hindi option ' + 'ABCDEF'[i]}
+                    value={q.optionsHi?.[i] || ''}
+                    placeholder={'Hindi option ' + 'ABCDEF'[i]}
+                    change={(value) => {
+                      const rows = q.opts.map((_, n) => (n === i ? value : q.optionsHi?.[n] || ''))
+                      edit({ optionsHi: rows.some(Boolean) ? rows : undefined })
+                    }}
+                  />
+                )}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title={'Formula editor for Option ' + 'ABCDEF'[i]}
+                  onClick={() => setFormulaFor({ kind: 'opt', optIdx: i, initial: o })}
+                >
+                  <Sigma size={14} />
+                </Button>
+                {q.opts.length > 2 && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    title={'Remove option ' + 'ABCDEF'[i]}
+                    onClick={() =>
+                      edit({
+                        opts: q.opts.filter((_, n) => n !== i),
+                        optImgs: q.optImgs.filter((_, n) => n !== i),
+                        ans: q.ans === i ? -1 : q.ans > i ? q.ans - 1 : q.ans,
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                )}
+              </div>
+              {o && /[$\\√∛∜∠△≅°⁰-⁹₀-₉→⇌πθλμΩΔ]/.test(o) && (
+                <div className="pl-11 text-sm">
+                  <MathText text={o} />
+                </div>
+              )}
+              <div className="pl-11">
+                <Picture
+                  label={'option ' + 'ABCDEF'[i] + ' image'}
+                  url={q.optImgs[i]}
+                  change={(url) => edit({ optImgs: q.optImgs.map((v, n) => (n === i ? url : v)) })}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </section>
+
+      {/* Card 5: Question Solution */}
+      <section className="surface stack !gap-4">
+        <h2 className="border-b pb-2.5">Question Solution</h2>
+        <Field label="Explanation / step-by-step solution">
+          <Textarea rows={4} value={q.exp} onChange={(e) => edit({ exp: e.target.value })} />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setFormulaFor({ kind: 'exp', initial: '' })}>
+            <Sigma size={14} /> Insert solution formula
+          </Button>
+        </div>
+        {q.exp && /[$\\√∛∜∠△≅°⁰-⁹₀-₉→⇌πθλμΩΔ]/.test(q.exp) && (
+          <div className="well p-3 text-sm">
+            <div className="eyebrow mb-1">Solution math preview</div>
+            <MathText text={q.exp} />
+          </div>
+        )}
+        <Picture
+          label="solution image"
+          url={q.expImg}
+          change={(expImg) => edit({ expImg, _originalexpImg: undefined, _visualSolution: undefined })}
+        />
+      </section>
+
+      <div className="surface !py-3.5 pair">
         <Button variant="outline" disabled={!index} onClick={previous}>
-          Previous
+          <ArrowLeft size={15} /> Previous
         </Button>
         <Button onClick={next}>
-          {last ? 'Add question' : 'Next'}
-          <ArrowRight />
+          {last ? 'Add another question' : 'Next question'}
+          <ArrowRight size={15} />
         </Button>
       </div>
-    </section>
+    </div>
   )
 }

@@ -288,13 +288,75 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               Semantics(
+                label: app.isHindi ? 'ताज़ा करें' : 'Refresh live updates',
+                button: true,
+                child: SoftTap(
+                  width: 44,
+                  height: 44,
+                  isCircle: true,
+                  elevation: 0.6,
+                  onTap: () async {
+                    final ok = await app.syncFromServer();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? (app.isHindi ? 'ताज़ा अपडेट लोड हो गए' : 'Synced live updates')
+                                : (app.isHindi ? 'ऑफ़लाइन — सेव डेटा दिख रहा है' : 'Offline — showing saved data'),
+                          ),
+                          duration: const Duration(seconds: 2),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      app.isSyncing
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: p.accent,
+                              ),
+                            )
+                          : Icon(
+                              Icons.refresh_rounded,
+                              size: 20,
+                              color: p.textPrimary,
+                            ),
+                      Positioned(
+                        top: 9,
+                        right: 9,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: app.liveConnected
+                                ? const Color(0xFF10B981)
+                                : (app.serverOnline
+                                    ? const Color(0xFFF59E0B)
+                                    : p.textMuted),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Semantics(
                 label: 'Notifications',
                 button: true,
                 child: NotificationBellButton(
                   onTap: () => showNotificationsSheet(context),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Semantics(
                 label: s.menuTitle,
                 button: true,
@@ -313,6 +375,41 @@ class HomeScreen extends StatelessWidget {
               ),
             ],
           ),
+          if (app.liveAnnouncementBanner != null) ...[
+            const SizedBox(height: 14),
+            SoftSurface(
+              borderRadius: 20,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.campaign_rounded, size: 20, color: p.accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          hi ? 'लाइव घोषणा' : 'LIVE ANNOUNCEMENT',
+                          style: text.labelSmall?.copyWith(
+                            color: p.accent,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(app.liveAnnouncementBanner!, style: text.bodySmall),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: app.dismissLiveAnnouncementBanner,
+                    icon: Icon(Icons.close_rounded, size: 18, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
           for (final id in layout.order('sections', StudentLayout.home)) ...[
             ...layoutCards(context, app, 'home', id),
             if (layout.visible(id) && blocks.containsKey(id)) ...[

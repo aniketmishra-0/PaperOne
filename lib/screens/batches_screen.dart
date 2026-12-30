@@ -53,7 +53,12 @@ class _BatchesScreenState extends State<BatchesScreen> {
     final mine = total.where((b) => app.isEnrolled(b.id)).length;
     final text = Theme.of(context).textTheme;
     final count = items.length;
-    return ListView(
+    return RefreshIndicator(
+      onRefresh: () async {
+        await app.syncFromServer();
+      },
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       scrollCacheExtent: const ScrollCacheExtent.pixels(750),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 118),
@@ -148,6 +153,7 @@ class _BatchesScreenState extends State<BatchesScreen> {
             ),
         ...layoutCards(context,app,'batches','end'),
       ],
+      ),
     );
   }
 }

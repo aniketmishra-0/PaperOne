@@ -49,12 +49,22 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
     );
     final papers = app.batchPapers(batch.examId);
     final notes = MockData.notes.where((n) => batch.subjects.contains(n.subject));
-    final practice = batch.id == 'lakshya-jee'
-        ? _jeePractice
-        : [
-            for (final lesson in batch.lectures.where((l) => l.hasDpp))
-              (id: 'dpp-${lesson.id}', title: lesson.title, topic: lesson.chapter, qs: 0),
-          ];
+    final practice = batch.homework.isNotEmpty
+        ? [
+            for (final hw in batch.homework)
+              (
+                id: hw['id']?.toString() ?? 'hw',
+                title: hw['topic']?.toString() ?? 'DPP',
+                topic: '${hw['subject'] ?? ''} · ${hw['type'] ?? 'DPP'}${hw['submissionDate']?.toString().isNotEmpty == true ? ' · Due ${hw['submissionDate']}' : ''}',
+                qs: 0,
+              ),
+          ]
+        : batch.id == 'lakshya-jee'
+            ? _jeePractice
+            : [
+                for (final lesson in batch.lectures.where((l) => l.hasDpp))
+                  (id: 'dpp-${lesson.id}', title: lesson.title, topic: lesson.chapter, qs: 0),
+              ];
     final hi = app.isHindi;
 
     return Scaffold(
@@ -465,14 +475,102 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              Text(
-                                '• Interactive live classes are coming soon.\n• Recorded lectures & handwritten PDFs are available 24×7.\n• Every Sunday 10:00 AM: All-India Rank Test.\n• Doubt Engine & OneAI respond anytime.',
-                                style: TextStyle(
-                                  fontSize: 12.8,
-                                  height: 1.55,
-                                  color: p.textSecondary,
+                              if (batch.announcements.isNotEmpty)
+                                for (final ann in batch.announcements)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          ann['title']?.toString() ?? 'Update',
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          ann['body']?.toString() ?? '',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: p.textSecondary,
+                                            height: 1.45,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                              else
+                                Text(
+                                  '• Interactive live classes are coming soon.\n• Recorded lectures & handwritten PDFs are available 24×7.\n• Every Sunday 10:00 AM: All-India Rank Test.\n• Doubt Engine & OneAI respond anytime.',
+                                  style: TextStyle(
+                                    fontSize: 12.8,
+                                    height: 1.55,
+                                    color: p.textSecondary,
+                                  ),
                                 ),
-                              ),
+                              if (batch.plans.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  hi ? 'उपलब्ध प्लान' : 'Plans & Validity',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 8),
+                                for (final pl in batch.plans)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${pl['title'] ?? 'Plan'} · ${pl['duration'] ?? 12} ${pl['durationType'] ?? 'Month'}',
+                                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textPrimary),
+                                          ),
+                                        ),
+                                        Text(
+                                          pl['type'] == 'FREE' || (pl['price'] ?? 0) == 0
+                                              ? 'FREE'
+                                              : '₹${((pl['price'] as num).toDouble() * (1 - ((pl['discountPercent'] as num?)?.toDouble() ?? 0) / 100)).round()}',
+                                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: p.accent),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                              if (batch.highlights.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  hi ? 'मुख्य विशेषताएँ' : 'Highlights',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 6),
+                                for (final h in batch.highlights)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text('✓ $h', style: TextStyle(fontSize: 12.5, color: p.textSecondary)),
+                                  ),
+                              ],
+                              if (batch.faqs.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  'FAQs',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 6),
+                                for (final fq in batch.faqs)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Q: ${fq['q'] ?? ''}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.textPrimary)),
+                                        Text('A: ${fq['a'] ?? ''}', style: TextStyle(fontSize: 12, color: p.textSecondary)),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ],
                           ),
                         ),

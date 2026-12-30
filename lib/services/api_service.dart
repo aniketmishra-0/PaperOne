@@ -86,6 +86,42 @@ class ApiService {
     }
   }
 
+  /// Subscribes to live server-sent events (`GET /api/events`) for instant
+  /// announcements, new batches, tests, taxonomy, layout and policy updates.
+  Stream<Map<String, dynamic>> streamEvents() async* {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final req = await client
+          .getUrl(uri('/api/events'))
+          .timeout(const Duration(seconds: 8));
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
+      final res = await req.close().timeout(const Duration(seconds: 10));
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      var buffer = '';
+      await for (final chunk in res.transform(utf8.decoder)) {
+        buffer += chunk;
+        while (true) {
+          final nl = buffer.indexOf('\n');
+          if (nl == -1) break;
+          final line = buffer.substring(0, nl).trim();
+          buffer = buffer.substring(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          final raw = line.substring(5).trim();
+          if (raw.isEmpty) continue;
+          try {
+            final parsed = jsonDecode(raw);
+            if (parsed is Map<String, dynamic>) yield parsed;
+          } catch (_) {
+            // Skip malformed frames / keep-alive pings
+          }
+        }
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Streams SSE token chunks from `POST /api/ai/stream`.
   Stream<String> streamPostChat(Map<String, dynamic> payload) async* {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);

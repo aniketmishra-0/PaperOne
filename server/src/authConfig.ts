@@ -1,3 +1,4 @@
+import { resetEmail } from './resetEmail'
 import { createRemoteJWKSet, jwtVerify, customFetch } from 'jose'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { db } from './database'
@@ -219,15 +220,8 @@ export async function sendResetEmail(opts: {
 }): Promise<{ sent: boolean; provider?: string }> {
   const provider = emailProviderName()
   if (!provider) return { sent: false }
-  const fromEmail = (process.env.AUTH_EMAIL_FROM || 'noreply@paperone.app').trim()
-  const subject = 'PaperOne password reset code'
-  const text = `Hi ${opts.name},\n\nYour PaperOne password reset code is: ${opts.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.\n`
-  const html = `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;">
-    <h2 style="margin:0 0 8px;">Reset your PaperOne password</h2>
-    <p style="color:#4b5563;font-size:14px;">Hi ${opts.name.replace(/[<>&]/g, '')}, use this 6-digit verification code to set a new password:</p>
-    <div style="font-size:28px;font-weight:800;letter-spacing:6px;padding:14px 20px;background:#f3f4f6;border-radius:10px;text-align:center;margin:18px 0;">${opts.code}</div>
-    <p style="color:#6b7280;font-size:12px;">Expires in 15 minutes. If you didn’t request this, ignore this email.</p>
-  </div>`
+  const fromEmail = normalizeEmail(process.env.AUTH_EMAIL_FROM)
+  const {subject, text, html} = resetEmail(opts.code)
 
   if (provider === 'resend') {
     const res = await fetch('https://api.resend.com/emails', {
@@ -237,7 +231,7 @@ export async function sendResetEmail(opts: {
         Authorization: 'Bearer ' + process.env.RESEND_API_KEY!.trim(),
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ from: fromEmail, to: [opts.to], subject, text, html }),
+      body: JSON.stringify({ from: `PaperOne <${fromEmail}>`, to: [opts.to], subject, text, html }),
     })
     if (!res.ok) throw new Error('Could not send reset email via Resend.')
     return { sent: true, provider: 'resend' }

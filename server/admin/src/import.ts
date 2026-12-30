@@ -395,3 +395,34 @@ export async function importFiles(files: File[]) {
   }
   return { rows, title, skipped }
 }
+
+export type ZipAssetInfo = {
+  name: string
+  lower: string
+  dataUrl: string
+  bytes: number
+}
+
+export async function inspectZipAssets(file: File): Promise<ZipAssetInfo[]> {
+  const out: ZipAssetInfo[] = []
+  let bytesTotal = 0
+  const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+    filter: (entry) => {
+      if (entry.name.includes('__MACOSX') || /(?:^|\/)\.\.(?:\/|$)/.test(entry.name) || entry.name.startsWith('/'))
+        return false
+      if (!/\.(png|jpe?g|gif|webp)$/i.test(entry.name)) return false
+      if (entry.originalSize > 25 * 1024 * 1024) throw Error('Single file inside archive exceeds 25 MB limit.')
+      bytesTotal += entry.originalSize
+      if (bytesTotal > 180 * 1024 * 1024) throw Error('Split this archive into smaller files.')
+      return true
+    },
+  })
+  for (const [name, bytes] of Object.entries(entries)) {
+    const base = name.replace(/\\/g, '/').split('/').pop()!
+    if (!base || base.startsWith('._') || base.startsWith('.')) continue
+    const type = 'image/' + base.split('.').pop()!.toLowerCase().replace(/^jpg$/, 'jpeg')
+    const dataUrl = await imageData(new Blob([new Uint8Array(bytes)], { type }))
+    out.push({ name: base, lower: base.toLowerCase(), dataUrl, bytes: bytes.byteLength })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+}

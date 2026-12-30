@@ -1,8 +1,21 @@
-import { useState, useEffect, useRef } from 'react'
-import { FileUp, RefreshCw, LockKeyhole, Copy } from 'lucide-react'
-import { type Catalog, type Exam, errorText } from './api'
-import { Button, TextField, Field, Pick, Spinner, Empty, Modal, useStudio } from './ui'
-type Buyer = { id: string; email: string; reference: string; gateway?: string }
+import { useState, useEffect, useMemo } from 'react'
+import {
+  Copy,
+  CreditCard,
+  FileText,
+  FolderOpen,
+  GitFork,
+  MoreVertical,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react'
+import { type Batch, type Catalog, type Exam, errorText } from './api'
+import { Button, Empty, Spinner, useStudio } from './ui'
+import { BatchEditorModal, BatchWorkspace, type BatchTab } from './BatchWorkspace'
+
 const BATCH_COHORT_MAP: Record<string, string> = {
   'lakshya-jee': 'jee',
   'sprint-free': 'jee',
@@ -10,395 +23,435 @@ const BATCH_COHORT_MAP: Record<string, string> = {
   'ssc-master': 'ssc',
   'upsc-parakram': 'upsc',
 }
-export function batchCohort(batchId: string, title = '', taxonomy: Exam[] = []): string {
+
+export function batchCohort(batchId: string, title = '', taxonomy: Exam[] = [], examId = ''): string {
+  if (examId) return examId.toLowerCase()
   if (BATCH_COHORT_MAP[batchId]) return BATCH_COHORT_MAP[batchId]
   const hay = `${batchId} ${title}`.toLowerCase()
   return taxonomy.find((t) => hay.includes(t.id.toLowerCase()) || hay.includes(t.short.toLowerCase()))?.id || ''
 }
+
 export function Materials({ cohortLock }: { cohortLock?: string } = {}) {
   const { api, busy, run, notify, confirm, data, activeCohort } = useStudio()
   const scopeCohort = cohortLock ?? activeCohort
-  const [showAllBatches, setShowAllBatches] = useState(false)
-  const [rename, selectPDF] = useState<{ id: string; original: string; title: string }>()
-  const [catalog, set] = useState<Catalog>(),
-    [error, fail] = useState(''),
-    [batch, choose] = useState(''),
-    [subject, pick] = useState('')
-  const [title, write] = useState(''),
-    [file, upload] = useState<File>(),
-    [revision, reload] = useState(0)
-  const input = useRef<HTMLInputElement>(null)
+  const isSuper = data.role === 'Super Admin'
+
+  const [catalog, setCatalog] = useState<Catalog>()
+  const [error, fail] = useState('')
+  const [revision, reload] = useState(0)
+  const [filterTab, setFilterTab] = useState<'all' | 'regular' | 'crash' | 'free' | 'paid'>('all')
+  const [nameQuery, setNameQuery] = useState('')
+  const [idQuery, setIdQuery] = useState('')
+  const [examFilter, setExamFilter] = useState('all')
+  const [modeFilter, setModeFilter] = useState('all')
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [editingBatch, setEditingBatch] = useState<Batch | 'new' | null>(null)
+  const [openBatchId, setOpenBatchId] = useState<string | null>(null)
+  const [openBatchTab, setOpenBatchTab] = useState<BatchTab>('overview')
+
   useEffect(() => {
     let active = true
     fail('')
     api<Catalog>('materials')
       .then((d) => {
-        if (active) {
-          set(d)
-          const visible = scopeCohort && !showAllBatches
-            ? d.batches.filter((b) => batchCohort(b.id, b.title, data.taxonomy) === scopeCohort)
-            : d.batches
-          const list = visible.length ? visible : d.batches
-          choose((b) => (list.some((x) => x.id === b) ? b : list[0]?.id || ''))
-          pick((s) => (list[0]?.subjects.includes(s) ? s : list[0]?.subjects[0] || ''))
+        if (!active) return
+        setCatalog(d)
+        // Faculty jumps straight into first batch PDF shelf
+        if (!isSuper && d.batches[0]) {
+          setOpenBatchId(d.batches[0].id)
+          setOpenBatchTab('pdfs')
         }
       })
       .catch((e) => active && fail(errorText(e)))
     return () => {
       active = false
     }
-  }, [api, revision, scopeCohort, showAllBatches])
+  }, [api, revision, isSuper])
+
+  useEffect(() => {
+    if (!openMenuId) return
+    const close = () => setOpenMenuId(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [openMenuId])
+
   const refresh = () => reload((n) => n + 1)
-  const scopedBatches = catalog
-    ? scopeCohort && !showAllBatches
-      ? catalog.batches.filter((b) => batchCohort(b.id, b.title, data.taxonomy) === scopeCohort)
-      : catalog.batches
-    : []
-  const course = scopedBatches.find((b) => b.id === batch) || scopedBatches[0]
-  const items = catalog && course
-    ? catalog.materials.filter((m) => m.batchId === course.id && m.subject === subject)
-    : []
-  if (error)
+
+  const filteredBatches = useMemo(() => {
+    if (!catalog) return []
+    const nq = nameQuery.toLowerCase().trim()
+    const iq = idQuery.toLowerCase().trim()
+    return catalog.batches.filter((b) => {
+      const prog = batchCohort(b.id, b.title, data.taxonomy, b.examId)
+      if (scopeCohort && prog !== scopeCohort) return false
+      if (!scopeCohort && examFilter !== 'all' && prog !== examFilter) return false
+      if (modeFilter !== 'all' && (b.batchMode || 'ONLINE') !== modeFilter) return false
+      if (filterTab === 'regular' && (b.batchType || 'REGULAR') !== 'REGULAR') return false
+      if (filterTab === 'crash' && !['CRASH_COURSE', 'E_BATCH', 'WEBINAR'].includes(b.batchType || '')) return false
+      if (filterTab === 'free' && (b.price ?? 0) > 0) return false
+      if (filterTab === 'paid' && (b.price ?? 0) === 0) return false
+      if (nq && !`${b.title} ${b.subName || ''} ${b.faculty || ''} ${b.category || ''}`.toLowerCase().includes(nq)) return false
+      if (iq && !`${b.id} ${b.batchCode || ''}`.toLowerCase().includes(iq)) return false
+      return true
+    })
+  }, [catalog, scopeCohort, examFilter, modeFilter, filterTab, nameQuery, idQuery, data.taxonomy])
+
+  if (error) {
     return (
       <div className="notice">
         {error} <Button onClick={refresh}>Retry</Button>
       </div>
     )
+  }
   if (!catalog) return <Spinner />
-  if (!course) {
-    const cohortName = data.taxonomy.find((t) => t.id === scopeCohort)?.short || scopeCohort
+
+  const activeBatch = openBatchId ? catalog.batches.find((b) => b.id === openBatchId) : undefined
+  if (activeBatch) {
     return (
-      <section className="surface stack">
-        <Empty title={`No paid batch linked to ${cohortName} yet`}>
-          <p className="text-xs max-w-md">
-            Paid batches are currently configured for JEE, NEET, SSC and UPSC. Click below to view all batches.
-          </p>
-          <Button variant="outline" onClick={() => setShowAllBatches(true)}>
-            Show all batches ({catalog.batches.length})
-          </Button>
-        </Empty>
-      </section>
+      <>
+        <BatchWorkspace
+          batch={activeBatch}
+          allBatches={catalog.batches}
+          catalog={catalog}
+          initialTab={openBatchTab}
+          back={() => setOpenBatchId(null)}
+          onEdit={() => setEditingBatch(activeBatch)}
+          onUpdated={(updated) =>
+            setCatalog((prev) =>
+              prev ? { ...prev, batches: prev.batches.map((b) => (b.id === updated.id ? updated : b)) } : prev,
+            )
+          }
+          refreshCatalog={refresh}
+        />
+        {editingBatch && (
+          <BatchEditorModal
+            initial={editingBatch === 'new' ? null : editingBatch}
+            taxonomy={data.taxonomy}
+            defaultExam={scopeCohort || data.taxonomy[0]?.id || 'ssc'}
+            close={() => setEditingBatch(null)}
+            onSave={async (payload) => {
+              const res = await api<{ batch: Batch }>('admin/batches', 'POST', payload)
+              notify('Batch updated')
+              setEditingBatch(null)
+              setCatalog((prev) =>
+                prev ? { ...prev, batches: prev.batches.map((b) => (b.id === res.batch.id ? res.batch : b)) } : prev,
+              )
+            }}
+          />
+        )}
+      </>
     )
   }
-  function reset() {
-    upload(undefined)
-    write('')
-    if (input.current) input.current.value = ''
-  }
+
   return (
     <div className="stack">
-      <div className="surface stack !gap-3">
-        {scopeCohort && (
-          <div className="pair text-xs">
-            <span className="chip">
-              Cohort: {data.taxonomy.find((t) => t.id === scopeCohort)?.short || scopeCohort.toUpperCase()}
-            </span>
+      {/* Pen & Pencil exact pill tabs on canvas */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="pp-pill-bar">
+          {(
+            [
+              ['all', `Batches (${catalog.batches.length})`],
+              ['regular', 'Regular'],
+              ['crash', 'Crash / E-Batch'],
+              ['free', 'Free'],
+              ['paid', 'Paid'],
+            ] as const
+          ).map(([id, label]) => (
             <button
+              key={id}
               type="button"
-              className="text-muted-foreground hover:text-foreground underline underline-offset-2"
-              onClick={() => setShowAllBatches((v) => !v)}
+              className="pill-tab"
+              aria-pressed={filterTab === id}
+              onClick={() => setFilterTab(id)}
             >
-              {showAllBatches ? 'Filter to active cohort' : 'Show all batches'}
+              {label}
             </button>
+          ))}
+        </div>
+        {isSuper && (
+          <button
+            type="button"
+            className="pp-btn-pink !h-9 !px-4 !text-[13px]"
+            onClick={() => setEditingBatch('new')}
+          >
+            <Plus size={15} /> Create Batch
+          </button>
+        )}
+      </div>
+
+      {/* Pen & Pencil exact white filter boxes ON canvas ABOVE table card */}
+      <div className="pp-filter-row !mb-0">
+        <div className="pp-filter-box flex-1 max-w-[260px]">
+          <Search size={15} className="text-muted-foreground shrink-0" />
+          <input
+            type="search"
+            aria-label="Search by Name"
+            placeholder="Search by Name"
+            value={nameQuery}
+            onChange={(e) => setNameQuery(e.target.value)}
+          />
+        </div>
+        <div className="pp-filter-box flex-1 max-w-[230px]">
+          <input
+            type="search"
+            aria-label="Search by Batch ID"
+            placeholder="Search by Batch ID / Code"
+            value={idQuery}
+            onChange={(e) => setIdQuery(e.target.value)}
+          />
+        </div>
+        {!scopeCohort && (
+          <div className="pp-filter-box w-auto min-w-[160px]">
+            <select aria-label="Filter by Program" value={examFilter} onChange={(e) => setExamFilter(e.target.value)}>
+              <option value="all">All Programs</option>
+              {data.taxonomy.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.short}
+                </option>
+              ))}
+            </select>
           </div>
         )}
-        <div className="duo">
-        <Pick
-          label="Batch"
-          options={Object.fromEntries(scopedBatches.map((b) => [b.id, b.title]))}
-          value={course.id}
-          disabled={busy}
-          change={(id) => {
-            choose(id)
-            pick(scopedBatches.find((b) => b.id === id)!.subjects[0])
-            reset()
-          }}
-        />
-        <Pick
-          label="Subject"
-          options={Object.fromEntries(course.subjects.map((s) => [s, s]))}
-          value={subject}
-          disabled={busy}
-          change={(s) => {
-            pick(s)
-            reset()
-          }}
-        />
+        <div className="pp-filter-box w-auto min-w-[140px]">
+          <select aria-label="Filter by Mode" value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
+            <option value="all">All Modes</option>
+            <option value="ONLINE">ONLINE</option>
+            <option value="OFFLINE">OFFLINE</option>
+            <option value="HYBRID">HYBRID</option>
+          </select>
         </div>
       </div>
-      <div className="twopane">
-        <section className="surface stack">
-          <div className="pair">
-            <h2>
-              {subject} · {items.length} PDFs
-            </h2>
-            <Button variant="outline" size="icon" aria-label="Refresh materials" onClick={refresh}>
-              <RefreshCw />
-            </Button>
-          </div>
-          {data.storagePending && (
-            <p className="notice">Google Drive connection pending. PDF publishing is paused.</p>
-          )}
-          <Field label="PDF file · up to 25 MB">
-            <input
-              ref={input}
-              disabled={busy || data.storagePending}
-              accept="application/pdf,.pdf"
-              type="file"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                upload(f)
-                const previousName = file?.name.replace(/\.pdf$/i, '').slice(0, 120)
-                if (!title.trim() || title === previousName) {
-                  write(f?.name.replace(/\.pdf$/i, '').slice(0, 120) || '')
-                }
-              }}
-            />
-          </Field>
-          <TextField label="Student-facing title" value={title} maxLength={120} change={write} />
-          <Button
-            disabled={!file || !title.trim() || busy || data.storagePending}
-            onClick={() =>
-              run(async () => {
-                if (file!.size > 25 * 1024 * 1024) throw Error('Choose a PDF up to 25 MB.')
-                await api(
-                  'materials?' + new URLSearchParams({ batchId: batch, subject, title: title.trim() }),
-                  'POST',
-                  file,
-                )
-                reset()
-                refresh()
-                notify('PDF published')
-              })
-            }
-          >
-            <FileUp />
-            Publish PDF
-          </Button>
-          {items.map((m) => (
-            <div className="pair pt-4 border-t" key={m.id}>
-              <div>
-                <b>{m.title}</b>
-                <p>
-                  {m.pages} pages · {Math.ceil(m.bytes / 1024)} KB ·{' '}
-                  {new Date(m.createdAt).toLocaleDateString()}
-                </p>
-              </div>
-              {data.role === 'Super Admin' && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => selectPDF({ id: m.id, original: m.title, title: m.title })}
-                >
-                  Rename
-                </Button>
-              )}
-              {data.role === 'Super Admin' && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    if (
-                      await confirm(
-                        'Unpublish ' + m.title + '?',
-                        'Paid offline copies may still open for up to 24 hours.',
-                        'Unpublish',
-                      )
-                    )
-                      run(async () => {
-                        await api('materials/' + encodeURIComponent(m.id), 'DELETE')
-                        refresh()
-                        notify('PDF unpublished')
-                      })
-                  }}
-                >
-                  Unpublish
-                </Button>
-              )}
-            </div>
-          ))}
-          {rename && (
-            <Modal
-              title="Rename PDF"
-              description="The batch, subject and student access stay the same."
-              close={() => selectPDF(undefined)}
-              footer={
-                <Button
-                  disabled={busy || !rename.title.trim() || rename.title.trim() === rename.original}
-                  onClick={() =>
-                    run(async () => {
-                      await api('materials/' + encodeURIComponent(rename.id), 'PATCH', {
-                        title: rename.title,
-                        original: rename.original,
-                      })
-                      selectPDF(undefined)
-                      refresh()
-                      notify('PDF renamed')
-                    })
-                  }
-                >
-                  Save title
-                </Button>
-              }
-            >
-              <TextField
-                label="PDF title"
-                value={rename.title}
-                maxLength={120}
-                change={(title) => selectPDF({ ...rename, title })}
-              />
-            </Modal>
-          )}
-          {!items.length && <Empty title="No PDFs in this subject" />}
-        </section>
-        {batch !== 'sprint-free' ? (
-          data.role === 'Super Admin' && (
-            <Access key={batch} batch={batch} revision={revision} refresh={refresh} />
-          )
-        ) : (
-          <aside className="surface">
-            <h2>Free batch</h2>
-            <p>Students can access these notes without a purchase.</p>
-          </aside>
-        )}
-      </div>
-    </div>
-  )
-}
-function Access({ batch, revision, refresh }: { batch: string; revision: number; refresh: () => void }) {
-  const { api, run, busy, confirm, notify } = useStudio()
-  const [buyers, set] = useState<Buyer[]>(),
-    [email, address] = useState(''),
-    [reference, ref] = useState(''),
-    [verified, check] = useState(false),
-    [message, status] = useState(''),
-    [error, fail] = useState('')
-  const [secret, show] = useState<{ code: string; email: string } | null>(null)
-  const path = 'materials/purchases'
-  useEffect(() => {
-    let active = true
-    fail('')
-    api<{ purchases: Buyer[] }>(path + '?batchId=' + encodeURIComponent(batch))
-      .then((r) => active && set(r.purchases))
-      .catch((e) => active && fail(errorText(e)))
-    api<{ enabled: boolean; mode: string }>('payments/config')
-      .then((r) => active && status(r.enabled ? 'Razorpay · ' + r.mode : 'Razorpay setup pending'))
-      .catch(() => active && status('Payment status unavailable'))
-    return () => {
-      active = false
-    }
-  }, [batch, api, revision])
-  return (
-    <aside className="surface stack">
-      <h2 className="rowline">
-        <LockKeyhole size={18} />
-        Paid access
-      </h2>
-      <p>{message}</p>
-      <details>
-        <summary>Payment webhook</summary>
-        <p>{location.origin}/api/payments/webhook</p>
-      </details>
-      <form
-        className="stack border-y py-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          run(async () => {
-            const { code } = await api<{ code: string }>(path, 'POST', {
-              batchId: batch,
-              email: email.trim(),
-              reference: reference.trim(),
-              confirmed: verified,
-            })
-            show({ code, email })
-            address('')
-            ref('')
-            check(false)
-            refresh()
-          })
-        }}
-      >
-        <h3>Approve a manual payment</h3>
-        <TextField label="Student email" value={email} type="email" change={address} required />
-        <TextField label="Payment reference" value={reference} change={ref} required />
-        <label className="rowline">
-          <input type="checkbox" required checked={verified} onChange={(e) => check(e.target.checked)} />I
-          verified payment for this batch
-        </label>
-        <Button disabled={busy || !verified}>Approve access</Button>
-      </form>
-      {error ? (
-        <p role="alert">{error}</p>
-      ) : !buyers ? (
-        <Spinner />
-      ) : !buyers.length ? (
-        <p>No approved purchases yet.</p>
-      ) : (
-        buyers.map((b) => (
-          <div className="stack border-b pb-4" key={b.id}>
-            <div>
-              <b>{b.email}</b>
-              <p>
-                {b.gateway || 'Manual'} · {b.reference}
+
+      {/* Pen & Pencil exact flat white Batches Table */}
+      <section className="pp-card-flat overflow-visible">
+        <div className="pp-table-toolbar">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {filteredBatches.length ? `1 – ${filteredBatches.length} of ${filteredBatches.length}` : '0 of 0'}
+          </span>
+          <button type="button" className="pp-refresh-btn" onClick={refresh} disabled={busy}>
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
+
+        {!filteredBatches.length ? (
+          <div className="p-6">
+            <Empty title="No matching batches found">
+              <p className="text-xs max-w-md">
+                Create structured batches for Banking, Railway, Teaching, School, JEE, NEET, SSC or UPSC.
               </p>
-            </div>
-            <div className="pair">
-              {['Replace code', 'Revoke'].map((action, i) =>
-                i === 0 && b.gateway ? null : (
-                  <Button
-                    disabled={busy}
-                    size="sm"
-                    variant="outline"
-                    key={action}
-                    onClick={async () => {
-                      if (
-                        await confirm(
-                          action + ' for ' + b.email + '?',
-                          'Offline copies may open for another 24 hours. No refund will be issued.',
-                          action,
-                        )
-                      )
-                        run(async () => {
-                          const r = await api<{ code: string }>(
-                            path + '/' + encodeURIComponent(b.id) + (i ? '' : '/replace'),
-                            i ? 'DELETE' : 'POST',
-                          )
-                          if (!i) show({ email: b.email, code: r.code })
-                          refresh()
-                        })
-                    }}
-                  >
-                    {action}
-                  </Button>
-                ),
+              {isSuper && (
+                <button type="button" className="pp-btn-pink !h-9 !px-4" onClick={() => setEditingBatch('new')}>
+                  <Plus size={15} /> Create Batch
+                </button>
               )}
-            </div>
+            </Empty>
           </div>
-        ))
-      )}
-      {secret && (
-        <Modal
-          title="Private access code"
-          description={'Shown once. Share only with ' + secret.email}
-          close={() => show(null)}
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="w-12">S.No.</th>
+                  <th className="min-w-[200px]">Title</th>
+                  <th>Sub Name</th>
+                  <th>Program</th>
+                  <th>Start Date</th>
+                  <th>End Date</th>
+                  <th>Type</th>
+                  <th>Mode</th>
+                  <th>Price</th>
+                  <th>Plans</th>
+                  <th className="text-right w-14">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredBatches.map((b, idx) => {
+                  const prog = batchCohort(b.id, b.title, data.taxonomy, b.examId).toUpperCase() || 'GEN'
+                  const menuOpen = openMenuId === b.id
+                  const flipUp = filteredBatches.length > 3 && idx >= filteredBatches.length - 2
+                  return (
+                    <tr key={b.id}>
+                      <td className="text-muted-foreground tabular-nums">{idx + 1}.</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-left group"
+                          onClick={() => {
+                            setOpenBatchId(b.id)
+                            setOpenBatchTab('overview')
+                          }}
+                        >
+                          <div className="font-semibold text-foreground group-hover:underline underline-offset-2 flex items-center gap-1.5">
+                            {b.title}
+                            {b.config?.markNew && (
+                              <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-[var(--pp-pink)] text-white font-bold">
+                                NEW
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                            {b.batchCode || b.id}
+                          </div>
+                        </button>
+                      </td>
+                      <td className="text-xs text-muted-foreground max-w-[160px] truncate">
+                        {b.subName || b.category || '—'}
+                      </td>
+                      <td>
+                        <span className="chip uppercase text-[11px]">{prog}</span>
+                      </td>
+                      <td className="text-xs tabular-nums whitespace-nowrap">{b.startDate || '—'}</td>
+                      <td className="text-xs tabular-nums whitespace-nowrap">{b.endDate || '—'}</td>
+                      <td className="text-xs font-medium whitespace-nowrap">{b.batchType || 'REGULAR'}</td>
+                      <td className="text-xs text-muted-foreground">{b.batchMode || 'ONLINE'}</td>
+                      <td className="tabular-nums font-medium">
+                        {(b.price ?? 0) > 0 ? `₹${b.price}` : <span className="text-emerald-600">Free</span>}
+                      </td>
+                      <td className="tabular-nums text-xs">{b.plans?.length || 0}</td>
+                      <td className="text-right relative">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Actions for ${b.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setOpenMenuId(menuOpen ? null : b.id)
+                          }}
+                        >
+                          <MoreVertical size={17} />
+                        </Button>
+                        {menuOpen && (
+                          <div
+                            className={
+                              'absolute right-4 z-40 w-52 rounded-xl border bg-[var(--card)] shadow-xl py-1.5 text-left ' +
+                              (flipUp ? 'bottom-12' : 'top-12')
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {[
+                              ['Open Batch', FolderOpen, () => { setOpenBatchId(b.id); setOpenBatchTab('overview') }],
+                              ...(isSuper
+                                ? [
+                                    ['Edit Batch', Pencil, () => setEditingBatch(b)] as const,
+                                    ['Open Plans', CreditCard, () => { setOpenBatchId(b.id); setOpenBatchTab('plans') }] as const,
+                                  ]
+                                : []),
+                              ['Manage PDFs', FileText, () => { setOpenBatchId(b.id); setOpenBatchTab('pdfs') }],
+                              [
+                                'Copy Batch ID',
+                                Copy,
+                                () => {
+                                  navigator.clipboard?.writeText(b.id)
+                                  notify('Batch ID copied')
+                                },
+                              ],
+                              [
+                                'Copy Batch Code',
+                                Copy,
+                                () => {
+                                  navigator.clipboard?.writeText(b.batchCode || b.id)
+                                  notify('Batch Code copied')
+                                },
+                              ],
+                              ...(isSuper
+                                ? [
+                                    [
+                                      'Clone Batch',
+                                      GitFork,
+                                      () =>
+                                        run(async () => {
+                                          const cloneId = `${b.id}-copy-${Math.floor(100 + Math.random() * 899)}`
+                                          await api('admin/batches', 'POST', {
+                                            ...b,
+                                            id: cloneId,
+                                            batchCode: '',
+                                            title: `${b.title} (Copy)`,
+                                          })
+                                          notify('Batch cloned')
+                                          refresh()
+                                        }),
+                                    ] as const,
+                                    [
+                                      'Delete Batch',
+                                      Trash2,
+                                      async () => {
+                                        if (
+                                          await confirm(
+                                            `Delete "${b.title}"?`,
+                                            'Only batches without published PDFs or active purchases can be deleted.',
+                                            'Delete batch',
+                                          )
+                                        ) {
+                                          run(async () => {
+                                            await api('admin/batches/' + encodeURIComponent(b.id), 'DELETE')
+                                            notify('Batch deleted')
+                                            refresh()
+                                          })
+                                        }
+                                      },
+                                      true,
+                                    ] as const,
+                                  ]
+                                : []),
+                            ].map(([label, Icon, fn, danger]) => {
+                              const Ico = Icon as typeof Copy
+                              return (
+                                <button
+                                  key={label as string}
+                                  type="button"
+                                  disabled={busy}
+                                  className={
+                                    'w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] hover:bg-muted text-left ' +
+                                    (danger ? 'text-destructive' : '')
+                                  }
+                                  onClick={() => {
+                                    setOpenMenuId(null)
+                                    ;(fn as () => void)()
+                                  }}
+                                >
+                                  <Ico size={15} /> {label as string}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Pen & Pencil signature bottom-right Pink + FAB */}
+      {isSuper && (
+        <button
+          type="button"
+          className="fab-btn fixed right-5 bottom-5 z-30"
+          title="Create new batch"
+          aria-label="Create new batch"
+          onClick={() => setEditingBatch('new')}
         >
-          <input className="well p-3" aria-label="Private code" readOnly value={secret.code} />
-          <Button
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(secret.code)
-                notify('Code copied')
-              } catch {
-                notify('Select and copy the code manually.')
-              }
-            }}
-          >
-            <Copy />
-            Copy code
-          </Button>
-        </Modal>
+          <Plus size={24} />
+        </button>
       )}
-    </aside>
+
+      {editingBatch && (
+        <BatchEditorModal
+          initial={editingBatch === 'new' ? null : editingBatch}
+          taxonomy={data.taxonomy}
+          defaultExam={scopeCohort || data.taxonomy[0]?.id || 'ssc'}
+          close={() => setEditingBatch(null)}
+          onSave={async (payload) => {
+            await api('admin/batches', 'POST', payload)
+            notify(editingBatch === 'new' ? 'Batch created' : 'Batch updated')
+            setEditingBatch(null)
+            refresh()
+          }}
+        />
+      )}
+    </div>
   )
 }

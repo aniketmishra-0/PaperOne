@@ -426,7 +426,12 @@ class _TestsScreenState extends State<TestsScreen> {
         ),
       ),
     );
-    return ListView(
+    return RefreshIndicator(
+      onRefresh: () async {
+        await app.syncFromServer();
+      },
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       scrollCacheExtent: const ScrollCacheExtent.pixels(750),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 118),
@@ -765,6 +770,7 @@ class _TestsScreenState extends State<TestsScreen> {
         if (cohortAttempts.isNotEmpty) _WeakAreaCard(app: app, allTests: cohortTests),
         ...layoutCards(context,app,'tests','end'),
       ],
+      ),
     );
   }
 }

@@ -50,8 +50,92 @@ export type Policy = {
   shuffleQuestions: boolean
   tabSwitchLimit: number
 }
-export type Flag = { name: string; email: string; test: string; reason: string; time: string }
-export type Batch = { id: string; title: string; subjects: string[] }
+export type Flag = { id?: number; name: string; email: string; test: string; reason: string; time: string }
+export type BatchLecture = {
+  id: string
+  subject: string
+  chapter: string
+  title: string
+  duration: string
+  url?: string
+  scheduledAt?: string
+  isDemo?: boolean
+}
+export type BatchPlan = {
+  id: string
+  title: string
+  type: 'PAID' | 'FREE'
+  price: number
+  discountPercent: number
+  duration: number
+  durationType: 'Day' | 'Month' | 'Year'
+  description: string
+  maxRewardPoints: number
+}
+export type BatchHomework = {
+  id: string
+  subject: string
+  topic: string
+  type: 'DPP' | 'Assignment' | 'Quiz'
+  note: string
+  submissionDate: string
+  link?: string
+}
+export type BatchAnnouncement = {
+  id: string
+  title: string
+  body: string
+  audience: 'ALL' | 'PAID' | 'FREE'
+  notifyStudents: boolean
+  createdAt: string
+}
+export type BatchFaq = { id: string; q: string; a: string }
+export type BatchConfig = {
+  showNotes: boolean
+  showDpp: boolean
+  showDppVideos: boolean
+  enableDoubt: boolean
+  enableAnnouncement: boolean
+  enableTests: boolean
+  enableExpiry: boolean
+  markNew: boolean
+  markTrending: boolean
+  buyNowCta: boolean
+}
+export type Batch = {
+  id: string
+  batchCode?: string
+  title: string
+  subName?: string
+  examId?: string
+  category?: string
+  batchType?: 'REGULAR' | 'E_BATCH' | 'CRASH_COURSE' | 'WEBINAR' | 'MENTORSHIP' | 'OLYMPIAD_BATCH'
+  batchMode?: 'ONLINE' | 'OFFLINE' | 'HYBRID'
+  courseType?: string
+  subtitle?: string
+  faculty?: string
+  language?: string
+  price?: number
+  startDate?: string
+  endDate?: string
+  classEndDate?: string
+  regStartDate?: string
+  regEndDate?: string
+  thumbnailUrl?: string
+  subjects: string[]
+  tags?: string[]
+  highlights?: string[]
+  attachedTestIds?: string[]
+  lectures?: BatchLecture[]
+  plans?: BatchPlan[]
+  homework?: BatchHomework[]
+  announcements?: BatchAnnouncement[]
+  faqs?: BatchFaq[]
+  config?: BatchConfig
+  isActive?: boolean
+  sortOrder?: number
+  updatedAt?: string
+}
 export type Material = {
   id: string
   title: string

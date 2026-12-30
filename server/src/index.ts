@@ -36,6 +36,8 @@ import { cloud, storagePending } from './database';
 import { scheduleBackups } from './backup';
 import payments from './payments';
 import { adminPin } from './studyAccess';
+import { deleteBatch, listBatches, upsertBatch } from './batches';
+import { emitLiveEvent, getLiveVersion, subscribeLiveEvents } from './liveEvents';
 import { materialRoutes } from './materials';
 import { readFile, storeFile } from './storage';
 import boards from './standings';
@@ -525,6 +527,7 @@ app.post('/api/taxonomy', async (c) => {
        sort_order = excluded.sort_order`,
   ).run(id, short, name, subtitle, daysLeft, learners, JSON.stringify(subExams), JSON.stringify(stages), sortOrder);
 
+  emitLiveEvent('taxonomy');
   return c.json({ ok: true, taxonomy: await getTaxonomy() }, 201);
 });
 
@@ -533,18 +536,68 @@ app.delete('/api/taxonomy/:id', async (c) => {
   const id = slugifyId(c.req.param('id'));
   const result = await db.query('DELETE FROM exam_taxonomy WHERE id = ?').run(id);
   if (result.changes === 0) return c.json({ error: 'Exam family not found' }, 404);
+  emitLiveEvent('taxonomy');
   return c.json({ ok: true, deleted: id, taxonomy: await getTaxonomy() });
 });
 
+app.get('/api/version', (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json({ version: getLiveVersion(), ts: Date.now() });
+});
+
+app.get('/api/events', (c) => {
+  const encoder = new TextEncoder();
+  let cleanup = () => {};
+  const stream = new ReadableStream({
+    start(controller) {
+      const send = (payload: string) => {
+        try {
+          controller.enqueue(encoder.encode(payload));
+        } catch {
+          cleanup();
+        }
+      };
+      send(`data: ${JSON.stringify({ type: 'hello', version: getLiveVersion(), ts: Date.now() })}\n\n`);
+      const unsub = subscribeLiveEvents((evt) => {
+        send(`data: ${JSON.stringify(evt)}\n\n`);
+      });
+      const ping = setInterval(() => {
+        send(`: ping ${Date.now()}\n\n`);
+      }, 25000);
+      cleanup = () => {
+        clearInterval(ping);
+        unsub();
+        try {
+          controller.close();
+        } catch {}
+      };
+      c.req.raw.signal.addEventListener('abort', cleanup, { once: true });
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    },
+  });
+});
+
 app.get('/api/bootstrap', async (c) => {
-  const [taxonomy, testRows, announcement, policy, presentation] = await Promise.all([
+  const [taxonomy, testRows, announcement, policy, presentation, dynamicBatches] = await Promise.all([
     getTaxonomy(),
     db.query('SELECT payload FROM published_tests ORDER BY created_at DESC').all(),
     getKv<string>('announcement', DEFAULT_ANNOUNCEMENT),
     getKv('policy', DEFAULT_POLICY),
     studentLayout(),
+    listBatches(),
   ]);
   const tests = testRows.map(r => safeParsePayload(String(r.payload))).filter(Boolean);
+  const publicBatches = dynamicBatches.filter((b) => b.isActive !== false);
   const cohorts = taxonomy.map((t) => ({
     id: t.id,
     short: t.short,
@@ -553,6 +606,7 @@ app.get('/api/bootstrap', async (c) => {
     daysLeft: t.daysLeft,
     learners: t.learners,
   }));
+  const liveVersion = getLiveVersion();
   if(c.req.query('view')==='catalog'){
     const listings=tests.flatMap(test=>{
       if(!test)return [];
@@ -575,9 +629,9 @@ app.get('/api/bootstrap', async (c) => {
         marks:test.totalMarks??test.marks,diff:test.difficulty??test.level,
         subjectCounts:Object.fromEntries(counts),questionCount:questions.length}];
     });
-    return c.json({taxonomy,announcement,tests:listings,presentation});
+    return c.json({taxonomy,announcement,tests:listings,batches:publicBatches,presentation,version:liveVersion});
   }
-  return c.json({ cohorts, taxonomy, announcement, policy, tests, presentation });
+  return c.json({ cohorts, taxonomy, announcement, policy, tests, batches: publicBatches, presentation, version: liveVersion });
 });
 
 // ---------- IMAGE UPLOAD (for question diagrams & option photos) ----------
@@ -748,6 +802,7 @@ app.post('/api/tests', async (c) => {
     JSON.stringify(payload),
     new Date().toISOString(),
   );
+  emitLiveEvent('tests');
   return c.json({ ok: true, test: payload }, 201);
 });
 
@@ -772,6 +827,7 @@ app.patch('/api/tests/:id/description', async c => {
   const result = await db.query('UPDATE published_tests SET payload=? WHERE id=? AND payload=?')
     .run(JSON.stringify(test),id,payload);
   if (!result.changes) return c.json({error:conflict},409);
+  emitLiveEvent('tests');
   return c.json({test});
 });
 
@@ -780,6 +836,7 @@ app.delete('/api/tests/:id', async (c) => {
   const id = c.req.param('id');
   const result = await db.query('DELETE FROM published_tests WHERE id = ?').run(id);
   if (result.changes === 0) return c.json({ error: 'Test not found' }, 404);
+  emitLiveEvent('tests');
   return c.json({ ok: true, deleted: id });
 });
 
@@ -794,6 +851,7 @@ app.put('/api/announcement', async (c) => {
   if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
   const text = String(body.announcement ?? '').trim().slice(0, 500);
   await setKv('announcement', text);
+  emitLiveEvent('announcement', { text });
   return c.json({ ok: true, announcement: text });
 });
 
@@ -817,6 +875,7 @@ app.put('/api/policy', async (c) => {
     shuffleQuestions: typeof body.shuffleQuestions === 'boolean' ? body.shuffleQuestions : current.shuffleQuestions,
   };
   await setKv('policy', merged);
+  emitLiveEvent('policy');
   return c.json({ ok: true, policy: merged });
 });
 
@@ -828,6 +887,87 @@ app.get('/api/flags', async (c) => {
     .query('SELECT id, name, email, test_title AS test, reason, created_at AS time FROM flagged_attempts ORDER BY id DESC')
     .all();
   return c.json({ flags: rows });
+});
+
+app.delete('/api/flags/:id', async (c) => {
+  if (studioRole(c) !== 'Super Admin') return c.json({ error: 'Super Admin required.' }, 401);
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid flag id' }, 400);
+  const res = await db.query('DELETE FROM flagged_attempts WHERE id = ?').run(id);
+  if (!res.changes) return c.json({ error: 'Flag not found' }, 404);
+  return c.json({ ok: true, deleted: id });
+});
+
+app.delete('/api/flags', async (c) => {
+  if (studioRole(c) !== 'Super Admin') return c.json({ error: 'Super Admin required.' }, 401);
+  await db.query('DELETE FROM flagged_attempts').run();
+  return c.json({ ok: true });
+});
+
+// ---------- DYNAMIC BATCHES CRUD ----------
+app.get('/api/batches', async (c) => {
+  const examId = c.req.query('examId') || '';
+  return c.json({ batches: await listBatches(examId) });
+});
+
+app.get('/api/admin/batches', async (c) => {
+  if (!isAuthorizedAdmin(c)) return c.json({ error: 'Unauthorized' }, 401);
+  return c.json({ batches: await listBatches() });
+});
+
+app.post('/api/admin/batches', async (c) => {
+  if (studioRole(c) !== 'Super Admin') return c.json({ error: 'Super Admin required.' }, 401);
+  const body = await parseJsonObject(c);
+  if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
+  const toList = (v: unknown) =>
+    Array.isArray(v) ? v.map((x) => String(x)) : String(v || '').split(',');
+  try {
+    const batch = await upsertBatch({
+      id: String(body.id || body.title || ''),
+      batchCode: typeof body.batchCode === 'string' ? body.batchCode : undefined,
+      title: String(body.title || ''),
+      subName: typeof body.subName === 'string' ? body.subName : '',
+      examId: String(body.examId || 'general'),
+      category: typeof body.category === 'string' ? body.category : 'Academic',
+      batchType: (typeof body.batchType === 'string' ? body.batchType : 'REGULAR') as any,
+      batchMode: (typeof body.batchMode === 'string' ? body.batchMode : 'ONLINE') as any,
+      courseType: typeof body.courseType === 'string' ? body.courseType : 'Regular',
+      subtitle: typeof body.subtitle === 'string' ? body.subtitle : '',
+      faculty: typeof body.faculty === 'string' ? body.faculty : '',
+      language: typeof body.language === 'string' ? body.language : 'Bilingual',
+      price: Number(body.price) || 0,
+      startDate: typeof body.startDate === 'string' ? body.startDate : '',
+      endDate: typeof body.endDate === 'string' ? body.endDate : '',
+      classEndDate: typeof body.classEndDate === 'string' ? body.classEndDate : '',
+      regStartDate: typeof body.regStartDate === 'string' ? body.regStartDate : '',
+      regEndDate: typeof body.regEndDate === 'string' ? body.regEndDate : '',
+      thumbnailUrl: typeof body.thumbnailUrl === 'string' ? body.thumbnailUrl : '',
+      subjects: toList(body.subjects),
+      tags: toList(body.tags),
+      highlights: Array.isArray(body.highlights) ? body.highlights.map((x) => String(x)) : [],
+      attachedTestIds: Array.isArray(body.attachedTestIds) ? body.attachedTestIds.map((x) => String(x)) : [],
+      lectures: Array.isArray(body.lectures) ? (body.lectures as any[]) : [],
+      plans: Array.isArray(body.plans) ? (body.plans as any[]) : [],
+      homework: Array.isArray(body.homework) ? (body.homework as any[]) : [],
+      announcements: Array.isArray(body.announcements) ? (body.announcements as any[]) : [],
+      faqs: Array.isArray(body.faqs) ? (body.faqs as any[]) : [],
+      config: body.config && typeof body.config === 'object' ? (body.config as any) : undefined,
+      isActive: body.isActive !== false,
+      sortOrder: Number(body.sortOrder) || 50,
+    });
+    emitLiveEvent('batches');
+    return c.json({ ok: true, batch, batches: await listBatches() }, 201);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Invalid batch.' }, 400);
+  }
+});
+
+app.delete('/api/admin/batches/:id', async (c) => {
+  if (studioRole(c) !== 'Super Admin') return c.json({ error: 'Super Admin required.' }, 401);
+  const res = await deleteBatch(c.req.param('id'));
+  if (!res.ok) return c.json({ error: res.error }, (res.status || 400) as 400 | 404 | 409);
+  emitLiveEvent('batches');
+  return c.json({ ok: true, batches: await listBatches() });
 });
 
 app.post('/api/flags', async (c) => {
@@ -864,7 +1004,27 @@ app.post('/api/doubts', async (c) => {
   await db.query(
     'INSERT INTO doubts (id, author, subject, question, answer, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   ).run(id, author, subject, question, answer, new Date().toISOString());
+  emitLiveEvent('doubts');
   return c.json({ ok: true, id, answer }, 201);
+});
+
+app.patch('/api/doubts/:id', async (c) => {
+  if (studioRole(c) !== 'Super Admin') return c.json({ error: 'Super Admin required.' }, 401);
+  const body = await parseJsonObject(c);
+  const answer = typeof body?.answer === 'string' ? body.answer.trim().slice(0, 2000) : '';
+  if (!answer) return c.json({ error: 'Answer text is required.' }, 400);
+  const res = await db.query('UPDATE doubts SET answer = ? WHERE id = ?').run(answer, c.req.param('id'));
+  if (!res.changes) return c.json({ error: 'Doubt not found.' }, 404);
+  emitLiveEvent('doubts');
+  return c.json({ ok: true, id: c.req.param('id'), answer });
+});
+
+app.delete('/api/doubts/:id', async (c) => {
+  if (studioRole(c) !== 'Super Admin') return c.json({ error: 'Super Admin required.' }, 401);
+  const res = await db.query('DELETE FROM doubts WHERE id = ?').run(c.req.param('id'));
+  if (!res.changes) return c.json({ error: 'Doubt not found.' }, 404);
+  emitLiveEvent('doubts');
+  return c.json({ ok: true });
 });
 
 // ---------- AI TUTOR (OpenRouter proxy — key stays safely on server) ----------

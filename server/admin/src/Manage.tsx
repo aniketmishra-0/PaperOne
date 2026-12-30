@@ -23,6 +23,7 @@ import {
   BookOpen,
   RefreshCw,
   Image as ImageIcon,
+  UploadCloud,
   X,
 } from 'lucide-react'
 import Papa from 'papaparse'
@@ -38,7 +39,7 @@ import {
   useStudio,
 } from './ui'
 import { type Paper, type Policy, type Exam, load, scheduled, count } from './api'
-import { kinds, normalizeQuestions } from './paper'
+import { kinds, cloneDraft, normalizeQuestions, readDraft, saveDraft, modes, templates } from './paper'
 import { MathText } from './FormulaEditor'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './components/ui/dialog'
 export function download(content: string, name: string) {
@@ -428,6 +429,7 @@ export function Library({
   const [item, edit] = useState<Paper | null>(null)
   const [text, write] = useState('')
   const [previewTest, setPreviewTest] = useState<Paper | null>(null)
+  const [cloneSource, setCloneSource] = useState<Paper | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
 
@@ -550,7 +552,7 @@ export function Library({
     <div className="stack">
       {/* Mode / Type Pill Tabs (PenPencil test-categories-v3 style) */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="pp-pill-bar">
           {typeTabs.map((tab) => (
             <button
               key={tab.id}
@@ -562,7 +564,7 @@ export function Library({
               }}
             >
               {tab.label}
-              <span className="text-[11px] opacity-70">
+              <span className="text-[11px] opacity-70 tabular-nums">
                 {tab.id === 'all'
                   ? cohortTests.length
                   : tab.id === 'scheduled'
@@ -572,16 +574,19 @@ export function Library({
             </button>
           ))}
         </div>
-        <div className="rowline !gap-2">
+        <div className="rowline !gap-2 flex-wrap">
           {lockedCohort && !cohortLock && (
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => setCohort('')}>
               Show all cohorts
             </Button>
           )}
-          <Button onClick={() => go('create')} className="rounded-full">
+          <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('bulk')}>
+            <UploadCloud size={15} /> Bulk Upload
+          </Button>
+          <button type="button" onClick={() => go('create')} className="pp-btn-pink !h-9 !px-4 !text-[13px]">
             <Plus size={16} />
             {cohortExam ? `Create ${cohortExam.short} test` : 'Create test'}
-          </Button>
+          </button>
         </div>
       </div>
 
@@ -647,60 +652,83 @@ export function Library({
         </div>
       )}
 
-      <section className="surface !p-0 overflow-visible">
-        {/* Toolbar */}
-        <div className="p-4 sm:p-5 border-b flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2.5 flex-1 min-w-[240px] flex-wrap sm:flex-nowrap">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-              <Input
-                type="search"
-                aria-label="Search tests"
-                placeholder="Search by name, Test ID, series or exam"
-                value={q}
-                className="pl-9 h-10"
-                onChange={(e) => {
-                  setQ(e.target.value)
-                  setPageNum(0)
-                }}
-              />
-            </div>
-            {!lockedCohort && (
-              <select
-                aria-label="Filter by exam"
-                className="w-auto min-w-[140px] h-10"
-                value={examFilter}
-                onChange={(e) => {
-                  setExamFilter(e.target.value)
-                  setPageNum(0)
-                }}
-              >
-                <option value="all">All cohorts</option>
-                {taxonomy.map((ex) => (
-                  <option key={ex.id} value={ex.id}>{ex.short}</option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div className="rowline !gap-2 flex-wrap">
+      {/* Pen & Pencil exact canvas filter boxes ABOVE the white table card */}
+      <div className="pp-filter-row !mb-0">
+        <div className="pp-filter-box flex-1 max-w-[360px]">
+          <Search className="text-muted-foreground shrink-0" size={16} />
+          <input
+            type="search"
+            aria-label="Search tests"
+            placeholder="Search by Name, Test ID or Series"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value)
+              setPageNum(0)
+            }}
+          />
+        </div>
+        {!lockedCohort && (
+          <div className="pp-filter-box w-auto min-w-[165px]">
             <select
-              aria-label="Items per page"
-              className="w-auto h-9 text-xs"
-              value={pageSize}
+              aria-label="Filter by exam"
+              value={examFilter}
               onChange={(e) => {
-                setPageSize(Number(e.target.value))
+                setExamFilter(e.target.value)
                 setPageNum(0)
               }}
             >
-              {[10, 20, 50, 100].map((n) => (
-                <option key={n} value={n}>{n} / page</option>
+              <option value="all">Search by Cohort</option>
+              {taxonomy.map((ex) => (
+                <option key={ex.id} value={ex.id}>{ex.short}</option>
               ))}
             </select>
-            <Button
-              size="sm"
-              variant="outline"
+          </div>
+        )}
+      </div>
+
+      <section className="pp-card-flat overflow-visible">
+        {/* Toolbar (Pen & Pencil exact pattern: Paginator + Items per page on left, Indigo Refresh on right) */}
+        <div className="pp-table-toolbar">
+          <div className="rowline !gap-3 flex-wrap">
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {filtered.length ? `${safePage * pageSize + 1} – ${Math.min(filtered.length, (safePage + 1) * pageSize)} of ${filtered.length}` : '0 of 0'}
+            </span>
+            <div className="rowline !gap-0.5">
+              <Button size="icon" variant="ghost" className="size-8" aria-label="First page" disabled={safePage === 0} onClick={() => setPageNum(0)}>
+                <ChevronsLeft size={15} />
+              </Button>
+              <Button size="icon" variant="ghost" className="size-8" aria-label="Previous page" disabled={safePage === 0} onClick={() => setPageNum((p) => Math.max(0, p - 1))}>
+                <ChevronLeft size={15} />
+              </Button>
+              <Button size="icon" variant="ghost" className="size-8" aria-label="Next page" disabled={safePage + 1 >= totalPages} onClick={() => setPageNum((p) => Math.min(totalPages - 1, p + 1))}>
+                <ChevronRight size={15} />
+              </Button>
+              <Button size="icon" variant="ghost" className="size-8" aria-label="Last page" disabled={safePage + 1 >= totalPages} onClick={() => setPageNum(totalPages - 1)}>
+                <ChevronsRight size={15} />
+              </Button>
+            </div>
+            <label className="rowline !gap-2 text-xs text-muted-foreground">
+              <span className="hidden sm:inline">Items per page:</span>
+              <select
+                aria-label="Items per page"
+                className="w-auto h-9 text-xs"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value))
+                  setPageNum(0)
+                }}
+              >
+                {[10, 20, 50, 100].map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="rowline !gap-2 flex-wrap">
+            <button
+              type="button"
               disabled={busy}
-              className="h-9"
+              className="pp-refresh-btn"
               onClick={() =>
                 run(async () => {
                   patch(await load(api, role))
@@ -709,13 +737,13 @@ export function Library({
               }
             >
               <RefreshCw size={14} /> Refresh
-            </Button>
+            </button>
             <div className="flex rounded-lg border p-0.5 bg-muted/40">
               <button
                 aria-label="Table view"
                 aria-pressed={viewMode === 'table'}
                 onClick={() => setViewMode('table')}
-                className={'p-1.5 rounded-md ' + (viewMode === 'table' ? 'bg-[var(--card)] shadow text-foreground' : 'text-muted-foreground')}
+                className={'p-1.5 rounded-md ' + (viewMode === 'table' ? 'bg-[var(--card)] shadow text-indigo-600' : 'text-muted-foreground')}
               >
                 <Table2 size={15} />
               </button>
@@ -723,7 +751,7 @@ export function Library({
                 aria-label="Card view"
                 aria-pressed={viewMode === 'cards'}
                 onClick={() => setViewMode('cards')}
-                className={'p-1.5 rounded-md ' + (viewMode === 'cards' ? 'bg-[var(--card)] shadow text-foreground' : 'text-muted-foreground')}
+                className={'p-1.5 rounded-md ' + (viewMode === 'cards' ? 'bg-[var(--card)] shadow text-indigo-600' : 'text-muted-foreground')}
               >
                 <LayoutList size={15} />
               </button>
@@ -794,7 +822,7 @@ export function Library({
                       aria-label="Select all tests on this page"
                       checked={allVisibleSelected}
                       onChange={toggleSelectAllVisible}
-                      className="size-4 accent-foreground cursor-pointer rounded"
+                      className="pp-checkbox"
                     />
                   </th>
                   <th className="w-12">S.No.</th>
@@ -826,7 +854,7 @@ export function Library({
                           aria-label={`Select ${t.title}`}
                           checked={checked}
                           onChange={() => toggleSelect(t.id)}
-                          className="size-4 accent-foreground cursor-pointer rounded"
+                          className="pp-checkbox"
                         />
                       </td>
                       <td className="text-muted-foreground tabular-nums">{safePage * pageSize + idx + 1}.</td>
@@ -902,7 +930,9 @@ export function Library({
                               ['Preview & Questions', Eye, () => setPreviewTest(t)],
                               ['Download CSV', FileDown, () => exportPaperCsv(t)],
                               ['Edit Test', Pencil, () => go('create', 0, t.id)],
-                              ['Clone Test', GitFork, () => go('create', 0, 'clone:' + t.id)],
+                              ['Open Questions', BookOpen, () => go('create', 0, 'qs:' + t.id)],
+                              ['Bulk Upload QnA & ZIP', UploadCloud, () => go('bulk', 0, t.id)],
+                              ['Clone Test', GitFork, () => setCloneSource(t)],
                               [
                                 'Edit Description',
                                 Pencil,
@@ -1035,15 +1065,55 @@ export function Library({
         )}
       </section>
 
-      {/* PenPencil-style Floating Create FAB */}
-      <button
-        className="fab-btn"
-        title="Create new test"
-        aria-label="Create new test"
-        onClick={() => go('create')}
-      >
-        <Plus size={24} />
-      </button>
+      {/* PenPencil-style Stacked Floating Action Buttons */}
+      <div className="fab-stack">
+        <button
+          type="button"
+          className="fab-btn"
+          title="Create new test"
+          aria-label="Create new test"
+          onClick={() => go('create')}
+        >
+          <Plus size={24} />
+        </button>
+        <button
+          type="button"
+          className="fab-btn-indigo"
+          title="Bulk Upload Excel & ZIP"
+          aria-label="Bulk Upload Excel and ZIP"
+          onClick={() => go('bulk')}
+        >
+          <UploadCloud size={20} />
+        </button>
+      </div>
+
+      {cloneSource && (
+        <TestCloneModal
+          source={cloneSource}
+          taxonomy={taxonomy}
+          close={() => setCloneSource(null)}
+          onContinue={async ({ targetExam, newTitle, categorySection, templateName, modeName, isPro }) => {
+            const draft = cloneDraft(cloneSource)
+            draft.meta = {
+              ...draft.meta,
+              exam: targetExam,
+              title: newTitle.trim() || draft.meta.title,
+              categorySection: categorySection.trim(),
+              template: templateName,
+              mode: modeName,
+              isPro,
+            }
+            const key = 'clone:' + cloneSource.id
+            try {
+              await readDraft(key).catch(() => undefined)
+              await saveDraft(draft, key)
+            } catch {}
+            const id = cloneSource.id
+            setCloneSource(null)
+            go('create', 0, 'clone:' + id)
+          }}
+        />
+      )}
 
       {previewTest && (
         <PreviewModal
@@ -1055,9 +1125,9 @@ export function Library({
             go('create', 0, id)
           }}
           clone={() => {
-            const id = previewTest.id
+            const src = previewTest
             setPreviewTest(null)
-            go('create', 0, 'clone:' + id)
+            setCloneSource(src)
           }}
         />
       )}
@@ -1100,6 +1170,94 @@ export function Library({
     </div>
   )
 }
+function TestCloneModal({
+  source,
+  taxonomy,
+  close,
+  onContinue,
+}: {
+  source: Paper
+  taxonomy: Exam[]
+  close: () => void
+  onContinue: (opts: {
+    targetExam: string
+    newTitle: string
+    categorySection: string
+    templateName: string
+    modeName: string
+    isPro: boolean
+  }) => Promise<void>
+}) {
+  const [targetExam, setTargetExam] = useState(source.exam)
+  const [newTitle, setNewTitle] = useState(`${source.title} (Copy)`.slice(0, 200))
+  const [categorySection, setCategorySection] = useState(source.categorySection || source.seriesTitle || '')
+  const [templateName, setTemplateName] = useState(source.template || 'Standard')
+  const [modeName, setModeName] = useState(source.mode || 'ONLINE')
+  const [isPro, setIsPro] = useState(Boolean(source.isPro))
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="max-w-[min(94vw,620px)] rounded-3xl sm:rounded-3xl p-6">
+        <DialogTitle className="text-2xl tracking-tight">Test Clone Form</DialogTitle>
+        <DialogDescription>
+          Copy <strong>{source.title}</strong> ({count(source)} Qs) into a new draft with separate analysis tracking.
+        </DialogDescription>
+        <div className="stepper py-2">
+          <div className="flex items-center gap-2 flex-1">
+            <span className="stepper-step" aria-current="step">
+              <span className="stepper-num">1</span>
+              <span>Target &amp; details</span>
+            </span>
+            <span className="stepper-line" />
+          </div>
+          <span className="stepper-step">
+            <span className="stepper-num">2</span>
+            <span>Open &amp; publish in Studio</span>
+          </span>
+        </div>
+        <div className="stack !gap-4 pt-1">
+          <TextField label="New test title *" value={newTitle} change={setNewTitle} maxLength={200} />
+          <div className="duo">
+            <Pick
+              label="Target Program / Cohort *"
+              value={targetExam}
+              options={Object.fromEntries(taxonomy.map((t) => [t.id, `${t.short} — ${t.name}`]))}
+              change={setTargetExam}
+            />
+            <TextField
+              label="Category section"
+              value={categorySection}
+              placeholder="e.g. Milestone Series"
+              change={setCategorySection}
+            />
+            <Pick label="Template" value={templateName} options={templates} change={setTemplateName} />
+            <Pick label="Mode" value={modeName} options={modes} change={setModeName} />
+          </div>
+          <div className="rounded-xl border bg-muted/30 p-3.5">
+            <Toggle label="Pass Pro only" checked={isPro} change={setIsPro} />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            The cloned test keeps all questions, marking, options, and solutions, with schedule cleared and{' '}
+            <code>Separate_Analysis</code> clone origin recorded.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2 pt-3 border-t mt-2">
+          <Button variant="outline" onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!newTitle.trim()}
+            onClick={() =>
+              onContinue({ targetExam, newTitle, categorySection, templateName, modeName, isPro })
+            }
+          >
+            Continue to Studio
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 const rules: [Exclude<keyof Policy, 'tabSwitchLimit'>, string, string][] = [
   ['autoFullscreen', 'Full screen', 'Request full screen when the exam starts.'],
   ['blockScreenshots', 'Screen capture protection', 'Use capture controls where the device supports them.'],
@@ -1220,81 +1378,213 @@ export function Reports() {
           </div>
         </section>
       )}
-      <section className="surface stack">
-        <div className="pair">
-          <h2>Flagged attempts{cohortLabel ? ` · ${cohortLabel}` : ''} · {visibleFlags.length}</h2>
-          <Button variant="outline" onClick={exportCSV} disabled={!visibleFlags.length}>
-            <Download />
-            Export CSV
-          </Button>
-        </div>
-        {visibleFlags.map((f, i) => (
-          <div key={i} className="grid sm:grid-cols-3 items-center border-t pt-4 gap-2">
-            <div>
-              <b>{f.name}</b>
-              <p>{f.email}</p>
-            </div>
-            <div>
-              {f.test}
-              <p>{f.reason}</p>
-            </div>
-            <p>{f.time}</p>
+      <section className="pp-card-flat">
+        <div className="pp-table-toolbar">
+          <h2 className="px-1">Flagged attempts{cohortLabel ? ` · ${cohortLabel}` : ''} ({visibleFlags.length})</h2>
+          <div className="rowline !gap-2">
+            <Button variant="outline" size="sm" onClick={exportCSV} disabled={!visibleFlags.length}>
+              <Download size={14} /> Export CSV
+            </Button>
+            {role === 'Super Admin' && visibleFlags.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                disabled={busy}
+                onClick={async () => {
+                  if (await confirm('Clear all flagged attempts?', 'This removes all proctoring logs from the database.', 'Clear all')) {
+                    run(async () => {
+                      await api('flags', 'DELETE')
+                      patch({ flags: [] })
+                      notify('All flags cleared')
+                    })
+                  }
+                }}
+              >
+                <Trash2 size={14} /> Clear all
+              </Button>
+            )}
           </div>
-        ))}
-        {!visibleFlags.length && <Empty title={cohortLabel ? `No flagged attempts in ${cohortLabel}` : 'No flagged attempts'} />}
+        </div>
+        {!visibleFlags.length ? (
+          <div className="p-6">
+            <Empty title={cohortLabel ? `No flagged attempts in ${cohortLabel}` : 'No flagged attempts'} />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="w-12">S.No.</th>
+                  <th>Student</th>
+                  <th>Test</th>
+                  <th>Reason</th>
+                  <th>Time</th>
+                  {role === 'Super Admin' && <th className="text-right w-20">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleFlags.map((f, i) => (
+                  <tr key={f.id ?? i}>
+                    <td className="text-muted-foreground tabular-nums">{i + 1}.</td>
+                    <td>
+                      <div className="font-semibold">{f.name}</div>
+                      <div className="text-xs text-muted-foreground">{f.email}</div>
+                    </td>
+                    <td>{f.test}</td>
+                    <td>
+                      <span className="chip text-[11px] bg-rose-500/12 text-rose-700 dark:text-rose-300">{f.reason}</span>
+                    </td>
+                    <td className="text-xs text-muted-foreground whitespace-nowrap">{f.time}</td>
+                    {role === 'Super Admin' && (
+                      <td className="text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-xs text-muted-foreground hover:text-destructive"
+                          disabled={busy || !f.id}
+                          onClick={() =>
+                            run(async () => {
+                              await api('flags/' + f.id, 'DELETE')
+                              patch({ flags: flags.filter((x) => x.id !== f.id) })
+                              notify('Flag dismissed')
+                            })
+                          }
+                        >
+                          Dismiss
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   )
 }
 export function Exams() {
   const {
-    data: { taxonomy },
+    data: { taxonomy, tests },
     api,
     patch,
     notify,
+    confirm,
     run,
     busy,
   } = useStudio()
-  const [name, setName] = useState(''),
-    [short, setShort] = useState(''),
-    [subs, setSubs] = useState(''),
-    [stages, setStages] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [short, setShort] = useState('')
+  const [subs, setSubs] = useState('')
+  const [stages, setStages] = useState('')
   const split = (s: string) =>
     s
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean)
+  const clearForm = () => {
+    setEditingId(null)
+    setName('')
+    setShort('')
+    setSubs('')
+    setStages('')
+  }
+  const startEdit = (t: Exam) => {
+    setEditingId(t.id)
+    setName(t.name)
+    setShort(t.short)
+    setSubs(t.subExams.join(', '))
+    setStages(t.stages.join(', '))
+  }
   return (
     <div className="twopane">
-      <section className="surface stack">
-        <h2>{taxonomy.length} exam categories</h2>
-        {taxonomy.map((t) => (
-          <div key={t.id} className="pt-4 border-t">
-            <div className="pair">
-              <h3>{t.name}</h3>
-              <span className="chip">{t.short}</span>
-            </div>
-            <p className="my-2">{t.subExams.join(' · ') || t.subtitle}</p>
-            <div className="flex gap-1 flex-wrap">
-              {t.stages.map((s, i) => (
-                <span key={i} className="chip">
-                  {s}
-                </span>
+      <section className="pp-card-flat">
+        <div className="pp-table-toolbar">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {taxonomy.length} exam categories
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th className="w-12">S.No.</th>
+                <th>Name</th>
+                <th>Short</th>
+                <th>Sub-exams</th>
+                <th>Stages</th>
+                <th>Tests</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {taxonomy.map((t, idx) => (
+                <tr key={t.id}>
+                  <td className="text-muted-foreground tabular-nums">{idx + 1}.</td>
+                  <td>
+                    <div className="font-semibold">{t.name}</div>
+                    <div className="text-[11px] font-mono text-muted-foreground">{t.id}</div>
+                  </td>
+                  <td>
+                    <span className="chip font-semibold">{t.short}</span>
+                  </td>
+                  <td className="text-xs max-w-[180px]">{t.subExams.join(', ') || '—'}</td>
+                  <td className="text-xs max-w-[150px]">{t.stages.join(', ') || '—'}</td>
+                  <td className="tabular-nums font-medium">
+                    {tests.filter((p) => p.exam === t.id).length}
+                  </td>
+                  <td className="text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
+                      <Button size="icon" variant="ghost" className="size-8" title="Edit category" onClick={() => startEdit(t)}>
+                        <Pencil size={14} />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-8 text-destructive"
+                        title="Delete category"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (
+                            await confirm(
+                              `Delete "${t.name}"?`,
+                              'Existing tests keep their exam slug, but this category is removed from menus.',
+                              'Delete category',
+                            )
+                          ) {
+                            run(async () => {
+                              patch(await api<{ taxonomy: Exam[] }>('taxonomy/' + encodeURIComponent(t.id), 'DELETE'))
+                              if (editingId === t.id) clearForm()
+                              notify('Category deleted')
+                            })
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
               ))}
-            </div>
-          </div>
-        ))}
+            </tbody>
+          </table>
+        </div>
       </section>
       <form
         className="surface stack row-start-1 xl:row-auto"
         onSubmit={(e) => {
           e.preventDefault()
-          const id = short
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '')
-          if (!id || taxonomy.some((t) => t.id === id))
+          const id =
+            editingId ||
+            short
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '')
+          if (!id || (!editingId && taxonomy.some((t) => t.id === id)))
             return notify('Choose a unique short name using letters A–Z or numbers.')
           run(async () => {
             patch(
@@ -1307,23 +1597,27 @@ export function Exams() {
                 subtitle: split(subs).join(' · '),
               }),
             )
-            setName('')
-            setShort('')
-            setSubs('')
-            setStages('')
-            notify('Exam category added')
+            clearForm()
+            notify(editingId ? 'Exam category updated' : 'Exam category added')
           })
         }}
       >
-        <h2>Add a category</h2>
+        <div className="pair">
+          <h2>{editingId ? 'Edit category' : 'Add a category'}</h2>
+          {editingId && (
+            <Button type="button" size="sm" variant="ghost" onClick={clearForm}>
+              Cancel
+            </Button>
+          )}
+        </div>
         <TextField label="Name" value={name} change={setName} maxLength={60} required />
         <TextField label="Short name" value={short} change={setShort} maxLength={16} required />
         <TextField label="Sub-exams" placeholder="CGL, CHSL" value={subs} change={setSubs} />
         <TextField label="Stages" placeholder="Tier 1, Tier 2" value={stages} change={setStages} />
-        <Button disabled={busy || !name.trim()}>
-          <Plus />
-          Add category
-        </Button>
+        <button type="submit" className="pp-btn-pink" disabled={busy || !name.trim()}>
+          {editingId ? <Check size={15} /> : <Plus size={15} />}
+          {editingId ? 'Save category' : 'Add category'}
+        </button>
       </form>
     </div>
   )

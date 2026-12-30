@@ -1,3 +1,4 @@
+import { RESET_MINUTES } from './resetEmail'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie, setCookie } from 'hono/cookie'
@@ -157,10 +158,15 @@ students.use('*', bodyLimit({ maxSize: 512 * 1024 }), async (c, next) => {
   const origin = c.req.header('origin')
   const expected = cloud ? 'https://' + c.req.header('host') : new URL(c.req.url).origin
   // The Space proxy can rewrite Host before forwarding to Bun.
-  const spaceOrigin = cloud && origin === 'https://punepcmc-vp.hf.space'
+  const customOrigin = (process.env.PUBLIC_ORIGIN || '').replace(/\/+$/, '')
+  const allowedOrigin =
+    cloud &&
+    (origin === 'https://punepcmc-vp.hf.space' ||
+      origin === 'https://paperone.aniket.one' ||
+      (customOrigin && origin === customOrigin))
   if (
     !['web', 'mobile'].includes(c.req.header('x-paperone') || '') ||
-    (origin && (!web(c) || (origin !== expected && !spaceOrigin))) ||
+    (origin && (!web(c) || (origin !== expected && !allowedOrigin))) ||
     (c.req.header('sec-fetch-site') && c.req.header('sec-fetch-site') !== 'same-origin') ||
     (c.req.method !== 'GET' &&
       c.req.method !== 'HEAD' &&
@@ -527,7 +533,7 @@ students.post('/forgot-password', async (c) => {
     .query(
       'INSERT INTO password_resets (digest, student_id, channel, target, attempts, expires) VALUES (?, ?, ?, ?, 0, ?)',
     )
-    .run(tokenDigest, row.id, channel, target, Date.now() + 15 * 60 * 1000)
+    .run(tokenDigest, row.id, channel, target, Date.now() + RESET_MINUTES * 60 * 1000)
 
   try {
     if (channel === 'email') await sendResetEmail({ to: row.email, name: row.name, code })
@@ -629,11 +635,89 @@ students.post('/logout-others', async c => {
   return c.json({ok:true, removed:result.changes})
 })
 
+students.get('/me', async (c) => {
+  const token = credential(c)
+  if (!token) return c.json({ error: 'Not signed in.' }, 401)
+  const row = (await db
+    .query(
+      `SELECT s.id, s.email, s.name, s.phone, s.auth_provider
+       FROM students s
+       JOIN student_sessions ss ON ss.student = s.id
+       WHERE ss.digest=? AND ss.expires>?`,
+    )
+    .get(digest(token), Date.now())) as {
+    id: string
+    email: string
+    name: string
+    phone: string | null
+    auth_provider: string | null
+  } | null
+  if (!row) return c.json({ error: 'Session expired.' }, 401)
+  return c.json({
+    user: profile({
+      id: row.id,
+      email: row.email,
+      name: row.name,
+      phone: row.phone,
+      authProvider: row.auth_provider || 'password',
+    }),
+  })
+})
+
 students.post('/logout', async (c) => {
   const token = credential(c)
   if (token) await db.query('DELETE FROM student_sessions WHERE digest=?').run(digest(token))
   if (web(c)) browserSession(c, '')
   return c.json({ ok: true })
+})
+
+students.post('/delete-account', async (c) => {
+  const token = credential(c)
+  if (!token) return c.json({ error: 'Sign in required to delete your account.' }, 401)
+  const body = await c.req.json().catch(() => null)
+  if (!object(body) || String(body.confirm || '').trim().toUpperCase() !== 'DELETE') {
+    return c.json({ error: 'Type DELETE to confirm permanent account deletion.' }, 400)
+  }
+  const sessionDigest = digest(token)
+  const row = (await db
+    .query(
+      `SELECT s.id, s.email, s.phone, s.password, s.auth_provider
+       FROM students s
+       JOIN student_sessions ss ON ss.student = s.id
+       WHERE ss.digest=? AND ss.expires>?`,
+    )
+    .get(sessionDigest, Date.now())) as {
+    id: string
+    email: string
+    phone: string | null
+    password: string
+    auth_provider: string | null
+  } | null
+  if (!row) return c.json({ error: 'Your session expired. Please sign in again.' }, 401)
+  if (limited('delete:' + row.id))
+    return c.json({ error: 'Please wait a minute before trying again.' }, 429)
+  if ((row.auth_provider || 'password') === 'password') {
+    const password = typeof body.password === 'string' ? body.password : ''
+    if (!password) {
+      return c.json({ error: 'Enter your current password to delete your account.' }, 400)
+    }
+    const ok = await Bun.password.verify(password, row.password)
+    if (!ok) {
+      return c.json({ error: 'Incorrect password.' }, 401)
+    }
+  }
+  await db.transaction(async (tx) => {
+    await tx.query('DELETE FROM student_sessions WHERE student=?').run(row.id)
+    await tx.query('DELETE FROM password_resets WHERE student_id=?').run(row.id)
+    await tx.query('DELETE FROM pass_requests WHERE student_id=?').run(row.id)
+    await tx.query('DELETE FROM pass_entitlements WHERE student_id=?').run(row.id)
+    if (row.phone) {
+      await tx.query('DELETE FROM phone_otps WHERE phone=?').run(row.phone)
+    }
+    await tx.query('DELETE FROM students WHERE id=?').run(row.id)
+  })
+  if (web(c)) browserSession(c, '')
+  return c.json({ ok: true, deleted: true })
 })
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
@@ -996,6 +1080,18 @@ export function adminPassRoutes(isAuthorized: (c: Context) => boolean) {
       )
       .all()
     return c.json({ requests, entitlements, plans: PASS_PLANS })
+  })
+  r.get('/students', async (c) => {
+    const rows = await db
+      .query(
+        `SELECT s.id, s.email, s.name, s.phone, s.auth_provider as authProvider, s.revision,
+                e.plan, e.billing, e.expires_at as expiresAt, e.updated_at as updatedAt
+         FROM students s
+         LEFT JOIN pass_entitlements e ON e.student_id = s.id
+         ORDER BY s.rowid DESC LIMIT 250`,
+      )
+      .all()
+    return c.json({ students: rows })
   })
   r.post('/requests/:id/decision', async (c) => {
     const id = c.req.param('id')

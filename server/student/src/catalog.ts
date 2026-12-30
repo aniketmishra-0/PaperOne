@@ -75,10 +75,26 @@ type Layout = {
   sections: Overlay[]
   cards: Card[]
 }
+type RemoteBatch = {
+  id: string
+  title: string
+  subName?: string
+  examId?: string
+  subtitle?: string
+  faculty?: string
+  language?: string
+  price?: number
+  subjects?: string[]
+  tags?: string[]
+  isActive?: boolean
+  lectures?: { id: string; chapter?: string; title: string; subject: string; duration?: string }[]
+}
 type Boot = {
   taxonomy: Exam[]
   tests: Paper[]
+  batches?: RemoteBatch[]
   announcement: string
+  version?: number
   presentation: { layout: Layout; revision: number }
 }
 import listings from './listings.json'
@@ -131,7 +147,34 @@ export function catalog(data: Boot | null) {
   const layout = data?.presentation?.layout
   const exams = data?.taxonomy.length ? data.taxonomy : seed.exams
   const order = layout?.batches.map((r) => r.id) || []
-  const courses = seed.courses
+  const remoteCourses: Batch[] = (data?.batches || [])
+    .filter((b) => b && b.isActive !== false && b.id && b.title)
+    .map((b) => ({
+      id: b.id,
+      title: b.title,
+      sub: b.subName || b.subtitle || '',
+      exam: b.examId || 'general',
+      tags: Array.isArray(b.tags) && b.tags.length ? b.tags : b.subjects || [],
+      faculty: b.faculty || 'PaperOne Faculty',
+      price: Number(b.price) || 0,
+      free: !(Number(b.price) > 0),
+      language: b.language || 'Bilingual',
+      lectures: (b.lectures || []).map((l) => ({
+        id: l.id,
+        ch: l.chapter || '',
+        title: l.title,
+        subject: l.subject || b.subjects?.[0] || 'General',
+        dur: l.duration || '',
+        desc: '',
+      })),
+    }))
+  const seenBatch = new Set<string>()
+  const mergedCourses = [...remoteCourses, ...seed.courses].filter((b) => {
+    if (seenBatch.has(b.id)) return false
+    seenBatch.add(b.id)
+    return true
+  })
+  const courses = mergedCourses
     .flatMap((b) => {
       const row = layout?.batches.find((r) => r.id === b.id)
       if (row?.hidden) return []
@@ -144,7 +187,14 @@ export function catalog(data: Boot | null) {
         },
       ]
     })
-    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    .sort((a, b) => {
+      const ia = order.indexOf(a.id)
+      const ib = order.indexOf(b.id)
+      if (ia === -1 && ib === -1) return 0
+      if (ia === -1) return 1
+      if (ib === -1) return -1
+      return ia - ib
+    })
   const seen = new Set<string>()
   const papers = [...(data?.tests || []), ...seed.papers]
     .flatMap((t) => {

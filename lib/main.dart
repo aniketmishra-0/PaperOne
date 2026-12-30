@@ -53,10 +53,13 @@ class _PaperOneAppState extends State<PaperOneApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _state.isAuthenticated) {
-      _state.syncProgress();
-      _state.refreshLayout();
-      if (!_state.pdfs.loading) _state.pdfs.refresh();
+    if (state == AppLifecycleState.resumed) {
+      _state.syncFromServer();
+      _state.ensureLiveStream();
+      if (_state.isAuthenticated) {
+        _state.syncProgress();
+        if (!_state.pdfs.loading) _state.pdfs.refresh();
+      }
     }
   }
 

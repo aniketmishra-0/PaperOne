@@ -68,6 +68,16 @@ class BatchCourse {
     required this.startDate,
     required this.lectures,
     this.isLiveNow = false,
+    this.batchCode = '',
+    this.batchType = 'REGULAR',
+    this.batchMode = 'ONLINE',
+    this.thumbnailUrl = '',
+    this.highlights = const [],
+    this.attachedTestIds = const [],
+    this.plans = const [],
+    this.homework = const [],
+    this.announcements = const [],
+    this.faqs = const [],
   });
 
   final String id;
@@ -88,6 +98,16 @@ class BatchCourse {
   final String startDate;
   final List<Lecture> lectures;
   final bool isLiveNow;
+  final String batchCode;
+  final String batchType;
+  final String batchMode;
+  final String thumbnailUrl;
+  final List<String> highlights;
+  final List<String> attachedTestIds;
+  final List<Map<String, dynamic>> plans;
+  final List<Map<String, dynamic>> homework;
+  final List<Map<String, dynamic>> announcements;
+  final List<Map<String, dynamic>> faqs;
 }
 
 class LiveClassItem {

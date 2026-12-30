@@ -48,7 +48,14 @@ export async function paidAccess(c:Context) {
   return allowed;
 }
 
-export function purchaseRoutes(isAdmin:(c:Context)=>boolean, paidIds:Set<string>){
+export function purchaseRoutes(
+  isAdmin:(c:Context)=>boolean,
+  paidIds:Set<string> | ((id:string)=>Promise<boolean>),
+){
+  const isAllowed = async (id:unknown) => {
+    if (typeof id !== 'string' || !id) return false;
+    return typeof paidIds === 'function' ? await paidIds(id) : paidIds.has(id);
+  };
   const routes = new Hono();
   routes.use('*',async(c,next)=>{
     c.header('Cache-Control','no-store');
@@ -66,7 +73,7 @@ export function purchaseRoutes(isAdmin:(c:Context)=>boolean, paidIds:Set<string>
     const data=await c.req.json().catch(()=>null);
     const email=typeof data?.email==='string'?data.email.trim().toLowerCase():'';
     const reference=typeof data?.reference==='string'?data.reference.trim():'';
-    if(reference.toLowerCase().startsWith('razorpay:')||!paidIds.has(data?.batchId)||data?.confirmed!==true||
+    if(reference.toLowerCase().startsWith('razorpay:')||!(await isAllowed(data?.batchId))||data?.confirmed!==true||
        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||
        !/^[^\x00-\x1f]{3,100}$/.test(reference))
       return c.json({error:'Check the paid batch, buyer email and payment reference. Confirm payment first.'},400);

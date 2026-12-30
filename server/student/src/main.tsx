@@ -221,8 +221,21 @@ export default function Discover({ path = [] }: { path?: string[] }) {
     refresh()
     window.addEventListener('focus', refresh)
     window.addEventListener('online', refresh)
+    let events: EventSource | null = null
+    if (typeof EventSource !== 'undefined') {
+      try {
+        events = new EventSource('/api/events')
+        events.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(evt.data)
+            if (msg?.type && msg.type !== 'hello') refresh()
+          } catch {}
+        }
+      } catch {}
+    }
     return () => {
       controller.abort()
+      events?.close()
       window.removeEventListener('focus', refresh)
       window.removeEventListener('online', refresh)
     }
@@ -1835,6 +1848,8 @@ export default function Discover({ path = [] }: { path?: string[] }) {
           <div className="gm-wrap gm-foot-legal">
             <div>
               <a href="/privacy">{copy('privacy')}</a>
+              <a href="/delete-account">Delete account</a>
+              <a href="/terms">Terms</a>
               {!signedIn && site?.[locale]?.navRegister && <a href="/study/account?mode=register">{copy('navRegister')}</a>}
               <span>|</span>
               <a href={study(signedIn ? 'home' : 'account', exam)}>{signedIn ? learning : copy('login')}</a>

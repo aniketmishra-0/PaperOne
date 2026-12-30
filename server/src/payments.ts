@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db } from './db';
-import { batches } from './batches';
+import { getBatchById } from './batches';
 
 type Account={email:string,secret:string};
 type Order={id:string,email:string,batchId:string,amount:number,mode:string,state:string,paymentId:string|null};
@@ -158,7 +158,7 @@ payments.post('/order',async c=>{
   const owner=await account(c);
   if(!owner)return c.json({error:'Sign in to your purchases.'},401);
   const body=await c.req.json().catch(()=>null);
-  const batch=batches.find(b=>b.id===body?.batchId);
+  const batch=await getBatchById(String(body?.batchId || ''));
   if(!batch||!batch.price)return c.json({error:'Choose a paid batch.'},400);
   const lock=owner.email+'|'+batch.id;
   if(creating.has(lock))return c.json({error:'An order is being created. Please wait.'},409);
@@ -197,7 +197,7 @@ payments.post('/status',async c=>{
   const owner=await account(c);
   if(!owner)return c.json({error:'Sign in to restore your purchases.'},401);
   const data=await c.req.json().catch(()=>null);
-  const batch=batches.find(b=>b.id===data?.batchId);
+  const batch=await getBatchById(String(data?.batchId || ''));
   if(!batch||!batch.price)return c.json({error:'Unknown batch.'},400);
   const active=await db.query('SELECT id FROM study_purchases WHERE email=? AND batchId=? AND revokedAt IS NULL').get(owner.email,batch.id);
   if(active)return c.json({state:'existing'});

@@ -174,9 +174,12 @@ export function Cohorts() {
             <Button variant="outline" onClick={() => setTab('materials')}>
               <FileText size={15} /> Cohort PDFs
             </Button>
-            <Button onClick={() => go('create')}>
-              <Plus size={15} /> Create {selected.short} test
+            <Button variant="outline" onClick={() => go('bulk')}>
+              <Layers size={15} /> Bulk Upload
             </Button>
+            <button type="button" className="pp-btn-pink !h-10 !px-4 !text-[13px]" onClick={() => go('create')}>
+              <Plus size={15} /> Create {selected.short} test
+            </button>
           </div>
         </div>
 

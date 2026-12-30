@@ -1,4 +1,4 @@
-import { batches } from './batches';
+import { getBatchById, listBatches } from './batches';
 import { purchasedCodes } from './payments';
 import { freeBatch, offlineMs, paidAccess, purchaseRoutes } from './studyAccess';
 import { Hono, type Context } from 'hono';
@@ -18,9 +18,13 @@ await db.exec(`CREATE TABLE IF NOT EXISTS batch_pdfs (
 
 export function materialRoutes(isAdmin: (c: Context) => boolean) {
   const routes = new Hono();
-  routes.route('/purchases', purchaseRoutes(isAdmin, new Set(batches.map(b=>b.id).filter(id=>id!==freeBatch))));
+  routes.route('/purchases', purchaseRoutes(isAdmin, async (id) => {
+    if (id === freeBatch) return false;
+    const b = await getBatchById(id);
+    return Boolean(b && b.price > 0);
+  }));
   routes.get('/', async c => {
-    const [access, unlocks] = await Promise.all([paidAccess(c), purchasedCodes(c)]);
+    const [access, unlocks, dynamicBatches] = await Promise.all([paidAccess(c), purchasedCodes(c), listBatches()]);
     for(const id of Object.keys(unlocks))access.add(id);
     const admin = isAdmin(c);
     const {batchId = '', subject = ''} = c.req.query();
@@ -29,7 +33,7 @@ export function materialRoutes(isAdmin: (c: Context) => boolean) {
     c.header('Cache-Control','no-store');
     const now=Date.now();
     const visible=(materials as {batchId:string}[]).filter(m=>admin || m.batchId===freeBatch || access.has(m.batchId));
-    return c.json({batches, unlocks, materials:visible, access:[...access], now, offlineUntil:now+offlineMs});
+    return c.json({batches: dynamicBatches, unlocks, materials:visible, access:[...access], now, offlineUntil:now+offlineMs});
   });
   routes.get('/:id/file', async c => {
     const row = await db.query('SELECT id,batchId FROM batch_pdfs WHERE id=?').get(c.req.param('id')) as {id:string,batchId:string}|null;
@@ -51,7 +55,7 @@ export function materialRoutes(isAdmin: (c: Context) => boolean) {
   routes.post('/', bodyLimit({maxSize:limit,onError:c=>c.json({error:'Choose a PDF up to 25 MB.'},413)}), async c => {
     const {batchId,subject} = c.req.query();
     const title = (c.req.query('title') || '').trim();
-    if (!batches.find(b=>b.id===batchId)?.subjects.includes(subject))
+    if (!(await getBatchById(batchId || ''))?.subjects.includes(subject))
       return c.json({error:'Select a valid batch and subject.'},400);
     if (!title || title.length > 120 || /[\x00-\x1f]/.test(title))
       return c.json({error:'Enter a title of 1–120 characters.'},400);

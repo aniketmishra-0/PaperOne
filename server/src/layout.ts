@@ -2,6 +2,7 @@ import {inside,homeSections,resourceTypes,pageLinks,type Resource} from './site-
 import {siteFields,optionalSections,destinations,defaultOrder,type Destination,type SiteCopy} from './site-copy';
 import { RedisClient } from 'bun';
 import { Hono, type Context } from 'hono';
+import { emitLiveEvent } from './liveEvents';
 import { bodyLimit } from 'hono/body-limit';
 import { db, getKv } from './db';
 import { batches } from './batches';
@@ -211,6 +212,7 @@ export function layoutRoutes(authorized:(c:Context)=>boolean) {
       .run(key,JSON.stringify(next),JSON.stringify(current));
     if(!result.changes) return c.json({error:'Someone else published first. Reload the editor.'},409);
     await layoutCache('SET', [JSON.stringify({revision:next.revision,layout}), 'EX', '30']);
+    emitLiveEvent('layout');
     return c.json(editor(next));
   });
   return routes;
