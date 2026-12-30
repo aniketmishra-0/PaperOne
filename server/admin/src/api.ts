@@ -64,9 +64,20 @@ export type Material = {
 export type Catalog = { batches: Batch[]; materials: Material[] }
 export type Bootstrap = { tests: Paper[]; taxonomy: Exam[]; policy: Policy; announcement: string }
 export type Role = 'Super Admin' | 'Faculty' | 'Reviewer'
-export type Data = Bootstrap & { role: Role; flags: Flag[]; storagePending: boolean }
+export type AdminAuthConfig = {
+  googleEnabled: boolean
+  googleClientId: string | null
+  googleOnly: boolean
+  pinEnabled: boolean
+}
+export type AdminCredential = string | { token: string; email?: string; name?: string }
+export type Data = Bootstrap & { role: Role; flags: Flag[]; storagePending: boolean; adminEmail?: string; adminName?: string }
 export type Api = <T = unknown>(path: string, method?: string, payload?: unknown) => Promise<T>
-export function client(pin: string): Api {
+export function client(cred: AdminCredential): Api {
+  const isToken = typeof cred === 'object'
+  const authHeader: Record<string, string> = isToken
+    ? { Authorization: 'Bearer ' + cred.token }
+    : { 'x-admin-pin': cred }
   return async <T>(path: string, method = 'GET', payload?: unknown) => {
     const binary = payload instanceof File
     const res = await fetch('/api/' + path, {
@@ -74,26 +85,28 @@ export function client(pin: string): Api {
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(binary || path === 'admin/scan-text' ? 120000 : 30000),
-      headers: { 'x-admin-pin': pin, 'Content-Type': binary ? 'application/pdf' : 'application/json' },
+      headers: { ...authHeader, 'Content-Type': binary ? 'application/pdf' : 'application/json' },
       body: binary ? payload : JSON.stringify(payload),
     })
     const data = await res.json().catch(() => null)
     if (!res.ok || !data)
       throw Error(
         res.status === 401
-          ? 'Check your admin password.'
+          ? isToken
+            ? 'Your admin session expired. Sign in again with Google.'
+            : 'Check your admin password.'
           : data?.error || 'Server unavailable. Please retry.',
       )
     return data as T
   }
 }
-export async function load(api: Api, role: Role) {
+export async function load(api: Api, role: Role, meta?: { adminEmail?: string; adminName?: string }) {
   const [base, { flags }, { storagePending }] = await Promise.all([
     api<Bootstrap>('bootstrap'),
     role === 'Faculty' ? { flags: [] } : api<{ flags: Flag[] }>('flags'),
     api<{ storagePending: boolean }>('health'),
   ])
-  return { ...base, flags, storagePending, role }
+  return { ...base, flags, storagePending, role, ...meta }
 }
 export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : 'Something went wrong. Try again.'

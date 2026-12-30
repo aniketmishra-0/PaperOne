@@ -21,6 +21,15 @@ import {
   type ImportMode,
 } from './importJobs';
 import students, { adminPassRoutes, getStudentIdFromCookie, getStudentPass, hasStudentSession } from './students';
+import {
+  createAdminSession,
+  lookupAdminSession,
+  publicAdminAuthConfig,
+  resolveAdminGoogleRole,
+  revokeAdminSession,
+  verifyGoogleIdToken,
+  type AdminRole,
+} from './authConfig';
 import { getOneAiUsed, incrementOneAiUsed } from './aiQuota';
 import { layoutRoutes, studentLayout } from './layout';
 import { cloud, storagePending } from './database';
@@ -63,7 +72,15 @@ function slugifyId(raw: string): string {
     .slice(0, 40);
 }
 
-function studioRole(c: Context) {
+const adminSessionByReq = new WeakMap<Request, { email: string; role: AdminRole; name: string }>();
+function adminBearerToken(c: Context) {
+  return c.req.header('authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];
+}
+function studioRole(c: Context): AdminRole | null {
+  const session = adminSessionByReq.get(c.req.raw);
+  if (session) return session.role;
+  const cfg = publicAdminAuthConfig();
+  if (!cfg.pinEnabled) return null;
   const pin = c.req.header('x-admin-pin')?.trim();
   if (!pin || pin === '2027') return null;
   if (pin === ADMIN_PIN) return 'Super Admin';
@@ -85,6 +102,13 @@ app.use('*', trace);
 app.route('/api/student', students);
 app.use('/api/*', cors());
 app.use('/api/*', async (c, next) => {
+  if (!c.req.path.startsWith('/api/student/')) {
+    const token = adminBearerToken(c);
+    if (token) {
+      const session = await lookupAdminSession(token);
+      if (session) adminSessionByReq.set(c.req.raw, session);
+    }
+  }
   const invalidPin = c.req.header('x-admin-pin') && !studioRole(c);
   if ((invalidPin && exceedsLimit(c, 'pin', 15)) ||
       (c.req.path.startsWith('/api/ai/') && exceedsLimit(c, 'ai', 60))) {
@@ -370,7 +394,47 @@ app.post('/api/tests/:id/submit', async c => {
   return c.json({ ok: true, score, totalMarks, correct, wrong, skipped, review });
 });
 
-app.post('/api/admin/check', c => studioRole(c) ? c.json({ok:true,role:studioRole(c)}) : c.json({error:'Invalid PIN'},401));
+app.get('/api/admin/auth-config', (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(publicAdminAuthConfig());
+});
+app.post('/api/admin/google-login', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const cfg = publicAdminAuthConfig();
+  if (!cfg.googleEnabled) {
+    return c.json(
+      { error: 'Admin Google Sign-In is not configured yet. Set GOOGLE_AUTH_CLIENT_ID and ADMIN_GOOGLE_EMAILS.' },
+      503,
+    );
+  }
+  const body = await parseJsonObject(c);
+  const idToken = typeof body?.idToken === 'string' ? body.idToken.trim() : '';
+  if (!idToken) return c.json({ error: 'Google token missing.' }, 400);
+  if (exceedsLimit(c, 'admin-google', 20)) return c.json({ error: 'Please wait a minute and retry.' }, 429);
+  let verified;
+  try {
+    verified = await verifyGoogleIdToken(idToken);
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : 'Google Sign-In failed.' }, 401);
+  }
+  const role = resolveAdminGoogleRole(verified.email);
+  if (!role) {
+    return c.json({ error: `${verified.email} is not authorized for PaperAdmin.` }, 403);
+  }
+  const token = await createAdminSession({ email: verified.email, name: verified.name, role });
+  return c.json({ ok: true, token, role, email: verified.email, name: verified.name });
+});
+app.post('/api/admin/logout', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  await revokeAdminSession(adminBearerToken(c));
+  return c.json({ ok: true });
+});
+app.post('/api/admin/check', (c) => {
+  const role = studioRole(c);
+  const session = adminSessionByReq.get(c.req.raw);
+  if (!role) return c.json({ error: publicAdminAuthConfig().googleOnly ? 'Sign in with an authorized Google account.' : 'Invalid credentials' }, 401);
+  return c.json({ ok: true, role, ...(session ? { email: session.email, name: session.name } : {}) });
+});
 
 app.onError((err, c) => {
   console.error('[PaperOne API Error]', cloud ? err.name : err);

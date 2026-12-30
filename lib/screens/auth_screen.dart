@@ -1,6 +1,8 @@
 import '../services/student_session.dart';
 import '../widgets/paperone_mark.dart';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme/soft_theme.dart';
@@ -26,12 +28,26 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   String? _errorText;
 
   final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _successMaskCtrl = TextEditingController(text: '••••••••••');
+  Map<String, dynamic> _authConfig = const {
+    'phonePassword': true,
+    'phoneOtp': false,
+    'google': false,
+    'googleClientId': null,
+  };
+  bool _googleReady = false;
+  bool _loadingGoogle = false;
 
   late final AnimationController _orbitCtrl;
   late final AnimationController _submitCtrl;
+
+  static const String _iosGoogleClientId = String.fromEnvironment(
+    'GOOGLE_IOS_CLIENT_ID',
+    defaultValue: '',
+  );
 
   @override
   void initState() {
@@ -45,6 +61,15 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 950),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAuthConfig());
+  }
+
+  Future<void> _loadAuthConfig() async {
+    if (!mounted) return;
+    final server = AppStateScope.of(context).serverUrl;
+    final cfg = await StudentSession.fetchAuthConfig(server);
+    if (!mounted) return;
+    setState(() => _authConfig = cfg);
   }
 
   @override
@@ -52,6 +77,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     _orbitCtrl.dispose();
     _submitCtrl.dispose();
     _nameCtrl.dispose();
+    _phoneCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _successMaskCtrl.dispose();
@@ -59,17 +85,239 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   }
 
   bool get _isJoin => _modeIndex == 1;
-  int get _lastInputStep => _isJoin ? 2 : 1;
+  int get _lastInputStep => _isJoin ? 3 : 1;
   int get _activeDotIndex {
     if (_isSuccess) return 2;
-    if (_isJoin) return _step.clamp(0, 2);
+    if (_isJoin) return _step.clamp(0, 3);
     return _step.clamp(0, 1);
   }
 
   double get _emblemProgress {
     if (_isSuccess) return 1.0;
     if (_isLoading) return 0.65 + (_submitCtrl.value * 0.35);
-    return _isJoin ? (_step + 1) / 4.0 : (_step + 1) / 3.0;
+    return _isJoin ? (_step + 1) / 5.0 : (_step + 1) / 3.0;
+  }
+
+  static bool _isValidEmail(String s) =>
+      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(s);
+
+  static bool _isValidPhone(String s) {
+    final digits = s.replaceAll(RegExp(r'[^\d]'), '');
+    return digits.length >= 7 && digits.length <= 15 && !s.contains('@');
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_isLoading || _loadingGoogle || _isSuccess) return;
+    final app = AppStateScope.of(context);
+    final webClientId = _authConfig['googleClientId']?.toString();
+    final enabled = _authConfig['google'] == true && (webClientId?.isNotEmpty ?? false);
+    if (!enabled) {
+      setState(
+        () => _errorText =
+            'Google Sign-In is not configured on the server yet. Use your phone number or email below.',
+      );
+      return;
+    }
+    if (Platform.isIOS && _iosGoogleClientId.isEmpty) {
+      setState(
+        () => _errorText =
+            'Add GOOGLE_IOS_CLIENT_ID when building iOS to enable Google Sign-In, or use phone/email login.',
+      );
+      return;
+    }
+    setState(() {
+      _loadingGoogle = true;
+      _errorText = null;
+    });
+    try {
+      if (!_googleReady) {
+        await GoogleSignIn.instance.initialize(
+          clientId: Platform.isIOS ? _iosGoogleClientId : null,
+          serverClientId: webClientId,
+        );
+        _googleReady = true;
+      }
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw const FormatException('Google did not return an ID token.');
+      }
+      final session = await StudentSession.authenticateWithGoogle(
+        app.serverUrl,
+        idToken: idToken,
+        exam: app.selectedExamId,
+      );
+      if (!mounted) return;
+      setState(() => _authenticated = session);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _errorText = e.message);
+    } catch (e) {
+      final msg = e.toString();
+      if (mounted && !msg.toLowerCase().contains('cancel')) {
+        setState(() => _errorText = 'Google Sign-In could not complete. Please retry.');
+      }
+    } finally {
+      if (mounted) setState(() => _loadingGoogle = false);
+    }
+  }
+
+  Future<void> _openForgotPassword() async {
+    final app = AppStateScope.of(context);
+    final p = SoftPalette.of(context);
+    final idCtrl = TextEditingController(text: _emailCtrl.text.trim());
+    final codeCtrl = TextEditingController();
+    final newPwCtrl = TextEditingController();
+    var step = 1;
+    var sending = false;
+    String? msg;
+    var isErr = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          Future<void> submit() async {
+            if (sending) return;
+            setModal(() {
+              sending = true;
+              msg = null;
+              isErr = false;
+            });
+            try {
+              if (step == 1) {
+                final text = await StudentSession.forgotPassword(
+                  app.serverUrl,
+                  idCtrl.text.trim(),
+                );
+                setModal(() {
+                  step = 2;
+                  msg = text;
+                  isErr = false;
+                });
+              } else {
+                final text = await StudentSession.resetPassword(
+                  app.serverUrl,
+                  identifier: idCtrl.text.trim(),
+                  code: codeCtrl.text.trim(),
+                  newPassword: newPwCtrl.text,
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                if (mounted) {
+                  setState(() {
+                    _errorText = text;
+                    _step = 0;
+                  });
+                }
+              }
+            } on FormatException catch (e) {
+              setModal(() {
+                msg = e.message;
+                isErr = true;
+              });
+            } catch (_) {
+              setModal(() {
+                msg = 'Unable to connect. Please retry.';
+                isErr = true;
+              });
+            } finally {
+              if (ctx.mounted) setModal(() => sending = false);
+            }
+          }
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              22,
+              20,
+              22,
+              MediaQuery.of(ctx).viewInsets.bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Reset password',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  step == 1
+                      ? 'Enter your registered phone number or email to receive a 6-digit reset code.'
+                      : 'Enter the 6-digit code sent to ${idCtrl.text.trim()} and set a new password.',
+                  style: TextStyle(fontSize: 13, color: p.textSecondary),
+                ),
+                const SizedBox(height: 16),
+                if (step == 1)
+                  SoftPillInput(
+                    label: 'Phone or email',
+                    icon: Icons.alternate_email_rounded,
+                    controller: idCtrl,
+                    hintText: '9876543210 or you@example.com',
+                  )
+                else ...[
+                  SoftPillInput(
+                    label: '6-digit code',
+                    icon: Icons.pin_outlined,
+                    controller: codeCtrl,
+                    hintText: '123456',
+                    keyboardType: TextInputType.number,
+                  ),
+                  const SizedBox(height: 12),
+                  SoftPillInput(
+                    label: 'New password',
+                    icon: Icons.lock_outline_rounded,
+                    controller: newPwCtrl,
+                    hintText: '10–128 characters',
+                    obscureText: true,
+                  ),
+                ],
+                if (msg != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    msg!,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: isErr ? p.accent : p.success,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                ElevatedButton(
+                  onPressed: sending ? null : submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: p.accent,
+                    foregroundColor: p.onAccent,
+                    minimumSize: const Size.fromHeight(50),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Text(
+                    sending
+                        ? 'Please wait…'
+                        : step == 1
+                        ? 'Send reset code'
+                        : 'Update password',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    idCtrl.dispose();
+    codeCtrl.dispose();
+    newPwCtrl.dispose();
   }
 
   void _switchMode(int index) {
@@ -107,7 +355,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   Future<void> _handleNext() async {
     final app = AppStateScope.of(context);
     if (_isLoading) return;
-    final email = _emailCtrl.text.trim();
+    final identifier = _emailCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
     final password = _passwordCtrl.text;
     if (!_isSuccess) {
       if (_isJoin && _nameCtrl.text.trim().isEmpty) {
@@ -117,11 +366,24 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         });
         return;
       }
-      if ((!_isJoin || _step > 0) &&
-          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      if (_isJoin && _step == 1 && phone.isNotEmpty && !_isValidPhone(phone)) {
+        setState(() => _errorText = 'Enter a valid phone number (7–15 digits)');
+        return;
+      }
+      if (_isJoin && _step == 2 && identifier.isNotEmpty && !_isValidEmail(identifier)) {
+        setState(() => _errorText = 'Enter a valid email address');
+        return;
+      }
+      if (_isJoin && _step == 2 && identifier.isEmpty && phone.isEmpty) {
+        setState(() => _errorText = 'Enter either your phone number or email');
+        return;
+      }
+      if (!_isJoin &&
+          !_isValidEmail(identifier) &&
+          !_isValidPhone(identifier)) {
         setState(() {
-          _step = _isJoin ? 1 : 0;
-          _errorText = 'Enter a valid email address';
+          _step = 0;
+          _errorText = 'Enter a valid phone number or email address';
         });
         return;
       }
@@ -147,7 +409,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       }
       final session = await StudentSession.authenticate(
         app.serverUrl,
-        email: email,
+        email: identifier,
+        phone: _isJoin ? phone : null,
         password: password,
         exam: app.selectedExamId,
         name: _isJoin ? _nameCtrl.text : null,
@@ -193,15 +456,29 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       );
     }
 
-    final isEmailStep = (_isJoin && _step == 1) || (!_isJoin && _step == 0);
-    if (isEmailStep) {
+    if (_isJoin && _step == 1) {
       return SoftPillInput(
-        key: ValueKey('email-$_modeIndex'),
-        label: 'Email',
-        icon: Icons.mail_outline_rounded,
+        key: const ValueKey('join-phone'),
+        label: 'Phone number',
+        icon: Icons.phone_android_rounded,
+        controller: _phoneCtrl,
+        hintText: '9876543210 (optional if email used)',
+        keyboardType: TextInputType.phone,
+        textInputAction: TextInputAction.next,
+        onSubmitted: (_) => _handleNext(),
+        onChanged: (_) => setState(() => _errorText = null),
+      );
+    }
+
+    final isIdentifierStep = (_isJoin && _step == 2) || (!_isJoin && _step == 0);
+    if (isIdentifierStep) {
+      return SoftPillInput(
+        key: ValueKey('identifier-$_modeIndex'),
+        label: _isJoin ? 'Email (optional if phone entered)' : 'Phone or email',
+        icon: _isJoin ? Icons.mail_outline_rounded : Icons.person_outline_rounded,
         controller: _emailCtrl,
-        hintText: 'you@example.com',
-        keyboardType: TextInputType.emailAddress,
+        hintText: _isJoin ? 'you@example.com' : '9876543210 or you@example.com',
+        keyboardType: _isJoin ? TextInputType.emailAddress : TextInputType.text,
         textInputAction: TextInputAction.next,
         onSubmitted: (_) => _handleNext(),
         onChanged: (_) => setState(() => _errorText = null),
@@ -449,7 +726,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                             Row(
                               children: [
                                 SoftStepDots(
-                                  count: 3,
+                                  count: _isJoin ? 4 : 3,
                                   activeIndex: _activeDotIndex,
                                   onTap: _goToStep,
                                 ),
@@ -466,6 +743,19 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                                       ),
                                     ),
                                   )
+                                else if (!_isSuccess && !_isJoin)
+                                  GestureDetector(
+                                    onTap: _openForgotPassword,
+                                    child: Text(
+                                      'Forgot password?',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textSecondary,
+                                        decoration: TextDecoration.underline,
+                                      ),
+                                    ),
+                                  )
                                 else if (!_isSuccess)
                                   Text(
                                     'Step ${_step + 1} of ${_lastInputStep + 1}',
@@ -477,6 +767,51 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                                   ),
                               ],
                             ),
+                            if (!_isSuccess) ...[
+                              const SizedBox(height: 18),
+                              GestureDetector(
+                                onTap: _signInWithGoogle,
+                                child: Container(
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: p.surface,
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(
+                                      color: p.textMuted.withValues(alpha: 0.28),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (_loadingGoogle)
+                                        SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: p.textPrimary,
+                                          ),
+                                        )
+                                      else
+                                        Icon(
+                                          Icons.g_mobiledata_rounded,
+                                          size: 26,
+                                          color: p.textPrimary,
+                                        ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Continue with Google',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 20),
 
                             // Quick subtle target exam chip row (native mobile feel)

@@ -43,7 +43,7 @@ import {
   type Page,
   useStudio,
 } from './ui'
-import { client, errorText, load, scheduled, count, type Data, type Api } from './api'
+import { client, errorText, load, scheduled, count, type AdminAuthConfig, type Data, type Api } from './api'
 import { Library, Rules, Reports, Exams } from './Manage'
 import { Cohorts } from './Cohorts'
 import { Materials } from './Materials'
@@ -110,11 +110,106 @@ function useTheme() {
     </div>
   )
 }
-type Session = { api: Api; initial: Data }
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize(opts: { client_id: string; callback: (resp: { credential?: string }) => void }): void
+          renderButton(el: HTMLElement, opts: Record<string, unknown>): void
+        }
+      }
+    }
+  }
+}
+function loadGoogleGsi(): Promise<void> {
+  if (window.google?.accounts?.id) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]')
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true })
+      existing.addEventListener('error', () => reject(Error('Google Sign-In failed to load.')), { once: true })
+      return
+    }
+    const s = document.createElement('script')
+    s.src = 'https://accounts.google.com/gsi/client'
+    s.async = true
+    s.defer = true
+    s.onload = () => resolve()
+    s.onerror = () => reject(Error('Google Sign-In failed to load.'))
+    document.head.appendChild(s)
+  })
+}
+type Session = { api: Api; initial: Data; token?: string }
 function Login({ start }: { start: (s: Session) => void }) {
   const [show, setShow] = useState(false),
     [loading, setLoading] = useState(false),
-    [error, setError] = useState('')
+    [error, setError] = useState(''),
+    [cfg, setCfg] = useState<AdminAuthConfig | null>(null),
+    [showPin, setShowPin] = useState(false)
+  const gsiRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/admin/auth-config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: AdminAuthConfig | null) => {
+        if (active) setCfg(d || { googleEnabled: false, googleClientId: null, googleOnly: false, pinEnabled: true })
+      })
+      .catch(() => {
+        if (active) setCfg({ googleEnabled: false, googleClientId: null, googleOnly: false, pinEnabled: true })
+      })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!cfg?.googleEnabled || !cfg.googleClientId || !gsiRef.current) return
+    let active = true
+    loadGoogleGsi()
+      .then(() => {
+        if (!active || !window.google?.accounts?.id || !gsiRef.current) return
+        window.google.accounts.id.initialize({
+          client_id: cfg.googleClientId!,
+          callback: async (resp) => {
+            if (!resp?.credential) return
+            setLoading(true)
+            setError('')
+            try {
+              const res = await fetch('/api/admin/google-login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idToken: resp.credential }),
+              })
+              const body = await res.json().catch(() => null)
+              if (!res.ok || !body?.token) throw Error(body?.error || 'Google login failed.')
+              const api = client({ token: body.token, email: body.email, name: body.name })
+              const initial = await load(api, body.role, { adminEmail: body.email, adminName: body.name })
+              start({ api, initial, token: body.token })
+            } catch (e) {
+              setError(errorText(e))
+              setLoading(false)
+            }
+          },
+        })
+        gsiRef.current.innerHTML = ''
+        window.google.accounts.id.renderButton(gsiRef.current, {
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'signin_with',
+          width: 320,
+        })
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e))
+      })
+    return () => { active = false }
+  }, [cfg, start])
+
+  const pinAllowed = cfg ? cfg.pinEnabled : true
+  const googleOnly = Boolean(cfg?.googleOnly)
+  const googleEnabled = Boolean(cfg?.googleEnabled)
+
   return (
     <main className="min-h-dvh p-5 grid place-items-center">
       <section className="surface w-full max-w-[946px] grid md:grid-cols-[1.1fr_1fr] !rounded-[32px] !p-3">
@@ -135,71 +230,106 @@ function Login({ start }: { start: (s: Session) => void }) {
             </div>
           </div>
         </div>
-        <form
-          className="stack !gap-7 px-3 py-9 sm:px-10 self-center"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (loading) return
-            const api = client(String(new FormData(e.currentTarget).get('password')).trim())
-            setLoading(true)
-            setError('')
-            try {
-              const { role } = await api<{ role: Data['role'] }>('admin/check', 'POST', {})
-              start({ api, initial: await load(api, role) })
-            } catch (e) {
-              setError(errorText(e))
-              setLoading(false)
-            }
-          }}
-        >
+        <div className="stack !gap-6 px-3 py-9 sm:px-10 self-center">
           <Brand />
           <div>
-            <h1 className="mb-2">Welcome back</h1>
-            <p>Sign in to manage PaperOne.</p>
+            <h1 className="mb-2">{googleOnly ? 'Admin Sign in' : 'Welcome back'}</h1>
+            <p>
+              {googleOnly
+                ? 'Sign in using your authorized Google Gmail account.'
+                : 'Sign in with Google Gmail to manage PaperOne.'}
+            </p>
           </div>
-          <div>
-            <Field label="Admin password">
-              <span className="relative block">
-                <Input
-                  id="adm-pin"
-                  name="password"
-                  type={show ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  className="pr-12"
-                  placeholder="Enter your password"
-                />
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  type="button"
-                  className="absolute top-0.5 right-1"
-                  aria-label={show ? 'Hide password' : 'Show password'}
-                  onClick={() => setShow(!show)}
-                >
-                  {show ? <EyeOff /> : <Eye />}
-                </Button>
-              </span>
-            </Field>
-            {error && (
-              <p role="alert" className="mt-2 text-destructive">
-                {error}
-              </p>
-            )}
-          </div>
-          <Button id="unlock" disabled={loading}>
-            {loading ? (
-              <Spinner />
-            ) : (
-              <>
-                Sign in <ArrowRight />
-              </>
-            )}
-          </Button>
+
+          {googleEnabled ? (
+            <div className="space-y-3">
+              <div ref={gsiRef} className="min-h-[44px] flex items-center" />
+              {loading && (
+                <p className="rowline text-xs">
+                  <Spinner /> Verifying Google account…
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
+              <strong className="text-foreground block mb-1">Google-only admin login ready</strong>
+              Add <code>GOOGLE_AUTH_CLIENT_ID</code> and <code>ADMIN_GOOGLE_EMAILS</code> in Space settings to switch PaperAdmin to Google-only sign-in. Until then, your admin password remains active so you are never locked out.
+            </div>
+          )}
+
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+
+          {pinAllowed && googleEnabled && !showPin && (
+            <button
+              type="button"
+              onClick={() => setShowPin(true)}
+              className="text-xs text-muted-foreground underline underline-offset-2 text-left"
+            >
+              Use temporary admin password fallback
+            </button>
+          )}
+
+          {pinAllowed && (!googleEnabled || showPin) && (
+            <form
+              className="stack !gap-4"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (loading) return
+                const api = client(String(new FormData(e.currentTarget).get('password')).trim())
+                setLoading(true)
+                setError('')
+                try {
+                  const { role } = await api<{ role: Data['role'] }>('admin/check', 'POST', {})
+                  start({ api, initial: await load(api, role) })
+                } catch (e) {
+                  setError(errorText(e))
+                  setLoading(false)
+                }
+              }}
+            >
+              <Field label="Admin password">
+                <span className="relative block">
+                  <Input
+                    id="adm-pin"
+                    name="password"
+                    type={show ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    className="pr-12"
+                    placeholder="Enter your password"
+                  />
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    type="button"
+                    className="absolute top-0.5 right-1"
+                    aria-label={show ? 'Hide password' : 'Show password'}
+                    onClick={() => setShow(!show)}
+                  >
+                    {show ? <EyeOff /> : <Eye />}
+                  </Button>
+                </span>
+              </Field>
+              <Button id="unlock" disabled={loading}>
+                {loading ? (
+                  <Spinner />
+                ) : (
+                  <>
+                    Sign in <ArrowRight />
+                  </>
+                )}
+              </Button>
+            </form>
+          )}
+
           <a className="rowline justify-center text-xs text-muted-foreground" href="/">
             Open student app <ArrowUpRight size={14} />
           </a>
-        </form>
+        </div>
       </section>
     </main>
   )
@@ -516,8 +646,8 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
             {data.role.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
           </span>
           <div className="min-w-0 leading-tight">
-            <div className="text-[12.5px] font-semibold text-white truncate">{data.role}</div>
-            <div className="text-[11px] text-white/60 truncate">PaperOne Workspace</div>
+            <div className="text-[12.5px] font-semibold text-white truncate">{data.adminName || data.role}</div>
+            <div className="text-[11px] text-white/60 truncate">{data.adminEmail || 'PaperOne Workspace'}</div>
           </div>
         </div>
         {data.role !== 'Faculty' && (
@@ -775,6 +905,15 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
 }
 function App() {
   const [session, start] = useState<Session | null>(null)
-  return session ? <Workspace session={session} logout={() => start(null)} /> : <Login start={start} />
+  const signOut = () => {
+    if (session?.token) {
+      fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + session.token },
+      }).catch(() => {})
+    }
+    start(null)
+  }
+  return session ? <Workspace session={session} logout={signOut} /> : <Login start={start} />
 }
 createRoot(document.getElementById('root')!).render(<App />)

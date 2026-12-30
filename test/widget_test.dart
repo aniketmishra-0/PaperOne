@@ -38,7 +38,9 @@ void main() {
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
     expect(find.text('Join'), findsOneWidget);
-    expect(find.text('Email'), findsOneWidget);
+    expect(find.text('Phone or email'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
 
     // Switch to Join tab
     await tester.tap(find.text('Join'));
@@ -53,7 +55,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     await tester.pump();
-    expect(find.text('Enter a valid email address'), findsOneWidget);
+    expect(find.text('Enter a valid phone number or email address'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'student@example.com');
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     await tester.pump(const Duration(milliseconds: 350));

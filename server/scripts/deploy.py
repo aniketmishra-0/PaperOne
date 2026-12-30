@@ -186,7 +186,14 @@ def main():
                       OPENROUTER_API_KEY=local["OPENROUTER_API_KEY"], OPENROUTER_MODEL="openrouter/free")
         optional_keys = ("PAPERONE_REDIS_URL", "FACULTY_PIN", "REVIEWER_PIN",
                          "OPENROUTER_VISION_MODEL", "OPENROUTER_VERIFY_MODEL",
-                         "ONEAI_WORKER_TOKEN", "ONEAI_MATH_ENGINE")
+                         "ONEAI_WORKER_TOKEN", "ONEAI_MATH_ENGINE",
+                         "GOOGLE_AUTH_CLIENT_ID", "GOOGLE_OAUTH_WEB_CLIENT_ID",
+                         "GOOGLE_IOS_CLIENT_ID", "GOOGLE_ANDROID_CLIENT_ID",
+                         "ADMIN_GOOGLE_EMAILS", "FACULTY_GOOGLE_EMAILS", "REVIEWER_GOOGLE_EMAILS",
+                         "ADMIN_ALLOW_PIN_FALLBACK",
+                         "RESEND_API_KEY", "BREVO_API_KEY", "AUTH_EMAIL_FROM",
+                         "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "FAST2SMS_API_KEY",
+                         "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM")
         for key in optional_keys:
             if local.get(key):
                 values[key] = local[key]

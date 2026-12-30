@@ -1,9 +1,21 @@
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie, setCookie } from 'hono/cookie'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { cloud, db } from './database'
 import { getOneAiUsed } from './aiQuota'
+import {
+  emailProviderName,
+  normalizeEmail,
+  normalizePhone,
+  publicStudentAuthConfig,
+  safeEqualHex,
+  sendResetEmail,
+  sendSmsOtp,
+  sha256Hex,
+  smsProviderName,
+  verifyGoogleIdToken,
+} from './authConfig'
 
 await db.exec(`
   CREATE TABLE IF NOT EXISTS students (
@@ -38,7 +50,38 @@ await db.exec(`
     decided_at TEXT
   );
   CREATE INDEX IF NOT EXISTS pass_req_student ON pass_requests(student_id, status);
+  CREATE TABLE IF NOT EXISTS password_resets (
+    digest TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL REFERENCES students(id),
+    channel TEXT NOT NULL,
+    target TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires INTEGER NOT NULL,
+    used_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS password_resets_student ON password_resets(student_id, expires);
+  CREATE TABLE IF NOT EXISTS phone_otps (
+    id TEXT PRIMARY KEY,
+    phone TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS phone_otps_phone ON phone_otps(phone, expires);
 `)
+// Backward-compatible schema migration for phone login & Google Sign-In.
+{
+  const cols = (await db.query('PRAGMA table_info(students)').all()) as Array<{ name: string }>
+  const names = new Set(cols.map((c) => c.name))
+  if (!names.has('phone')) await db.exec('ALTER TABLE students ADD COLUMN phone TEXT')
+  if (!names.has('google_sub')) await db.exec('ALTER TABLE students ADD COLUMN google_sub TEXT')
+  if (!names.has('auth_provider'))
+    await db.exec("ALTER TABLE students ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'password'")
+  await db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS students_phone_unique ON students(phone) WHERE phone IS NOT NULL AND phone != '';
+     CREATE UNIQUE INDEX IF NOT EXISTS students_google_sub_unique ON students(google_sub) WHERE google_sub IS NOT NULL AND google_sub != '';`,
+  )
+}
 export type PassPlanId = 'free' | 'pro' | 'max'
 export type BillingCycle = 'monthly' | 'yearly'
 export const PASS_PLANS: Record<
@@ -139,64 +182,375 @@ function limited(email: string) {
   }
   return false
 }
-type Profile = { id: string; email: string; name: string }
+type Profile = { id: string; email: string; name: string; phone?: string | null; authProvider?: string }
 type Row = Profile & { revision: number; progress: string }
-const profile = ({ id, email, name }: Profile) => ({ id, email, name })
+const profile = ({ id, email, name, phone, authProvider }: Profile) => ({
+  id,
+  email,
+  name,
+  ...(phone ? { phone } : {}),
+  ...(authProvider ? { authProvider } : {}),
+})
+async function issueStudentSession(c: Context, user: Profile) {
+  const token = randomBytes(32).toString('base64url')
+  await db.query('DELETE FROM student_sessions WHERE expires<=?').run(Date.now())
+  await db
+    .query('INSERT INTO student_sessions VALUES(?,?,?)')
+    .run(digest(token), user.id, Date.now() + lifetime * 1000)
+  if (web(c)) browserSession(c, token)
+  return c.json({ user: profile(user), ...(web(c) ? {} : { token }) })
+}
+
+students.get('/auth-config', (c) => c.json(publicStudentAuthConfig()))
+
 for (const route of ['register', 'login']) {
   students.post('/' + route, async (c) => {
     const body = await c.req.json().catch(() => null)
-    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
+    const rawIdentifier =
+      typeof body?.identifier === 'string'
+        ? body.identifier.trim()
+        : typeof body?.email === 'string'
+          ? body.email.trim()
+          : typeof body?.phone === 'string'
+            ? body.phone.trim()
+            : ''
+    const email = normalizeEmail(typeof body?.email === 'string' ? body.email : rawIdentifier.includes('@') ? rawIdentifier : '')
+    const phone = normalizePhone(typeof body?.phone === 'string' ? body.phone : !rawIdentifier.includes('@') ? rawIdentifier : '')
     const name = typeof body?.name === 'string' ? body.name.trim() : ''
     const password = body?.password
     if (
-      !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email) ||
-      email.length > 254 ||
       typeof password !== 'string' ||
       password.length < 10 ||
       password.length > 128 ||
       !password.trim()
     )
-      return c.json({ error: 'Use a valid email and a password of 10–128 characters.' }, 400)
-    if (limited(email)) return c.json({ error: 'Please wait a minute before trying again.' }, 429)
-    let user: Profile
+      return c.json({ error: 'Use a valid email or phone number and a password of 10–128 characters.' }, 400)
     if (route === 'register') {
+      if (!email && !phone)
+        return c.json({ error: 'Enter a valid email address or phone number.' }, 400)
+      const rateKey = email || phone
+      if (limited(rateKey)) return c.json({ error: 'Please wait a minute before trying again.' }, 429)
       if (!name || name.length > 60 || /[<>\x00-\x1f]/.test(name))
         return c.json({ error: 'Enter your name (up to 60 characters).' }, 400)
+      const storedEmail = email || `${phone.replace(/[^\d]/g, '')}@phone.paperone.local`
       const hash = await Bun.password.hash(password, {
         algorithm: 'argon2id',
         memoryCost: 19456,
         timeCost: 3,
       })
-      user = { id: randomUUID(), email, name }
-      const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : ''
-      const digits = rawPhone.replace(/[^\d]/g, '')
-      if (rawPhone && (digits.length < 7 || digits.length > 15))
-        return c.json({ error: 'Enter a valid phone number (7–15 digits).' }, 400)
+      const user: Profile = { id: randomUUID(), email: storedEmail, name, phone: phone || null, authProvider: 'password' }
       const exam = typeof body.exam === 'string' && /^[\w-]{1,40}$/.test(body.exam) ? body.exam : 'jee'
       const initialProgress: Record<string, string> = { exam }
-      if (rawPhone) initialProgress.phone = rawPhone.slice(0, 20)
+      if (phone) initialProgress.phone = phone
       const saved = await db
-        .query('INSERT OR IGNORE INTO students(id,email,name,password,progress) VALUES(?,?,?,?,?)')
-        .run(user.id, email, name, hash, JSON.stringify(initialProgress))
+        .query(
+          'INSERT OR IGNORE INTO students(id,email,name,password,progress,phone,auth_provider) VALUES(?,?,?,?,?,?,?)',
+        )
+        .run(user.id, storedEmail, name, hash, JSON.stringify(initialProgress), phone || null, 'password')
       if (!saved.changes)
-        return c.json({ error: 'This address is already registered. Sign in instead.' }, 409)
-    } else {
-      const row = (await db
-        .query('SELECT id,email,name,password FROM students WHERE email=?')
-        .get(email)) as (Profile & { password: string }) | null
-      if (!row || !(await Bun.password.verify(password, row.password)))
-        return c.json({ error: 'Email or password is incorrect.' }, 401)
-      user = profile(row)
+        return c.json({ error: 'This email or phone number is already registered. Sign in instead.' }, 409)
+      return issueStudentSession(c, user)
     }
-    const token = randomBytes(32).toString('base64url')
-    await db.query('DELETE FROM student_sessions WHERE expires<=?').run(Date.now())
-    await db
-      .query('INSERT INTO student_sessions VALUES(?,?,?)')
-      .run(digest(token), user.id, Date.now() + lifetime * 1000)
-    if (web(c)) browserSession(c, token)
-    return c.json({ user, ...(web(c) ? {} : { token }) })
+
+    if (!email && !phone)
+      return c.json({ error: 'Enter a valid email address or phone number.' }, 400)
+    if (limited(email || phone)) return c.json({ error: 'Please wait a minute before trying again.' }, 429)
+
+    let row: (Profile & { password: string; auth_provider?: string }) | null = null
+    if (email) {
+      row = (await db
+        .query('SELECT id,email,name,password,phone,auth_provider FROM students WHERE email=?')
+        .get(email)) as (Profile & { password: string; auth_provider?: string }) | null
+    } else if (phone) {
+      row = (await db
+        .query('SELECT id,email,name,password,phone,auth_provider FROM students WHERE phone=?')
+        .get(phone)) as (Profile & { password: string; auth_provider?: string }) | null
+      // Backfill lookup for legacy accounts that saved phone inside progress JSON before migration.
+      if (!row) {
+        const legacy = (await db
+          .query('SELECT id,email,name,password,phone,progress,auth_provider FROM students WHERE progress LIKE ? LIMIT 15')
+          .all(`%${phone.slice(-10)}%`)) as Array<Profile & { password: string; progress: string; auth_provider?: string }>
+        const matched = legacy.find((r) => {
+          try {
+            return normalizePhone(JSON.parse(r.progress || '{}').phone) === phone
+          } catch {
+            return false
+          }
+        })
+        if (matched) {
+          row = matched
+          await db.query('UPDATE OR IGNORE students SET phone=? WHERE id=? AND (phone IS NULL OR phone = "")').run(phone, matched.id)
+        }
+      }
+    }
+    if (!row || !(await Bun.password.verify(password, row.password)))
+      return c.json({ error: 'Email/phone or password is incorrect.' }, 401)
+    return issueStudentSession(c, {
+      id: row.id,
+      email: row.email,
+      name: row.name,
+      phone: row.phone,
+      authProvider: row.auth_provider,
+    })
   })
 }
+
+students.post('/google', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const idToken = typeof body?.idToken === 'string' ? body.idToken.trim() : ''
+  if (!idToken) return c.json({ error: 'Google token missing.' }, 400)
+  if (limited('google-auth')) return c.json({ error: 'Please wait a minute before trying again.' }, 429)
+  let verified
+  try {
+    verified = await verifyGoogleIdToken(idToken)
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : 'Google Sign-In failed.' }, 401)
+  }
+  const exam = typeof body?.exam === 'string' && /^[\w-]{1,40}$/.test(body.exam) ? body.exam : 'jee'
+  let row = (await db
+    .query('SELECT id,email,name,phone,auth_provider FROM students WHERE google_sub=?')
+    .get(verified.sub)) as (Profile & { auth_provider?: string }) | null
+  if (!row) {
+    const byEmail = (await db
+      .query('SELECT id,email,name,phone,auth_provider FROM students WHERE email=?')
+      .get(verified.email)) as (Profile & { auth_provider?: string }) | null
+    if (byEmail) {
+      await db.query('UPDATE students SET google_sub=? WHERE id=?').run(verified.sub, byEmail.id)
+      row = byEmail
+    } else {
+      const id = randomUUID()
+      const unusable = await Bun.password.hash(randomBytes(32).toString('base64url'), {
+        algorithm: 'argon2id',
+        memoryCost: 19456,
+        timeCost: 3,
+      })
+      await db
+        .query(
+          'INSERT INTO students(id,email,name,password,progress,google_sub,auth_provider) VALUES(?,?,?,?,?,?,?)',
+        )
+        .run(id, verified.email, verified.name, unusable, JSON.stringify({ exam }), verified.sub, 'google')
+      row = { id, email: verified.email, name: verified.name, phone: null, auth_provider: 'google' }
+    }
+  }
+  return issueStudentSession(c, {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    phone: row.phone,
+    authProvider: row.auth_provider || 'google',
+  })
+})
+
+students.post('/otp/send', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const phone = normalizePhone(body?.phone)
+  if (!phone) return c.json({ error: 'Enter a valid phone number.' }, 400)
+  if (!smsProviderName()) {
+    return c.json(
+      { error: 'SMS OTP is not configured yet. Please sign in with your phone number and password.' },
+      503,
+    )
+  }
+  if (limited('otp:' + phone)) return c.json({ error: 'Please wait a minute before requesting another OTP.' }, 429)
+  const code = String(randomInt(100000, 1000000))
+  const id = randomUUID()
+  await db.query('DELETE FROM phone_otps WHERE phone=? OR expires<=?').run(phone, Date.now())
+  await db
+    .query('INSERT INTO phone_otps (id, phone, digest, attempts, expires) VALUES (?, ?, ?, 0, ?)')
+    .run(id, phone, sha256Hex(`${phone}:${code}`), Date.now() + 10 * 60 * 1000)
+  try {
+    await sendSmsOtp({ phone, code })
+  } catch (e) {
+    await db.query('DELETE FROM phone_otps WHERE id=?').run(id)
+    return c.json({ error: e instanceof Error ? e.message : 'Could not send OTP.' }, 502)
+  }
+  return c.json({ ok: true, phone, expiresInSeconds: 600 })
+})
+
+students.post('/otp/verify', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const phone = normalizePhone(body?.phone)
+  const code = typeof body?.code === 'string' ? body.code.trim() : ''
+  if (!phone || !/^\d{6}$/.test(code)) return c.json({ error: 'Enter your phone number and 6-digit OTP.' }, 400)
+  if (limited('otpv:' + phone)) return c.json({ error: 'Too many attempts. Wait a minute.' }, 429)
+  const otp = (await db
+    .query('SELECT id, digest, attempts, expires FROM phone_otps WHERE phone=? ORDER BY expires DESC LIMIT 1')
+    .get(phone)) as { id: string; digest: string; attempts: number; expires: number } | null
+  if (!otp || otp.expires <= Date.now() || otp.attempts >= 5) {
+    return c.json({ error: 'OTP expired or invalid. Request a new code.' }, 400)
+  }
+  if (!safeEqualHex(otp.digest, sha256Hex(`${phone}:${code}`))) {
+    await db.query('UPDATE phone_otps SET attempts=attempts+1 WHERE id=?').run(otp.id)
+    return c.json({ error: 'Incorrect OTP code.' }, 401)
+  }
+  await db.query('DELETE FROM phone_otps WHERE id=?').run(otp.id)
+  let row = (await db
+    .query('SELECT id,email,name,phone,auth_provider FROM students WHERE phone=?')
+    .get(phone)) as (Profile & { auth_provider?: string }) | null
+  if (!row) {
+    const rawName = typeof body?.name === 'string' ? body.name.trim().replace(/[<>\x00-\x1f]/g, '').slice(0, 60) : ''
+    const exam = typeof body?.exam === 'string' && /^[\w-]{1,40}$/.test(body.exam) ? body.exam : 'jee'
+    const id = randomUUID()
+    const synthEmail = `${phone.replace(/[^\d]/g, '')}@phone.paperone.local`
+    const unusable = await Bun.password.hash(randomBytes(32).toString('base64url'), {
+      algorithm: 'argon2id',
+      memoryCost: 19456,
+      timeCost: 3,
+    })
+    const displayName = rawName || `Student ${phone.slice(-4)}`
+    await db
+      .query(
+        'INSERT INTO students(id,email,name,password,progress,phone,auth_provider) VALUES(?,?,?,?,?,?,?)',
+      )
+      .run(id, synthEmail, displayName, unusable, JSON.stringify({ exam, phone }), phone, 'phone_otp')
+    row = { id, email: synthEmail, name: displayName, phone, auth_provider: 'phone_otp' }
+  }
+  return issueStudentSession(c, {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    phone: row.phone,
+    authProvider: row.auth_provider || 'phone_otp',
+  })
+})
+
+students.post('/forgot-password', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const raw =
+    typeof body?.identifier === 'string'
+      ? body.identifier.trim()
+      : typeof body?.email === 'string'
+        ? body.email.trim()
+        : typeof body?.phone === 'string'
+          ? body.phone.trim()
+          : ''
+  const email = normalizeEmail(raw.includes('@') ? raw : '')
+  const phone = normalizePhone(!raw.includes('@') ? raw : '')
+  if (!email && !phone)
+    return c.json({ error: 'Enter your registered email address or phone number.' }, 400)
+  if (limited('reset:' + (email || phone)))
+    return c.json({ error: 'Please wait a minute before trying again.' }, 429)
+
+  const channel: 'email' | 'sms' = email ? 'email' : 'sms'
+  if (channel === 'email' && !emailProviderName()) {
+    return c.json(
+      {
+        error:
+          'Automated email reset is not configured yet. Ask your PaperOne admin to add RESEND_API_KEY or BREVO_API_KEY, or contact support.',
+      },
+      503,
+    )
+  }
+  if (channel === 'sms' && !smsProviderName()) {
+    return c.json(
+      {
+        error:
+          'SMS password reset is not configured yet. Try your registered email address or contact your PaperOne admin.',
+      },
+      503,
+    )
+  }
+
+  const target = email || phone
+  const row = (await db
+    .query(`SELECT id, email, name, phone FROM students WHERE ${email ? 'email' : 'phone'}=?`)
+    .get(target)) as Profile | null
+
+  // Generic success response prevents account enumeration.
+  if (!row) {
+    return c.json({
+      ok: true,
+      channel,
+      message:
+        channel === 'email'
+          ? 'If that email is registered, we have sent a 6-digit reset code.'
+          : 'If that phone number is registered, we have sent a 6-digit reset code.',
+    })
+  }
+
+  const code = String(randomInt(100000, 1000000))
+  const tokenDigest = sha256Hex(`${row.id}:${code}`)
+  await db.query('DELETE FROM password_resets WHERE student_id=? OR expires<=?').run(row.id, Date.now())
+  await db
+    .query(
+      'INSERT INTO password_resets (digest, student_id, channel, target, attempts, expires) VALUES (?, ?, ?, ?, 0, ?)',
+    )
+    .run(tokenDigest, row.id, channel, target, Date.now() + 15 * 60 * 1000)
+
+  try {
+    if (channel === 'email') await sendResetEmail({ to: row.email, name: row.name, code })
+    else await sendSmsOtp({ phone: target, code })
+  } catch (e) {
+    await db.query('DELETE FROM password_resets WHERE digest=?').run(tokenDigest)
+    return c.json({ error: e instanceof Error ? e.message : 'Could not send reset code.' }, 502)
+  }
+
+  return c.json({
+    ok: true,
+    channel,
+    message:
+      channel === 'email'
+        ? 'If that email is registered, we have sent a 6-digit reset code.'
+        : 'If that phone number is registered, we have sent a 6-digit reset code.',
+  })
+})
+
+students.post('/reset-password', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const raw =
+    typeof body?.identifier === 'string'
+      ? body.identifier.trim()
+      : typeof body?.email === 'string'
+        ? body.email.trim()
+        : ''
+  const code = typeof body?.code === 'string' ? body.code.trim() : ''
+  const newPassword = body?.newPassword ?? body?.password
+  const email = normalizeEmail(raw.includes('@') ? raw : '')
+  const phone = normalizePhone(!raw.includes('@') ? raw : '')
+  if ((!email && !phone) || !/^\d{6}$/.test(code)) {
+    return c.json({ error: 'Enter your email/phone and the 6-digit reset code.' }, 400)
+  }
+  if (
+    typeof newPassword !== 'string' ||
+    newPassword.length < 10 ||
+    newPassword.length > 128 ||
+    !newPassword.trim()
+  ) {
+    return c.json({ error: 'Choose a new password of 10–128 characters.' }, 400)
+  }
+  if (limited('rpw:' + (email || phone)))
+    return c.json({ error: 'Please wait a minute before trying again.' }, 429)
+
+  const target = email || phone
+  const row = (await db
+    .query(`SELECT id, email, name, phone FROM students WHERE ${email ? 'email' : 'phone'}=?`)
+    .get(target)) as Profile | null
+  if (!row) return c.json({ error: 'Invalid or expired reset code.' }, 400)
+
+  const reset = (await db
+    .query(
+      'SELECT digest, attempts, expires, used_at FROM password_resets WHERE student_id=? ORDER BY expires DESC LIMIT 1',
+    )
+    .get(row.id)) as { digest: string; attempts: number; expires: number; used_at: number | null } | null
+  if (!reset || reset.used_at || reset.expires <= Date.now() || reset.attempts >= 5) {
+    return c.json({ error: 'Reset code expired or invalid. Request a new code.' }, 400)
+  }
+  if (!safeEqualHex(reset.digest, sha256Hex(`${row.id}:${code}`))) {
+    await db.query('UPDATE password_resets SET attempts=attempts+1 WHERE digest=?').run(reset.digest)
+    return c.json({ error: 'Incorrect reset code.' }, 401)
+  }
+
+  const hash = await Bun.password.hash(newPassword, {
+    algorithm: 'argon2id',
+    memoryCost: 19456,
+    timeCost: 3,
+  })
+  await db.query('UPDATE students SET password=? WHERE id=?').run(hash, row.id)
+  await db.query('UPDATE password_resets SET used_at=? WHERE digest=?').run(Date.now(), reset.digest)
+  // Revoke all old sessions after password reset.
+  await db.query('DELETE FROM student_sessions WHERE student=?').run(row.id)
+  return c.json({ ok: true, message: 'Password updated. Please sign in with your new password.' })
+})
 students.post('/logout', async (c) => {
   const token = credential(c)
   if (token) await db.query('DELETE FROM student_sessions WHERE digest=?').run(digest(token))
