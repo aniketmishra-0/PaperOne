@@ -20,8 +20,95 @@ class MathText extends StatelessWidget {
     r'(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$)',
   );
 
+  static final RegExp _unicodeMathChars = RegExp(r'[√∠△≅∼≠≤≥≈∴∵⇒↔²³°]');
+  static final RegExp _unicodeTokenPattern = RegExp(
+    r'(\d*\s*√\[[^\]]+\]|\d*\s*√\([^()]+\)|\d*\s*√\d+(?:\.\d+)?|[△Δ]\s*[A-Z]{2,4}\s*≅\s*[△Δ]\s*[A-Z]{2,4}|∠\s*[A-Za-z0-9]+(?:\s*=\s*∠\s*[A-Za-z0-9]+)?|[△Δ]\s*[A-Z]{2,4}|[0-9.]+\s*°|\b(?:cm|mm|m|km)[²³]|[≅≠≤≥≈∴∵⇒↔])',
+  );
+
   static bool containsMath(String s) =>
-      s.contains(r'$') || s.contains(r'\(') || s.contains(r'\[');
+      s.contains(r'$') ||
+      s.contains(r'\(') ||
+      s.contains(r'\[') ||
+      _unicodeMathChars.hasMatch(s);
+
+  static String _unicodePieceToLatex(String tok) {
+    return tok
+        .replaceAllMapped(
+          RegExp(r'∠\s*([A-Za-z0-9]+)'),
+          (m) => '\\angle\\mathrm{${m[1]}}',
+        )
+        .replaceAll('∠', r'\angle ')
+        .replaceAllMapped(
+          RegExp(r'[△Δ]\s*([A-Z]{2,4})'),
+          (m) => '\\triangle\\mathrm{${m[1]}}',
+        )
+        .replaceAll('△', r'\triangle ')
+        .replaceAll('≅', r'\cong ')
+        .replaceAll('∼', r'\sim ')
+        .replaceAll('≠', r'\neq ')
+        .replaceAll('≤', r'\leq ')
+        .replaceAll('≥', r'\geq ')
+        .replaceAll('≈', r'\approx ')
+        .replaceAll('∴', r'\therefore ')
+        .replaceAll('∵', r'\because ')
+        .replaceAll('⇒', r'\Rightarrow ')
+        .replaceAll('↔', r'\leftrightarrow ')
+        .replaceAll('×', r'\times ')
+        .replaceAll('÷', r'\div ')
+        .replaceAll('±', r'\pm ')
+        .replaceAll('−', '-')
+        .replaceAll('°', r'^{\circ}')
+        .replaceAllMapped(
+          RegExp(r'\b(cm|mm|m|km)([²³])'),
+          (m) => '\\mathrm{${m[1]}}^{${m[2] == '²' ? '2' : '3'}}',
+        )
+        .replaceAll('²', '2')
+        .replaceAll('³', '3');
+  }
+
+  static List<_Segment> _parsePlainUnicode(String plain) {
+    if (!_unicodeMathChars.hasMatch(plain)) {
+      return [_Segment.text(plain)];
+    }
+    final out = <_Segment>[];
+    var last = 0;
+    for (final match in _unicodeTokenPattern.allMatches(plain)) {
+      if (match.start > last) {
+        out.add(_Segment.text(plain.substring(last, match.start)));
+      }
+      final tok = match.group(0)!;
+      String latex;
+      final sqrtBracket = RegExp(r'^(\d*)\s*√\[([^\]]+)\]$').firstMatch(tok);
+      final sqrtParen = RegExp(r'^(\d*)\s*√\(([^()]+)\)$').firstMatch(tok);
+      final sqrtNum = RegExp(r'^(\d*)\s*√(\d+(?:\.\d+)?)$').firstMatch(tok);
+      final degMatch = RegExp(r'^([0-9.]+)\s*°$').firstMatch(tok);
+      final unitPow = RegExp(r'^(cm|mm|m|km)([²³])$').firstMatch(tok);
+      if (sqrtBracket != null) {
+        latex =
+            '${sqrtBracket[1] ?? ''}\\sqrt{${_unicodePieceToLatex(sqrtBracket[2]!)}}';
+      } else if (sqrtParen != null) {
+        final inner = sqrtParen[2]!.trim();
+        final frac = RegExp(r'^(\d+)\s*/\s*(\d+)$').firstMatch(inner);
+        latex =
+            '${sqrtParen[1] ?? ''}\\sqrt{${frac != null ? '\\frac{${frac[1]}}{${frac[2]}}' : _unicodePieceToLatex(inner)}}';
+      } else if (sqrtNum != null) {
+        latex = '${sqrtNum[1] ?? ''}\\sqrt{${sqrtNum[2]}}';
+      } else if (degMatch != null) {
+        latex = '${degMatch[1]}^{\\circ}';
+      } else if (unitPow != null) {
+        latex =
+            '\\mathrm{${unitPow[1]}}^{${unitPow[2] == '²' ? '2' : '3'}}';
+      } else {
+        latex = _unicodePieceToLatex(tok);
+      }
+      out.add(_Segment.math(latex, display: false, fallback: tok));
+      last = match.end;
+    }
+    if (last < plain.length) {
+      out.add(_Segment.text(plain.substring(last)));
+    }
+    return out;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +121,7 @@ class MathText extends StatelessWidget {
     var last = 0;
     for (final match in _mathPattern.allMatches(text)) {
       if (match.start > last) {
-        segments.add(_Segment.text(text.substring(last, match.start)));
+        segments.addAll(_parsePlainUnicode(text.substring(last, match.start)));
       }
       final raw = match.group(0)!;
       var display = false;
@@ -54,7 +141,7 @@ class MathText extends StatelessWidget {
       last = match.end;
     }
     if (last < text.length) {
-      segments.add(_Segment.text(text.substring(last)));
+      segments.addAll(_parsePlainUnicode(text.substring(last)));
     }
 
     final hasDisplay = segments.any((s) => s.isMath && s.display);
@@ -71,6 +158,7 @@ class MathText extends StatelessWidget {
                   alignment: PlaceholderAlignment.middle,
                   child: _SafeMath(
                     latex: seg.value,
+                    fallback: seg.fallback,
                     style: effectiveStyle,
                     display: false,
                   ),
@@ -303,10 +391,13 @@ class _TableBlock extends StatelessWidget {
 class _Segment {
   const _Segment.text(this.value)
       : isMath = false,
-        display = false;
-  const _Segment.math(this.value, {required this.display}) : isMath = true;
+        display = false,
+        fallback = null;
+  const _Segment.math(this.value, {required this.display, this.fallback})
+      : isMath = true;
 
   final String value;
   final bool isMath;
   final bool display;
+  final String? fallback;
 }

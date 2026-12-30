@@ -633,6 +633,8 @@ body:has(.site-studio) {
     padding-bottom: 120px;
   }
 }
+.katex { color:inherit; }
+.katex svg { display:block; max-width:none; }
 @media (max-width: 390px) {
   .site-toolbar button:last-child svg {
     display: none;

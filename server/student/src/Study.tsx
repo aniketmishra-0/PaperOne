@@ -25,11 +25,11 @@ async function loadEngine() {
   )
   for (const src of [
     '/katex/katex.min.js',
-    '/math-render.js?v=20261230-smart1',
-    '/study-data.js?v=20261230-review1',
+    '/math-render.js?v=20261230-mathfix1',
+    '/study-data.js?v=20261230-mathfix1',
     '/student-sync.js?v=20261230-review1',
     '/student-layout.js?v=20261230i',
-    '/study-engine.js?v=20261230-smart1',
+    '/study-engine.js?v=20261230-mathfix1',
   ]) {
     await new Promise<void>((resolve, reject) => {
       const script = document.createElement('script')
@@ -58,7 +58,7 @@ export default function Study() {
         />
         <link rel="stylesheet" href="/katex/katex.min.css" />
         <link rel="stylesheet" href="/study-utilities.css?v=20261230i" />
-        <link rel="stylesheet" href="/study.css?v=20261230-smart1" />
+        <link rel="stylesheet" href="/study.css?v=20261230-mathfix1" />
       </Head>
       <StudyLessons />
 

@@ -2808,9 +2808,15 @@ html.theme-dark .po-bd-hero {
 .paper-stem { font-size:var(--po-exam-font, 18px); line-height:1.68; font-weight:600; }
 .po-blocks { white-space:normal; }
 .po-blocks .po-block-text { white-space:pre-line; }
-.po-math-inline .katex { font-size:1.06em; }
+.po-math-inline { display:inline-block; vertical-align:baseline; }
+.po-math-inline .katex { font-size:1.08em; line-height:1.15; color:inherit; }
+.po-math-inline .katex .hide-tail,
+.po-math-display .katex .hide-tail { overflow:hidden; }
+.po-math-inline .katex svg,
+.po-math-display .katex svg { display:block; max-width:none; }
 .po-math-display { margin:10px 0; overflow-x:auto; overflow-y:hidden; padding:4px 0; max-width:100%; -webkit-overflow-scrolling:touch; }
 .po-math-display .katex-display { margin:0; text-align:left; }
+.po-math-display .katex { font-size:1.12em; color:inherit; }
 .po-math-fallback { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:0.95em; }
 .po-passage { margin-bottom:14px; padding:12px 14px; border-left:3px solid var(--accent); background:var(--recessed); font-size:calc(var(--po-exam-font, 17px) - 2px); line-height:1.6; }
 .po-passage strong { display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px; color:var(--text-2); }

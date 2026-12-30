@@ -12,13 +12,15 @@ void main() {
               MathText(r'Solve $x^2 + 5x + 6 = 0$'),
               MathText(r'$$\sqrt{\frac{15}{2}}\,\mathrm{cm}^{2}$$'),
               MathText(r'Fallback $\brokencommand{1$'),
+              MathText('Heron: √[s(s − a)(s − b)(s − c)]'),
+              MathText('Angles: △ABC ≅ △DEF and ∠A = ∠D, ∠F, ∠B = ∠E'),
             ],
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(MathText), findsNWidgets(3));
+    expect(find.byType(MathText), findsNWidgets(5));
     expect(tester.takeException(), isNull);
   });
 

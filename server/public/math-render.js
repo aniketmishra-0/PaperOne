@@ -1,7 +1,10 @@
 /**
  * Shared safe KaTeX math renderer for PaperOne student website.
- * Never evaluates scripts, blocks unsafe macros, renders with trust:false,
- * and falls back gracefully to escaped plain text if KaTeX is unavailable or fails.
+ * - Renders explicit $...$, $$...$$, \(...\), \[...\] via self-hosted KaTeX (trust:false).
+ * - Also upgrades plain Unicode math glyphs (√[...], √(...), √15, ∠A, △ABC, ≅, cm², m², 40°)
+ *   into crisp KaTeX so square-root vinculum bars and angle/triangle symbols never fall back to
+ *   tiny crooked system glyphs or half-drawn roots.
+ * - Blocks unsafe LaTeX macros and falls back cleanly to escaped text on any error.
  */
 (function () {
   var DANGEROUS = /\\(?:input|include|openin|openout|read|write|closein|closeout|immediate|catcode|def|edef|gdef|xdef|let|newcommand|renewcommand|providecommand|href|url|hyperdef|htmlClass|htmlId|htmlStyle|htmlData|includegraphics|directlua|luaexec|csname|endcsname)\b/i;
@@ -44,20 +47,89 @@
     return '<span class="po-math-fallback">' + esc(fallbackText || safe) + '</span>';
   }
 
+  function convertUnicodePieceToLatex(tok) {
+    return tok
+      .replace(/∠\s*([A-Za-z0-9]+)/g, '\\angle\\mathrm{$1}')
+      .replace(/∠/g, '\\angle ')
+      .replace(/[△Δ]\s*([A-Z]{2,4})/g, '\\triangle\\mathrm{$1}')
+      .replace(/△/g, '\\triangle ')
+      .replace(/≅/g, '\\cong ')
+      .replace(/∼/g, '\\sim ')
+      .replace(/≠/g, '\\neq ')
+      .replace(/≤/g, '\\leq ')
+      .replace(/≥/g, '\\geq ')
+      .replace(/≈/g, '\\approx ')
+      .replace(/∴/g, '\\therefore ')
+      .replace(/∵/g, '\\because ')
+      .replace(/⇒/g, '\\Rightarrow ')
+      .replace(/↔/g, '\\leftrightarrow ')
+      .replace(/×/g, '\\times ')
+      .replace(/÷/g, '\\div ')
+      .replace(/±/g, '\\pm ')
+      .replace(/−/g, '-')
+      .replace(/°/g, '^{\\circ}')
+      .replace(/\b(cm|mm|m|km)([²³])/g, '\\mathrm{$1}^{$2}')
+      .replace(/²/g, '2')
+      .replace(/³/g, '3')
+      .replace(/\^{2}/g, '^{2}')
+      .replace(/\^{3}/g, '^{3}');
+  }
+
+  // Convert plain Unicode math fragments (without $...$) into crisp KaTeX spans:
+  // full-bar √[...], √(...), √digits, ∠A = ∠D, △ABC ≅ △DEF, cm², m², 50°.
+  function renderPlainWithUnicodeMath(plain) {
+    if (!plain) return '';
+    if (!/[√∠△≅∼≠≤≥≈∴∵⇒↔²³°]/.test(plain)) {
+      return esc(plain);
+    }
+    var pattern = /(\d*\s*√\[[^\]]+\]|\d*\s*√\([^()]+\)|\d*\s*√\d+(?:\.\d+)?|[△Δ]\s*[A-Z]{2,4}\s*≅\s*[△Δ]\s*[A-Z]{2,4}|∠\s*[A-Za-z0-9]+(?:\s*=\s*∠\s*[A-Za-z0-9]+)?|[△Δ]\s*[A-Z]{2,4}|[0-9.]+\s*°|\b(?:cm|mm|m|km)[²³]|[≅≠≤≥≈∴∵⇒↔])/g;
+    var out = '';
+    var last = 0;
+    var m;
+    while ((m = pattern.exec(plain)) !== null) {
+      if (m.index > last) out += esc(plain.slice(last, m.index));
+      var tok = m[0];
+      var latex = '';
+      var sqrtBracket = tok.match(/^(\d*)\s*√\[([^\]]+)\]$/);
+      var sqrtParen = tok.match(/^(\d*)\s*√\(([^()]+)\)$/);
+      var sqrtNum = tok.match(/^(\d*)\s*√(\d+(?:\.\d+)?)$/);
+      var degMatch = tok.match(/^([0-9.]+)\s*°$/);
+      var unitPow = tok.match(/^(cm|mm|m|km)([²³])$/);
+      if (sqrtBracket) {
+        latex = (sqrtBracket[1] || '') + '\\sqrt{' + convertUnicodePieceToLatex(sqrtBracket[2]) + '}';
+      } else if (sqrtParen) {
+        var inner = sqrtParen[2].trim();
+        var frac = inner.match(/^(\d+)\s*\/\s*(\d+)$/);
+        latex = (sqrtParen[1] || '') + '\\sqrt{' + (frac ? '\\frac{' + frac[1] + '}{' + frac[2] + '}' : convertUnicodePieceToLatex(inner)) + '}';
+      } else if (sqrtNum) {
+        latex = (sqrtNum[1] || '') + '\\sqrt{' + sqrtNum[2] + '}';
+      } else if (degMatch) {
+        latex = degMatch[1] + '^{\\circ}';
+      } else if (unitPow) {
+        latex = '\\mathrm{' + unitPow[1] + '}^{' + (unitPow[2] === '²' ? '2' : '3') + '}';
+      } else {
+        latex = convertUnicodePieceToLatex(tok);
+      }
+      out += renderLatex(latex, false, tok);
+      last = m.index + tok.length;
+    }
+    if (last < plain.length) out += esc(plain.slice(last));
+    return out;
+  }
+
   function renderInlineText(raw) {
     if (raw == null) return '';
     var text = String(raw);
     if (!text) return '';
-    // Fast path: no math delimiters present.
     if (text.indexOf('$') === -1 && text.indexOf('\\(') === -1 && text.indexOf('\\[') === -1) {
-      return esc(text);
+      return renderPlainWithUnicodeMath(text);
     }
     var pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$)/g;
     var out = '';
     var last = 0;
     var m;
     while ((m = pattern.exec(text)) !== null) {
-      if (m.index > last) out += esc(text.slice(last, m.index));
+      if (m.index > last) out += renderPlainWithUnicodeMath(text.slice(last, m.index));
       var tok = m[0];
       var display = false;
       var inner = tok;
@@ -75,7 +147,7 @@
       out += renderLatex(inner, display, inner);
       last = m.index + tok.length;
     }
-    if (last < text.length) out += esc(text.slice(last));
+    if (last < text.length) out += renderPlainWithUnicodeMath(text.slice(last));
     return out;
   }
 
