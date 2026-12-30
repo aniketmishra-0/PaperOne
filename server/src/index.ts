@@ -413,7 +413,7 @@ app.post('/api/admin/google-login', async (c) => {
   if (exceedsLimit(c, 'admin-google', 20)) return c.json({ error: 'Please wait a minute and retry.' }, 429);
   let verified;
   try {
-    verified = await verifyGoogleIdToken(idToken);
+    verified = await verifyGoogleIdToken(idToken, true);
   } catch (e) {
     return c.json({ error: e instanceof Error ? e.message : 'Google Sign-In failed.' }, 401);
   }

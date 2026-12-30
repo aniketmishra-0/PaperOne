@@ -17,6 +17,7 @@
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "hono": "^4.7.10",
+    "jose": "^6",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5"
   },

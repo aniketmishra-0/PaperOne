@@ -2895,3 +2895,17 @@ body:has(.review-mode) #oneai-float-root { display:none; }
 @media(max-width:380px){
   #dock-wrap .po-nav-links .nav-btn { font-size:10px; padding:0; }
 }
+
+.po-auth-form [hidden] { display: none !important; }
+.po-auth-form .po-secret { position: relative; display: block; }
+.po-secret input { padding-right: 68px; }
+.po-secret button, .po-auth-form .po-recover {
+  color: var(--text); font-size: 13px; font-weight: 650; min-height: 36px;
+}
+.po-secret button { position: absolute; inset: 0 0 0 auto; width: 62px; }
+.po-auth-form .po-recover { justify-self: end; margin-block: -8px; text-decoration: underline; text-underline-offset: 3px; }
+.po-divider { display:flex; align-items:center; gap:12px; font-size:12px; margin-top:16px; }
+.po-divider::before, .po-divider::after { content:""; height:1px; flex:1; background:currentColor; opacity:.17; }
+.po-methods { display: flex; gap: 4px; padding: 4px; border:1px solid var(--border); border-radius:10px; }
+.po-methods button { flex:1; min-height:38px; border-radius:7px; font-size:13px; font-weight:600; }
+.po-methods button[aria-pressed="true"] { background:var(--text);color:var(--bg); }

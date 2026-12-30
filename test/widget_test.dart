@@ -39,8 +39,8 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
     expect(find.text('Join'), findsOneWidget);
     expect(find.text('Phone or email'), findsOneWidget);
-    expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('Forgot password?'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+    expect(find.text('Forgot password?'), findsNothing);
 
     // Switch to Join tab
     await tester.tap(find.text('Join'));

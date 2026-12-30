@@ -1,26 +1,8 @@
-import { test, expect, afterAll } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import './testSetup'
+import { test, expect } from 'bun:test';
 import { join } from 'node:path';
 import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
-
-const tmp = mkdtempSync(join(tmpdir(), 'softprep-test-'));
-// Never use a developer's remote database, payment credentials or Drive in tests.
-for (const key of Object.keys(process.env)) {
-  if (/^(GOOGLE_|TURSO_|PAPERONE_CLOUD|SPACE_ID)/.test(key)) delete process.env[key];
-}
-delete process.env.PAPERONE_REDIS_URL;
-process.env.DB_PATH = join(tmp, 'qa.sqlite');
-process.env.OPENROUTER_API_KEY = 'mock';
-process.env.ADMIN_PIN = crypto.randomUUID();
-process.env.RAZORPAY_KEY_ID = 'rzp_test_localtests';
-process.env.RAZORPAY_KEY_SECRET = crypto.randomUUID();
-process.env.RAZORPAY_WEBHOOK_SECRET = crypto.randomUUID();
 const { default: server } = await import('./src/index');
-afterAll(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
-
 async function post(path: string, body: unknown) {
   return server.fetch(new Request('http://localhost/api/' + path, {
     method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(body)

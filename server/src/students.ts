@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { getCookie, setCookie } from 'hono/cookie'
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { cloud, db } from './database'
+import { exceedsLimit } from './operations'
 import { getOneAiUsed } from './aiQuota'
 import {
   emailProviderName,
@@ -191,12 +192,15 @@ const profile = ({ id, email, name, phone, authProvider }: Profile) => ({
   ...(phone ? { phone } : {}),
   ...(authProvider ? { authProvider } : {}),
 })
-async function issueStudentSession(c: Context, user: Profile) {
+async function issueStudentSession(c: Context, user: Profile, verifiedHash?: string) {
   const token = randomBytes(32).toString('base64url')
   await db.query('DELETE FROM student_sessions WHERE expires<=?').run(Date.now())
-  await db
-    .query('INSERT INTO student_sessions VALUES(?,?,?)')
-    .run(digest(token), user.id, Date.now() + lifetime * 1000)
+  // A password reset can finish while password verification is in progress.
+  // Issue the session only if the verified hash is still current at insert time.
+  const issued = await db.query(`INSERT INTO student_sessions(digest,student,expires)
+    SELECT ?,id,? FROM students WHERE id=? AND (? IS NULL OR password=?)`)
+    .run(digest(token), Date.now() + lifetime * 1000, user.id, verifiedHash ?? null, verifiedHash ?? null)
+  if (!issued.changes) return c.json({error: 'Please sign in again with your current password.'}, 401)
   if (web(c)) browserSession(c, token)
   return c.json({ user: profile(user), ...(web(c) ? {} : { token }) })
 }
@@ -216,6 +220,8 @@ for (const route of ['register', 'login']) {
             : ''
     const email = normalizeEmail(typeof body?.email === 'string' ? body.email : rawIdentifier.includes('@') ? rawIdentifier : '')
     const phone = normalizePhone(typeof body?.phone === 'string' ? body.phone : !rawIdentifier.includes('@') ? rawIdentifier : '')
+    if (route === 'register' && ((body?.phone && !phone) || (body?.email && !email)))
+      return c.json({error:'Check your email and phone number. Include + and country code outside India.'},400)
     const name = typeof body?.name === 'string' ? body.name.trim() : ''
     const password = body?.password
     if (
@@ -249,7 +255,7 @@ for (const route of ['register', 'login']) {
         .run(user.id, storedEmail, name, hash, JSON.stringify(initialProgress), phone || null, 'password')
       if (!saved.changes)
         return c.json({ error: 'This email or phone number is already registered. Sign in instead.' }, 409)
-      return issueStudentSession(c, user)
+      return issueStudentSession(c, user, hash)
     }
 
     if (!email && !phone)
@@ -278,8 +284,9 @@ for (const route of ['register', 'login']) {
           }
         })
         if (matched) {
-          row = matched
-          await db.query('UPDATE OR IGNORE students SET phone=? WHERE id=? AND (phone IS NULL OR phone = "")').run(phone, matched.id)
+          // A contact number saved in legacy progress is not proof of phone ownership.
+          // Allow a legacy password login only after verifying the password, without binding an OTP target.
+          if (!matched.phone) row = matched
         }
       }
     }
@@ -291,7 +298,7 @@ for (const route of ['register', 'login']) {
       name: row.name,
       phone: row.phone,
       authProvider: row.auth_provider,
-    })
+    }, row.password)
   })
 }
 
@@ -299,10 +306,10 @@ students.post('/google', async (c) => {
   const body = await c.req.json().catch(() => null)
   const idToken = typeof body?.idToken === 'string' ? body.idToken.trim() : ''
   if (!idToken) return c.json({ error: 'Google token missing.' }, 400)
-  if (limited('google-auth')) return c.json({ error: 'Please wait a minute before trying again.' }, 429)
+  if (exceedsLimit(c, 'student-google', 30)) return c.json({ error: 'Please wait a minute before trying again.' }, 429)
   let verified
   try {
-    verified = await verifyGoogleIdToken(idToken)
+    verified = await verifyGoogleIdToken(idToken, web(c))
   } catch (e) {
     return c.json({ error: e instanceof Error ? e.message : 'Google Sign-In failed.' }, 401)
   }
@@ -315,7 +322,9 @@ students.post('/google', async (c) => {
       .query('SELECT id,email,name,phone,auth_provider FROM students WHERE email=?')
       .get(verified.email)) as (Profile & { auth_provider?: string }) | null
     if (byEmail) {
-      await db.query('UPDATE students SET google_sub=? WHERE id=?').run(verified.sub, byEmail.id)
+      // Never replace a previously linked Google identity based only on the email address.
+      const linked = await db.query('UPDATE students SET google_sub=? WHERE id=? AND google_sub IS NULL').run(verified.sub, byEmail.id)
+      if (!linked.changes) return c.json({error:'This account is already linked. Use its original sign-in method.'},409)
       row = byEmail
     } else {
       const id = randomUUID()
@@ -341,6 +350,19 @@ students.post('/google', async (c) => {
   })
 })
 
+const lastSend = new Map<string, number>()
+function resendBlocked(c: Context, key: string) {
+  const now = Date.now()
+  for (const [k, expiry] of lastSend) if (expiry <= now) lastSend.delete(k)
+  const remaining = (lastSend.get(key) || 0) - now
+  if (remaining > 0) {
+    c.header('Retry-After', String(Math.ceil(remaining / 1000)))
+    return true
+  }
+  lastSend.set(key, now + 60000)
+  return false
+}
+
 students.post('/otp/send', async (c) => {
   const body = await c.req.json().catch(() => null)
   const phone = normalizePhone(body?.phone)
@@ -351,7 +373,7 @@ students.post('/otp/send', async (c) => {
       503,
     )
   }
-  if (limited('otp:' + phone)) return c.json({ error: 'Please wait a minute before requesting another OTP.' }, 429)
+  if (exceedsLimit(c,'sms-send',5) || limited('otp:' + phone) || resendBlocked(c,'otp:'+phone)) return c.json({ error: 'Please wait a minute before requesting another OTP.' }, 429)
   const code = String(randomInt(100000, 1000000))
   const id = randomUUID()
   await db.query('DELETE FROM phone_otps WHERE phone=? OR expires<=?').run(phone, Date.now())
@@ -368,6 +390,7 @@ students.post('/otp/send', async (c) => {
 })
 
 students.post('/otp/verify', async (c) => {
+  if (!smsProviderName()) return c.json({error:'SMS sign-in is currently unavailable.'},503)
   const body = await c.req.json().catch(() => null)
   const phone = normalizePhone(body?.phone)
   const code = typeof body?.code === 'string' ? body.code.trim() : ''
@@ -383,7 +406,8 @@ students.post('/otp/verify', async (c) => {
     await db.query('UPDATE phone_otps SET attempts=attempts+1 WHERE id=?').run(otp.id)
     return c.json({ error: 'Incorrect OTP code.' }, 401)
   }
-  await db.query('DELETE FROM phone_otps WHERE id=?').run(otp.id)
+  const used = await db.query('DELETE FROM phone_otps WHERE id=? AND attempts<5 AND expires>?').run(otp.id,Date.now())
+  if (!used.changes) return c.json({error:'OTP expired or already used.'},400)
   let row = (await db
     .query('SELECT id,email,name,phone,auth_provider FROM students WHERE phone=?')
     .get(phone)) as (Profile & { auth_provider?: string }) | null
@@ -414,6 +438,34 @@ students.post('/otp/verify', async (c) => {
   })
 })
 
+// One high-entropy recovery code per password account. Never store its plaintext.
+students.post('/backup-code', async c => {
+  const token = credential(c)
+  if (!token) return c.json({ error: 'Sign in required.' }, 401)
+  const session = digest(token)
+  const row = await db.query(`SELECT id,password FROM students JOIN student_sessions ON student=id
+    WHERE digest=? AND expires>? AND auth_provider='password'`).get(session,Date.now())
+  if (!row) return c.json({ error:'Sign in with your password to use backup codes.' },401)
+  if (limited('backup:'+row.id)) return c.json({error:'Please wait a minute and try again.'},429)
+  const body = await c.req.json().catch(()=>null)
+  if (typeof body?.password !== 'string' || body.password.length > 128 ||
+      !(await Bun.password.verify(body.password,String(row.password))))
+    return c.json({error:'Check your current password.'},403)
+  const code = randomBytes(16).toString('hex')
+  const expires = Date.now() + 365 * 86400000
+  const saved = await db.transaction(async tx => {
+    const stillActive = await tx.query(`SELECT 1 FROM student_sessions JOIN students ON student=id
+        WHERE digest=? AND expires>? AND password=?`).get(session,Date.now(),String(row.password))
+    if (!stillActive) return false
+    await tx.query("DELETE FROM password_resets WHERE student_id=? AND channel='backup'").run(String(row.id))
+    await tx.query("INSERT INTO password_resets(digest,student_id,channel,target,expires) VALUES (?,?,'backup',?,?)")
+      .run(sha256Hex(row.id+':backup:'+code),String(row.id),String(row.id),expires)
+    return true
+  })
+  if (!saved) return c.json({error:'Sign in again.'},401)
+  return c.json({code:code.match(/.{4}/g)!.join('-'),expires})
+})
+
 students.post('/forgot-password', async (c) => {
   const body = await c.req.json().catch(() => null)
   const raw =
@@ -428,7 +480,7 @@ students.post('/forgot-password', async (c) => {
   const phone = normalizePhone(!raw.includes('@') ? raw : '')
   if (!email && !phone)
     return c.json({ error: 'Enter your registered email address or phone number.' }, 400)
-  if (limited('reset:' + (email || phone)))
+  if (exceedsLimit(c,'recovery',8) || limited('reset:' + (email || phone)) || resendBlocked(c,'reset:'+(email || phone)))
     return c.json({ error: 'Please wait a minute before trying again.' }, 429)
 
   const channel: 'email' | 'sms' = email ? 'email' : 'sms'
@@ -436,7 +488,7 @@ students.post('/forgot-password', async (c) => {
     return c.json(
       {
         error:
-          'Automated email reset is not configured yet. Ask your PaperOne admin to add RESEND_API_KEY or BREVO_API_KEY, or contact support.',
+          'Email recovery is unavailable. Contact your institute for help.',
       },
       503,
     )
@@ -469,8 +521,8 @@ students.post('/forgot-password', async (c) => {
   }
 
   const code = String(randomInt(100000, 1000000))
-  const tokenDigest = sha256Hex(`${row.id}:${code}`)
-  await db.query('DELETE FROM password_resets WHERE student_id=? OR expires<=?').run(row.id, Date.now())
+  const tokenDigest = sha256Hex(`${row.id}:${channel}:${target}:${code}`)
+  await db.query("DELETE FROM password_resets WHERE (student_id=? AND channel!='backup') OR expires<=?").run(row.id, Date.now())
   await db
     .query(
       'INSERT INTO password_resets (digest, student_id, channel, target, attempts, expires) VALUES (?, ?, ?, ?, 0, ?)',
@@ -502,13 +554,15 @@ students.post('/reset-password', async (c) => {
       ? body.identifier.trim()
       : typeof body?.email === 'string'
         ? body.email.trim()
-        : ''
+        : typeof body?.phone === 'string' ? body.phone.trim() : ''
   const code = typeof body?.code === 'string' ? body.code.trim() : ''
   const newPassword = body?.newPassword ?? body?.password
   const email = normalizeEmail(raw.includes('@') ? raw : '')
   const phone = normalizePhone(!raw.includes('@') ? raw : '')
-  if ((!email && !phone) || !/^\d{6}$/.test(code)) {
-    return c.json({ error: 'Enter your email/phone and the 6-digit reset code.' }, 400)
+  const compact = code.replace(/[\s-]/g,'').toLowerCase()
+  const backup = /^[a-f0-9]{32}$/.test(compact)
+  if ((!email && !phone) || (!backup && !/^\d{6}$/.test(code))) {
+    return c.json({ error: 'Enter your registered phone or email and a valid recovery code.' }, 400)
   }
   if (
     typeof newPassword !== 'string' ||
@@ -527,16 +581,19 @@ students.post('/reset-password', async (c) => {
     .get(target)) as Profile | null
   if (!row) return c.json({ error: 'Invalid or expired reset code.' }, 400)
 
+  const channel = backup ? 'backup' : email ? 'email' : 'sms'
   const reset = (await db
     .query(
-      'SELECT digest, attempts, expires, used_at FROM password_resets WHERE student_id=? ORDER BY expires DESC LIMIT 1',
+      'SELECT digest, attempts, expires, used_at FROM password_resets WHERE student_id=? AND channel=? AND target=? ORDER BY expires DESC LIMIT 1',
     )
-    .get(row.id)) as { digest: string; attempts: number; expires: number; used_at: number | null } | null
+    .get(row.id, channel, backup ? row.id : target)) as { digest: string; attempts: number; expires: number; used_at: number | null } | null
   if (!reset || reset.used_at || reset.expires <= Date.now() || reset.attempts >= 5) {
     return c.json({ error: 'Reset code expired or invalid. Request a new code.' }, 400)
   }
-  if (!safeEqualHex(reset.digest, sha256Hex(`${row.id}:${code}`))) {
-    await db.query('UPDATE password_resets SET attempts=attempts+1 WHERE digest=?').run(reset.digest)
+  if (channel === 'sms' && !smsProviderName()) return c.json({error:'SMS recovery unavailable.'},503)
+  const expectedDigest = backup ? sha256Hex(row.id+':backup:'+compact) : sha256Hex(`${row.id}:${channel}:${target}:${code}`)
+  if (!safeEqualHex(reset.digest, expectedDigest)) {
+    if (!backup) await db.query('UPDATE password_resets SET attempts=attempts+1 WHERE digest=?').run(reset.digest)
     return c.json({ error: 'Incorrect reset code.' }, 401)
   }
 
@@ -545,12 +602,33 @@ students.post('/reset-password', async (c) => {
     memoryCost: 19456,
     timeCost: 3,
   })
-  await db.query('UPDATE students SET password=? WHERE id=?').run(hash, row.id)
-  await db.query('UPDATE password_resets SET used_at=? WHERE digest=?').run(Date.now(), reset.digest)
-  // Revoke all old sessions after password reset.
-  await db.query('DELETE FROM student_sessions WHERE student=?').run(row.id)
+  const changed = await db.transaction(async tx => {
+    const now = Date.now()
+    const claim = await tx.query('UPDATE password_resets SET used_at=? WHERE digest=? AND used_at IS NULL AND attempts<5 AND expires>?')
+      .run(now, reset.digest, now)
+    if (!claim.changes) return false
+    await tx.query("UPDATE students SET password=?, auth_provider='password' WHERE id=?").run(hash, row.id)
+    await tx.query('DELETE FROM student_sessions WHERE student=?').run(row.id)
+    await tx.query('DELETE FROM password_resets WHERE student_id=? AND used_at IS NULL').run(row.id)
+    if (row.phone) await tx.query('DELETE FROM phone_otps WHERE phone=?').run(row.phone)
+    return true
+  })
+  if (!changed) return c.json({error:'Reset code expired or already used.'},400)
   return c.json({ ok: true, message: 'Password updated. Please sign in with your new password.' })
 })
+students.post('/logout-others', async c => {
+  const token = credential(c)
+  if (!token) return c.json({error:'Sign in required.'},401)
+  const current = digest(token)
+  const result = await db.transaction(async tx => {
+    const row = await tx.query('SELECT student FROM student_sessions WHERE digest=? AND expires>?').get(current,Date.now())
+    if (!row) return null
+    return tx.query('DELETE FROM student_sessions WHERE student=? AND digest<>?').run(String(row.student),current)
+  })
+  if (!result) return c.json({error:'Your session expired. Please sign in again.'},401)
+  return c.json({ok:true, removed:result.changes})
+})
+
 students.post('/logout', async (c) => {
   const token = credential(c)
   if (token) await db.query('DELETE FROM student_sessions WHERE digest=?').run(digest(token))
@@ -655,7 +733,7 @@ students.post('/sync', async (c) => {
     const row = token
       ? ((await db
           .query(
-            'SELECT id,email,name,progress FROM students JOIN student_sessions ON student=id WHERE digest=? AND expires>?',
+            'SELECT id,email,name,phone,auth_provider AS authProvider,progress FROM students JOIN student_sessions ON student=id WHERE digest=? AND expires>?',
           )
           .get(digest(token), Date.now())) as Row | null)
       : null
@@ -680,7 +758,7 @@ students.post('/sync', async (c) => {
   for (let i = 0; i < 5; i++) {
     const row = (await db
       .query(
-        `SELECT id,email,name,revision,progress FROM students
+        `SELECT id,email,name,phone,auth_provider AS authProvider,revision,progress FROM students
       JOIN student_sessions ON student=id WHERE digest=? AND expires>?`,
       )
       .get(digest(token), Date.now())) as Row | null
@@ -721,7 +799,7 @@ students.post('/profile', async (c) => {
     return c.json({ error: 'Enter a valid phone number (7–15 digits).' }, 400)
   const row = (await db
     .query(
-      `SELECT id,email,name,revision,progress FROM students
+      `SELECT id,email,name,phone,auth_provider AS authProvider,revision,progress FROM students
        JOIN student_sessions ON student=id WHERE digest=? AND expires>?`,
     )
     .get(digest(token), Date.now())) as Row | null
@@ -732,7 +810,7 @@ students.post('/profile', async (c) => {
   await db
     .query('UPDATE students SET name=?, progress=?, revision=revision+1 WHERE id=?')
     .run(name, JSON.stringify(progress), row.id)
-  return c.json({ user: { id: row.id, email: row.email, name }, phone: progress.phone || '' })
+  return c.json({ user: profile({...row,name}), phone: progress.phone || '' })
 })
 
 students.get('/standings/:testId', async (c) => {

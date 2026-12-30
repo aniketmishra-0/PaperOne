@@ -1,2 +1,4 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+PAPERONE_GOOGLE_SCHEME = com.paperone.app.google-disabled
+#include? "GoogleAuth.xcconfig"

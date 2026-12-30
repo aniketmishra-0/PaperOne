@@ -1205,6 +1205,7 @@
     function closeModal() {
       const bg = document.getElementById('modal-backdrop');
       const sheet = document.getElementById('modal-sheet');
+      if (sheet.querySelector('#po-backup, #po-backup-code, #po-reset-form')) sheet.replaceChildren();
       if (activeTest?.paused) activeTest.paused = false;
       bg.classList.remove('is-drawer');
       bg.classList.add('hidden');
@@ -3401,7 +3402,7 @@
               <div class="soft-raised w-[68px] h-[68px] rounded-full flex items-center justify-center text-[21px] font-extrabold accent-text relative z-10">${escapeText(initials)}</div>
             </div>
             <h3 class="text-[21px] font-extrabold main-text">${escapeText(userName)}</h3>
-            <p class="text-[12.5px] sub-text">${escapeText(userEmail)||"Guest profile"}${student.progress?.phone ? ' · ' + escapeText(student.progress.phone) : ''}</p>
+            <p class="text-[12.5px] sub-text">${escapeText(userEmail.endsWith('@phone.paperone.local') ? student.user?.phone || 'Phone account' : userEmail)||"Guest profile"}${student.progress?.phone && !userEmail.endsWith('@phone.paperone.local') ? ' · ' + escapeText(student.progress.phone) : ''}</p>
             <div class="flex flex-wrap justify-center gap-2 mt-4">
               ${student.user
                 ? `<button class="gm-rect-btn" onclick="openEditProfileModal()">${tr('Edit profile','प्रोफ़ाइल बदलें')}</button><button class="gm-rect-btn" onclick="student.sync()"><span id="student-status">${student.status}</span> ↻</button>`
@@ -3483,6 +3484,8 @@
             </button>
           </div>
 
+          ${student.user?.authProvider === 'password' ? `<button class="gm-rect-btn w-full" onclick="student.backupCode()">${tr('Create backup code','बैकअप कोड बनाएं')}</button>` : ''}
+          ${student.user ? `<button class="gm-rect-btn w-full" onclick="student.logoutOthers()">${tr('Sign out other devices','बाकी डिवाइस से साइन आउट करें')}</button>` : ''}
           <button ${student.user?'':'hidden'} onclick="signOut()" class="soft-raised soft-tap w-full py-3.5 rounded-full text-[13.5px] font-extrabold accent-text flex items-center justify-center gap-2 cursor-pointer">${ICONS.logout(17,'var(--accent)')} ${tr('Sign out to Login Screen','लॉगिन स्क्रीन पर लौटें')}</button>
         </div>`;
       }

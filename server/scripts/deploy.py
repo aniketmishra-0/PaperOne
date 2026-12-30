@@ -191,10 +191,12 @@ def main():
                          "GOOGLE_IOS_CLIENT_ID", "GOOGLE_ANDROID_CLIENT_ID",
                          "ADMIN_GOOGLE_EMAILS", "FACULTY_GOOGLE_EMAILS", "REVIEWER_GOOGLE_EMAILS",
                          "ADMIN_ALLOW_PIN_FALLBACK",
-                         "RESEND_API_KEY", "BREVO_API_KEY", "AUTH_EMAIL_FROM",
+                         "RESEND_API_KEY", "BREVO_API_KEY", "AUTH_EMAIL_FROM", "AUTH_SMS_ENABLED",
                          "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "FAST2SMS_API_KEY",
                          "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM")
         for key in optional_keys:
+            if key.startswith(("MSG91_", "TWILIO_", "FAST2SMS_")) and local.get("AUTH_SMS_ENABLED") != "1":
+                continue
             if local.get(key):
                 values[key] = local[key]
         values["PAPERONE_STORAGE_PENDING"] = "1" if prepare else "0"

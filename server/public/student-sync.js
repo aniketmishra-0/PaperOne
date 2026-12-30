@@ -279,7 +279,7 @@ const student = (() => {
       { id: 'railway', name: 'Railway' },
       { id: 'teaching', name: 'Teaching Exams' },
     ]).map((ex) => `<option value="${ex.id}" ${ex.id === (typeof selectedExam === 'string' ? selectedExam : 'jee') ? 'selected' : ''}>${escapeText(ex.name)}</option>`).join('')
-    return `<form id="student-auth" class="po-auth-form">
+    return `<form method="post" id="student-auth" class="po-auth-form">
       <div class="po-auth-top">
         <div class="po-auth-brand"><img width="28" height="28" src="/paperone.png" alt="PaperOne"><strong>PaperOne</strong></div>
         ${standalone ? '' : '<button aria-label="Close" class="gm-rect-btn gm-sq" type="button" onclick="closeModal()">✕</button>'}
@@ -287,28 +287,24 @@ const student = (() => {
       <div class="po-auth-head">
         <span class="gm-brief-kicker" style="margin-bottom:12px">${join ? 'CREATE STUDENT ACCOUNT' : 'STUDENT WORKSPACE'}</span>
         <h2>${join ? 'Create your PaperOne account' : 'Sign in to PaperOne'}</h2>
-        <p>${join ? 'Sign up with phone number, email, or Google. Your cohort & progress sync across web and mobile.' : 'Login with phone number, email, or Google Gmail — same account on web and mobile.'}</p>
+        <p>${join ? 'Use your phone or email. Your tests, notes and progress sync across devices.' : 'Use the same account as the PaperOne app.'}</p>
       </div>
-      <div id="po-google-slot" class="space-y-2">
-        <button type="button" id="po-google-btn" class="w-full h-11 rounded-xl border flex items-center justify-center gap-2.5 text-[13.5px] font-semibold bg-white text-zinc-900 hover:bg-zinc-50 transition-colors" style="border-color:rgba(15,23,42,.18)">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
-          <span>Continue with Google</span>
-        </button>
-        <div id="po-google-gis" class="flex justify-center"></div>
-      </div>
-      <div class="flex items-center gap-3 text-[11px] uppercase tracking-wider sub-text"><span class="flex-1 h-px" style="background:rgba(128,128,128,.25)"></span><span>or with ${join ? 'phone / email' : otpMode ? 'SMS OTP' : 'phone / email'}</span><span class="flex-1 h-px" style="background:rgba(128,128,128,.25)"></span></div>
-      ${!join && authCfg.phoneOtp ? `<div class="flex gap-1.5 text-xs"><button type="button" data-auth-otp="0" class="flex-1 h-8 rounded-lg border font-semibold ${!otpMode ? 'bg-black text-white' : ''}">Password</button><button type="button" data-auth-otp="1" class="flex-1 h-8 rounded-lg border font-semibold ${otpMode ? 'bg-black text-white' : ''}">SMS OTP</button></div>` : ''}
+      <div id="po-google-slot" hidden><div id="po-google-gis" class="flex justify-center"></div><div class="po-divider">or</div></div>
+      ${join ? '' : `<div class="po-methods" hidden>
+        <button type="button" data-auth-otp="0" aria-pressed="${!otpMode}">Password</button>
+        <button type="button" data-auth-otp="1" aria-pressed="${otpMode}">SMS code</button>
+      </div>`}
       ${join ? '<label class="po-field"><span>Full name</span><input name="student" required maxlength="60" autocomplete="name" placeholder="Your full name"></label>' : ''}
-      ${join ? '<label class="po-field"><span>Phone number</span><input name="phone" type="tel" minlength="7" maxlength="16" inputmode="tel" autocomplete="tel" placeholder="e.g. 9876543210"></label>' : ''}
+      ${join ? '<label class="po-field"><span>Phone number</span><input name="phone" type="tel" minlength="7" maxlength="22" inputmode="tel" autocomplete="tel" placeholder="e.g. 9876543210"></label>' : ''}
       ${join
-        ? '<label class="po-field"><span>Email (optional if phone entered)</span><input name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"></label>'
+        ? '<label class="po-field"><span>Email address</span><input name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"></label>'
         : otpMode
-          ? '<label class="po-field"><span>Phone number</span><input name="phone" type="tel" required minlength="7" maxlength="16" inputmode="tel" autocomplete="tel" placeholder="e.g. 9876543210"></label><label class="po-field hidden" data-otp-code-wrap><span>6-digit OTP</span><input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit OTP"></label>'
+          ? '<label class="po-field"><span>Phone number</span><input name="phone" type="tel" required minlength="7" maxlength="22" inputmode="tel" autocomplete="tel" placeholder="e.g. 9876543210"></label><label class="po-field hidden" data-otp-code-wrap><span>6-digit OTP</span><input name="otp" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit OTP"></label>'
           : '<label class="po-field"><span>Phone number or email</span><input name="identifier" type="text" required maxlength="254" autocomplete="username" placeholder="9876543210 or you@example.com"></label>'}
-      ${!otpMode ? `<label class="po-field"><span>Password</span><input type="password" name="password" autocomplete="${join ? 'new-password' : 'current-password'}" required minlength="10" maxlength="128" placeholder="At least 10 characters"></label>` : ''}
-      ${join ? `<label class="po-field"><span>Target exam cohort</span><select name="exam" required>${examOptions}</select></label>` : !otpMode ? `<div class="flex items-center justify-between text-[12.5px] -mt-1">${authCfg.phoneOtp ? '' : '<span class="sub-text">Phone &amp; email supported</span>'}<button type="button" class="font-semibold sub-text underline underline-offset-2 ml-auto" data-forgot-password>Forgot password?</button></div>` : ''}
+      ${!otpMode ? `<label class="po-field"><span>Password</span><span class="po-secret"><input type="password" name="password" autocomplete="${join ? 'new-password' : 'current-password'}" required minlength="10" maxlength="128" placeholder="At least 10 characters"><button type="button" data-show-password aria-label="Show password">Show</button></span></label>` : ''}
+      ${join ? `<label class="po-field"><span>Target exam</span><select name="exam" required>${examOptions}</select></label>` : !otpMode ? `<button hidden type="button" class="po-recover" data-forgot-password>Forgot password?</button>` : ''}
       <p role="alert" class="po-auth-error"></p>
-      <button class="gm-brief-cta" type="submit">${join ? 'Create account & Enter Home →' : otpMode ? 'Send OTP →' : 'Sign in →'}</button>
+      <button class="gm-brief-cta" type="submit">${join ? 'Create account →' : otpMode ? 'Send OTP →' : 'Sign in →'}</button>
       <div class="po-auth-switch">
         <span>${join ? 'Already have an account?' : 'New to PaperOne?'}</span>
         <button type="button" data-switch-auth>${join ? 'Sign in' : 'Create account'}</button>
@@ -316,9 +312,7 @@ const student = (() => {
     </form>`
   }
   function wireGoogleButton(join, standalone, errorEl, chosenExamFn) {
-    const customBtn = document.getElementById('po-google-btn')
-    const gisWrap = document.getElementById('po-google-gis')
-    if (!customBtn) return
+    const gisWrap = errorEl.closest('form')?.querySelector('#po-google-gis')
     if (authCfg.google && authCfg.googleClientId && gisWrap) {
       loadGsiScript().then(() => {
         if (!window.google?.accounts?.id || !gisWrap.isConnected) return
@@ -335,7 +329,7 @@ const student = (() => {
             }
           },
         })
-        customBtn.classList.add('hidden')
+        gisWrap.parentElement.hidden = false
         gisWrap.innerHTML = ''
         window.google.accounts.id.renderButton(gisWrap, {
           theme: document.documentElement.classList.contains('theme-dark') ? 'filled_black' : 'outline',
@@ -345,12 +339,8 @@ const student = (() => {
           width: Math.min(340, gisWrap.parentElement?.clientWidth || 320),
         })
       }).catch(() => {
-        customBtn.onclick = () => { errorEl.textContent = 'Could not load Google Sign-In. Check your connection.' }
+        if (gisWrap.isConnected) errorEl.textContent = 'Google sign-in could not load. You can still use your password.'
       })
-    } else {
-      customBtn.onclick = () => {
-        errorEl.textContent = 'Google Sign-In is not configured on this server yet. Add GOOGLE_AUTH_CLIENT_ID to enable it, or sign in with your phone number or email below.'
-      }
     }
   }
   function bindAuth(join, standalone = false, otpMode = false) {
@@ -359,7 +349,24 @@ const student = (() => {
     const error = f.querySelector('[role="alert"]')
     let otpSent = false
     const chosenExamFn = () => (join && f.elements.exam ? f.elements.exam.value : '')
-    wireGoogleButton(join, standalone, error, chosenExamFn)
+    const toggle = f.querySelector('[data-show-password]')
+    if (toggle) toggle.onclick = () => {
+      const input = f.elements.password
+      const show = input.type === 'password'
+      input.type = show ? 'text' : 'password'
+      toggle.textContent = show ? 'Hide' : 'Show'
+      toggle.setAttribute('aria-label', toggle.textContent + ' password')
+    }
+    function showMethods() {
+      if (!f.isConnected) return
+      const recovery = f.querySelector('[data-forgot-password]')
+      if (recovery) recovery.hidden = !(authCfg.emailReset || authCfg.smsReset || authCfg.backupRecovery)
+      const methods = f.querySelector('.po-methods')
+      if (methods) methods.hidden = !authCfg.phoneOtp
+      wireGoogleButton(join, standalone, error, chosenExamFn)
+    }
+    if (standalone) loadAuthCfg().then(showMethods)
+    else showMethods()
     f.querySelector('[data-switch-auth]').onclick = () => {
       if (standalone) {
         renderAuth(!join)
@@ -393,6 +400,7 @@ const student = (() => {
           if (!otpSent) {
             await call('otp/send', { phone })
             otpSent = true
+            f.elements.phone.readOnly = true
             f.querySelector('[data-otp-code-wrap]')?.classList.remove('hidden')
             f.elements.otp.required = true
             button.textContent = 'Verify OTP & Sign in →'
@@ -517,12 +525,15 @@ const student = (() => {
       })
       window.parent.postMessage({type:'paperone-ready'},location.origin)
     } else {
-      loadAuthCfg().then(() => {
-        const card = document.querySelector('.po-auth-card')
-        if (card) card.innerHTML = authMarkup(join, true, false)
-        bindAuth(join, true, false)
-      })
+      bindAuth(join, true, false)
     }
+  }
+  async function logoutOthers() {
+    if (!user || !confirm('Sign out all other devices? This browser will stay signed in.')) return
+    try {
+      await call('logout-others')
+      toast('Other devices signed out.')
+    } catch (error) { toast(error.status ? error.message : 'Please reconnect and try again.') }
   }
   async function logout() {
     if (!user) {
@@ -650,31 +661,73 @@ const student = (() => {
     if (typeof window.syncPassState === 'function') window.syncPassState(passInfo)
     return passInfo
   }
+  function backupCode() {
+    openModal(`<form method="post" id="po-backup" class="space-y-3">
+      <h3 class="main-text font-extrabold">Create a backup code</h3>
+      <p class="sub-text">Use it once to reset your password without email or SMS. Creating a new code replaces the previous one.</p>
+      <label class="po-field"><span>Current password</span><input type="password" name="password" required autocomplete="current-password" maxlength="128"></label>
+      <p role="alert" class="po-auth-error"></p>
+      <button class="gm-brief-cta" type="submit">Create backup code</button>
+      <button class="gm-rect-btn" type="button" onclick="closeModal()">Cancel</button></form>`)
+    const form = document.getElementById('po-backup')
+    form.onsubmit = async event => {
+      event.preventDefault()
+      const submit = form.querySelector('[type=submit]')
+      submit.disabled = true
+      try {
+        const result = await call('backup-code',{password: form.elements.password.value})
+        if (!form.isConnected) return
+        openModal(`<div class="space-y-3">
+          <h3 class="main-text font-extrabold">Save your backup code</h3>
+          <p>Store it privately. You can only see it now. Valid for one use until ${new Date(result.expires).toLocaleDateString()}.</p>
+          <code id="po-backup-code" style="display:block;overflow-wrap:anywhere;user-select:all;font-size:17px">${escapeText(result.code)}</code>
+          <button type="button" class="gm-brief-cta" onclick="closeModal()">I’ve saved it</button></div>`)
+      } catch (err) {
+        form.querySelector('[role=alert]').textContent = err.status ? err.message : 'Please try again.'
+        submit.disabled = false
+      }
+    }
+  }
   function forgotPassword() {
-    let step = 1
-    let targetId = ''
+    const delivery = authCfg.emailReset || authCfg.smsReset
+    if (!delivery && !authCfg.backupRecovery) return
+    const label = authCfg.emailReset && authCfg.smsReset ? 'Email or phone number' : authCfg.emailReset ? 'Email address' : 'Phone number'
+    const hint = authCfg.emailReset ? 'you@example.com' : '9876543210'
+    let step = delivery ? 1 : 3
+    let targetId = document.querySelector('#student-auth [name=identifier]')?.value.trim() || ''
+    if (delivery && (targetId.includes('@') ? !authCfg.emailReset : !authCfg.smsReset)) targetId = ''
     function draw() {
-      openModal(`<form id="po-reset-form" class="space-y-3">
+      openModal(`<form method="post" id="po-reset-form" class="space-y-3">
         <div class="flex items-center justify-between">
           <h3 class="text-[18px] font-extrabold main-text">Reset your password</h3>
           <button type="button" class="gm-rect-btn gm-sq" onclick="closeModal()" aria-label="Close">✕</button>
         </div>
         ${step === 1
-          ? `<p class="text-[13px] sub-text leading-relaxed">Enter your registered email address or phone number. We will send a 6-digit verification code.</p>
-             <label class="po-field"><span>Email or phone number</span><input name="identifier" required maxlength="254" autocomplete="username" placeholder="9876543210 or you@example.com" value="${escapeText(targetId)}"></label>`
+          ? `<p class="text-[13px] sub-text leading-relaxed">Enter your registered ${label.toLowerCase()} to request a 6-digit code.</p>
+             <label class="po-field"><span>${label}</span><input name="identifier" required maxlength="254" autocomplete="username" placeholder="${hint}" value="${escapeText(targetId)}"></label>`
+          : step === 3 ? `<p class="sub-text">Use the private backup code you saved from Profile. If you are still signed in elsewhere, create one there using your password.</p>
+             <label class="po-field"><span>Phone number or email</span><input name="identifier" required maxlength="254" autocomplete="username" value="${escapeText(targetId)}"></label>
+             <label class="po-field"><span>Backup code</span><input name="code" required maxlength="48" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+             <label class="po-field"><span>New password</span><input name="newPassword" type="password" required minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters"></label>`
           : `<p class="text-[13px] sub-text leading-relaxed">Enter the 6-digit code sent to <strong>${escapeText(targetId)}</strong> and choose a new password.</p>
-             <label class="po-field"><span>6-digit verification code</span><input name="code" required pattern="[0-9]{6}" inputmode="numeric" maxlength="6" placeholder="123456"></label>
+             <label class="po-field"><span>6-digit verification code</span><input name="code" autocomplete="one-time-code" required pattern="[0-9]{6}" inputmode="numeric" maxlength="6" placeholder="123456"></label>
              <label class="po-field"><span>New password</span><input name="newPassword" type="password" required minlength="10" maxlength="128" autocomplete="new-password" placeholder="At least 10 characters"></label>`}
         <p role="alert" class="po-auth-error"></p>
         <div class="flex gap-2">
           ${step === 2 ? '<button type="button" class="gm-rect-btn" data-reset-back>← Back</button>' : ''}
           <button type="submit" class="gm-brief-cta flex-1">${step === 1 ? 'Send reset code →' : 'Update password →'}</button>
         </div>
+        ${delivery && authCfg.backupRecovery && step !== 2 ? `<button type="button" class="gm-rect-btn" data-recovery-toggle>${step === 1 ? 'Use a backup code' : 'Request a reset code'}</button>` : ''}
       </form>`)
       const rf = document.getElementById('po-reset-form')
       if (!rf) return
       const errEl = rf.querySelector('[role="alert"]')
       rf.querySelector('[data-reset-back]')?.addEventListener('click', () => { step = 1; draw() })
+      rf.querySelector('[data-recovery-toggle]')?.addEventListener('click', () => {
+        targetId = rf.elements.identifier.value.trim()
+        step = step === 1 ? 3 : 1
+        draw()
+      })
       rf.onsubmit = async (e) => {
         e.preventDefault()
         const submitBtn = rf.querySelector('button[type="submit"]')
@@ -684,16 +737,19 @@ const student = (() => {
           if (step === 1) {
             targetId = rf.elements.identifier.value.trim()
             const res = await call('forgot-password', { identifier: targetId })
+            if (!rf.isConnected) return
             step = 2
             draw()
             const nextErr = document.querySelector('#po-reset-form [role="alert"]')
             if (nextErr) nextErr.textContent = res.message || 'Reset code sent.'
           } else {
+            if (step === 3) targetId = rf.elements.identifier.value.trim()
             const res = await call('reset-password', {
               identifier: targetId,
               code: rf.elements.code.value.trim(),
               newPassword: rf.elements.newPassword.value,
             })
+            if (!rf.isConnected) return
             openModal(`<div class="space-y-3">
               <h3 class="text-[18px] font-extrabold main-text">Password updated</h3>
               <p class="text-[13.5px] sub-text">${escapeText(res.message || 'Your password has been updated. Please sign in with your new password.')}</p>
@@ -723,6 +779,8 @@ const student = (() => {
     form,
     renderAuth,
     logout,
+    logoutOthers,
+    backupCode,
     apply,
     restore,
     scoped,

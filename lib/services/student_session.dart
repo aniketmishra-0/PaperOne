@@ -5,6 +5,7 @@ import 'api_service.dart';
 class StudentSession {
   final String id, email, name, server, token;
   final String? phone;
+  final String authProvider;
   const StudentSession({
     required this.id,
     required this.email,
@@ -12,6 +13,7 @@ class StudentSession {
     required this.server,
     required this.token,
     this.phone,
+    this.authProvider = 'password',
   });
   static const _vault = FlutterSecureStorage();
   static const _key = 'paperone.student.session.v1';
@@ -26,6 +28,7 @@ class StudentSession {
         name: data['name'],
         server: data['server'],
         token: data['token'],
+        authProvider: data['authProvider']?.toString() ?? 'password',
         phone: data['phone']?.toString(),
       );
     } catch (_) {
@@ -41,6 +44,7 @@ class StudentSession {
       'name': name,
       'server': server,
       'token': token,
+      'authProvider': authProvider,
       if (phone != null && phone!.isNotEmpty) 'phone': phone,
     }),
   );
@@ -81,6 +85,7 @@ class StudentSession {
       name: user['name'],
       server: server,
       token: data['token'],
+      authProvider: user['authProvider']?.toString() ?? 'password',
       phone: user['phone']?.toString(),
     );
   }

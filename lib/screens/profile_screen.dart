@@ -97,7 +97,7 @@ class ProfileScreen extends StatelessWidget {
                 ).textTheme.headlineMedium?.copyWith(fontSize: 21),
               ),
               const SizedBox(height: 2),
-              Text(app.userEmail, style: Theme.of(context).textTheme.bodySmall),
+              Text(app.userEmail.endsWith('@phone.paperone.local') ? app.session?.phone ?? 'Phone account' : app.userEmail, style: Theme.of(context).textTheme.bodySmall),
               if(app.session!=null)
                 TextButton.icon(
                   icon:const Icon(Icons.sync_rounded,size:17),
@@ -619,6 +619,34 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 24),
 
+        if (app.session?.authProvider == 'password')
+          TextButton.icon(
+            icon: Icon(Icons.key_rounded, color: p.textPrimary),
+            label: Text('Create backup code', style: TextStyle(color:p.textPrimary)),
+            onPressed: () => _createBackupCode(context, app),
+          ),
+        if (app.session != null) ...[
+          TextButton.icon(
+            icon: Icon(Icons.devices_rounded, color:p.textPrimary),
+            label: Text('Sign out other devices',style:TextStyle(color:p.textPrimary)),
+            onPressed: () async {
+              final confirmed = await showDialog<bool>(context: context, builder: (dialog) =>
+                AlertDialog(title: const Text('Sign out other devices?'),
+                  content: const Text('Keep this device signed in. Other phones and browsers will need to sign in again.'),
+                  actions: [
+                    TextButton(onPressed:()=>Navigator.pop(dialog,false),child: const Text('Cancel')),
+                    TextButton(onPressed:()=>Navigator.pop(dialog,true),child: const Text('Sign out others')),
+                  ],
+                ));
+              if (confirmed != true || !context.mounted) return;
+              final result = await app.session!.request('logout-others',{});
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content:Text(result.status==200 ? 'Other devices signed out.' : 'Could not sign out other devices. Try again.')));
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         SoftTap(
           borderRadius: 99,
           elevation: 0.65,
@@ -1176,4 +1204,66 @@ Future<void> _rankAccount(BuildContext context, AppState app) async {
       ),
     ),
   );
+}
+
+
+Future<void> _createBackupCode(BuildContext context, AppState app) async {
+  final session = app.session;
+  if (session == null) return;
+  final password = TextEditingController();
+  String? code, error;
+  bool busy = false;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialog) => StatefulBuilder(
+      builder: (ctx, refresh) => AlertDialog(
+        title: Text(code == null ? 'Create a backup code' : 'Save your backup code'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(code == null
+                ? 'Use it once to reset your password without email or SMS. This replaces any previous code.'
+                : 'Store it privately. It is shown only once and expires in one year.'),
+            const SizedBox(height: 14),
+            if (code == null)
+              TextField(
+                controller: password, obscureText: true, enabled: !busy,
+                decoration: const InputDecoration(labelText: 'Current password'),
+              )
+            else
+              SelectableText(code!, style: const TextStyle(fontFamily: 'monospace', fontSize: 17)),
+            if (error != null) Text(error!),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => Navigator.pop(dialog),
+            child: Text(code == null ? 'Cancel' : 'I’ve saved it'),
+          ),
+          if (code == null)
+            TextButton(
+              onPressed: busy ? null : () async {
+                refresh(() { busy = true; error = null; });
+                final result = await session.request('backup-code',{'password':password.text});
+                if (!ctx.mounted) return;
+                password.clear();
+                refresh(() {
+                  busy = false;
+                  if (result.status == 200 && result.data?['code'] is String) {
+                    code = result.data!['code'] as String;
+                  } else {
+                    error = result.error ?? 'Please try again.';
+                  }
+                });
+              },
+              child: Text(busy ? 'Please wait…' : 'Create code'),
+            ),
+        ],
+      ),
+    ),
+  );
+  password.dispose();
 }

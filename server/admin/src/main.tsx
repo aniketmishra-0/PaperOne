@@ -154,10 +154,11 @@ function Login({ start }: { start: (s: Session) => void }) {
     fetch('/api/admin/auth-config', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: AdminAuthConfig | null) => {
-        if (active) setCfg(d || { googleEnabled: false, googleClientId: null, googleOnly: false, pinEnabled: true })
+        if (typeof d?.pinEnabled !== 'boolean') throw Error('Unavailable')
+        if (active) setCfg(d)
       })
       .catch(() => {
-        if (active) setCfg({ googleEnabled: false, googleClientId: null, googleOnly: false, pinEnabled: true })
+        if (active) setError('Could not load sign-in options. Check your connection and reload.')
       })
     return () => { active = false }
   }, [])
@@ -206,7 +207,7 @@ function Login({ start }: { start: (s: Session) => void }) {
     return () => { active = false }
   }, [cfg, start])
 
-  const pinAllowed = cfg ? cfg.pinEnabled : true
+  const pinAllowed = cfg?.pinEnabled === true
   const googleOnly = Boolean(cfg?.googleOnly)
   const googleEnabled = Boolean(cfg?.googleEnabled)
 
@@ -233,27 +234,18 @@ function Login({ start }: { start: (s: Session) => void }) {
         <div className="stack !gap-6 px-3 py-9 sm:px-10 self-center">
           <Brand />
           <div>
-            <h1 className="mb-2">{googleOnly ? 'Admin Sign in' : 'Welcome back'}</h1>
+            <h1 className="mb-2">Sign in to PaperAdmin</h1>
             <p>
-              {googleOnly
-                ? 'Sign in using your authorized Google Gmail account.'
-                : 'Sign in with Google Gmail to manage PaperOne.'}
+              {!cfg ? (error ? '' : 'Checking sign-in options…') : googleOnly
+                ? 'Use your authorized Google account.'
+                : googleEnabled ? 'Use your Google account or admin password.'
+                : 'Use your admin password to manage PaperOne.'}
             </p>
           </div>
-
-          {googleEnabled ? (
+          {googleEnabled && (
             <div className="space-y-3">
               <div ref={gsiRef} className="min-h-[44px] flex items-center" />
-              {loading && (
-                <p className="rowline text-xs">
-                  <Spinner /> Verifying Google account…
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="rounded-xl border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
-              <strong className="text-foreground block mb-1">Google-only admin login ready</strong>
-              Add <code>GOOGLE_AUTH_CLIENT_ID</code> and <code>ADMIN_GOOGLE_EMAILS</code> in Space settings to switch PaperAdmin to Google-only sign-in. Until then, your admin password remains active so you are never locked out.
+              {loading && !showPin && <p className="rowline text-xs"><Spinner /> Verifying Google account…</p>}
             </div>
           )}
 
@@ -263,13 +255,14 @@ function Login({ start }: { start: (s: Session) => void }) {
             </p>
           )}
 
+          {!cfg && error && <Button variant="outline" onClick={() => location.reload()}>Retry</Button>}
           {pinAllowed && googleEnabled && !showPin && (
             <button
               type="button"
               onClick={() => setShowPin(true)}
               className="text-xs text-muted-foreground underline underline-offset-2 text-left"
             >
-              Use temporary admin password fallback
+              Use admin password
             </button>
           )}
 

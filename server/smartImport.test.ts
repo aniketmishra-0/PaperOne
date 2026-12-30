@@ -1,3 +1,4 @@
+import './testSetup'
 import { expect, test } from 'bun:test'
 import {
   isSafeLatex,

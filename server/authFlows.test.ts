@@ -1,12 +1,6 @@
+import './testSetup'
 import { test, expect } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-
-const dir = mkdtempSync(join(tmpdir(), 'paperone-auth-'))
-process.env.DB_PATH = join(dir, 'auth.sqlite')
-process.env.ADMIN_PIN = 'test-admin-secret-pin-123456'
-
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 const { default: server } = await import('./src/index')
 const { normalizePhone } = await import('./src/authConfig')
 const { db } = await import('./src/database')
@@ -121,6 +115,7 @@ test('forgot-password & reset-password hash code, revoke old sessions, and block
 
   let sentCode = ''
   const origFetch = globalThis.fetch
+  process.env.AUTH_EMAIL_FROM = 'account@paperone.test'
   process.env.RESEND_API_KEY = 're_test_key'
   globalThis.fetch = (async (url, init) => {
     if (String(url).includes('api.resend.com')) {
@@ -214,6 +209,7 @@ test('forgot-password & reset-password hash code, revoke old sessions, and block
     expect(newLogin.status).toBe(200)
   } finally {
     globalThis.fetch = origFetch
+    delete process.env.AUTH_EMAIL_FROM
     delete process.env.RESEND_API_KEY
   }
 })
@@ -223,7 +219,7 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
   process.env.GOOGLE_AUTH_CLIENT_ID = clientId
   process.env.ADMIN_GOOGLE_EMAILS = 'owner@paperone.app'
   const origFetch = globalThis.fetch
-  const fakeToken = 'x'.repeat(60)
+  const keys = await generateKeyPair('RS256')
   const fakePayload: Record<string, Record<string, unknown>> = {
     'valid-student': {
       iss: 'https://accounts.google.com',
@@ -239,7 +235,7 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
       aud: clientId,
       exp: String(Math.floor(Date.now() / 1000) + 3600),
       email_verified: 'true',
-      email: 'owner@paperone.app',
+      email: 'owner@paperone.app', hd: 'paperone.app',
       sub: 'gsub-admin-1',
       name: 'PaperOne Owner',
     },
@@ -248,19 +244,20 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
       aud: 'evil-client.apps.googleusercontent.com',
       exp: String(Math.floor(Date.now() / 1000) + 3600),
       email_verified: 'true',
-      email: 'owner@paperone.app',
+      email: 'owner@paperone.app', hd: 'paperone.app',
       sub: 'gsub-evil',
       name: 'Evil',
     },
   }
+  const jwk = { ...await exportJWK(keys.publicKey), kid:'fixture', alg:'RS256' }
+  async function signed(key: string) {
+    const payload = fakePayload[key]
+    return new SignJWT({...payload, exp:Number(payload.exp)})
+      .setProtectedHeader({alg:'RS256', kid:'fixture'}).sign(keys.privateKey)
+  }
   globalThis.fetch = (async (url, init) => {
-    const s = String(url)
-    if (s.includes('oauth2.googleapis.com/tokeninfo')) {
-      const tok = new URL(s).searchParams.get('id_token') || ''
-      const key = tok.startsWith(fakeToken) ? tok.slice(fakeToken.length) : ''
-      if (fakePayload[key]) return Response.json(fakePayload[key])
-      return new Response('invalid', { status: 400 })
-    }
+    if (String(url) === 'https://www.googleapis.com/oauth2/v3/certs')
+      return Response.json({keys:[jwk]})
     return origFetch(url, init)
   }) as typeof fetch
 
@@ -270,7 +267,7 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
       new Request('http://localhost/api/student/google', {
         method: 'POST',
         headers: mobHeaders,
-        body: JSON.stringify({ idToken: fakeToken + 'valid-student', exam: 'ssc' }),
+        body: JSON.stringify({ idToken: await signed('valid-student'), exam: 'ssc' }),
       }),
     )
     expect(gStudent.status).toBe(200)
@@ -282,7 +279,7 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
       new Request('http://localhost/api/student/google', {
         method: 'POST',
         headers: mobHeaders,
-        body: JSON.stringify({ idToken: fakeToken + 'bad-aud' }),
+        body: JSON.stringify({ idToken: await signed('bad-aud') }),
       }),
     )
     expect(gBadAud.status).toBe(401)
@@ -310,7 +307,7 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
       new Request('http://localhost/api/admin/google-login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ idToken: fakeToken + 'valid-student' }),
+        body: JSON.stringify({ idToken: await signed('valid-student') }),
       }),
     )
     expect(nonAdmin.status).toBe(403)
@@ -320,7 +317,7 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
       new Request('http://localhost/api/admin/google-login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ idToken: fakeToken + 'valid-admin' }),
+        body: JSON.stringify({ idToken: await signed('valid-admin') }),
       }),
     )
     expect(adminLogin.status).toBe(200)
@@ -359,5 +356,112 @@ test('Google Sign-In works for students and enforces strict allowlist Google-onl
     globalThis.fetch = origFetch
     delete process.env.GOOGLE_AUTH_CLIENT_ID
     delete process.env.ADMIN_GOOGLE_EMAILS
+  }
+})
+
+async function studentCall(path:string, body: Record<string,unknown>, token?:string){
+  return server.fetch(new Request('http://localhost/api/student/'+path,{
+    method:'POST', headers:{...mobHeaders,...(token?{authorization:'Bearer '+token}:{})},
+    body:JSON.stringify(body),
+  }))
+}
+
+test('Backup code is password protected, replaceable, single-use and revokes mobile and web access',async()=>{
+  const email='recovery@example.test', password=crypto.randomUUID()
+  const reg=await studentCall('register',{email,password,name:'Test Student'})
+  const {token}=await reg.json() as {token:string}
+  const other=await studentCall('login',{email,password})
+  const second=(await other.json() as {token:string}).token
+  expect((await studentCall('logout-others',{},token)).status).toBe(200)
+  expect((await studentCall('sync',{},second)).status).toBe(401)
+  expect((await studentCall('sync',{},token)).status).toBe(200)
+  expect((await studentCall('backup-code',{password})).status).toBe(401)
+  expect((await studentCall('backup-code',{password:'old password'},token)).status).toBe(403)
+  async function issue(){
+    const response=await studentCall('backup-code',{password},token)
+    expect(response.status).toBe(200)
+    const data=await response.json() as {code:string}
+    expect(data.code).toMatch(/^([0-9a-f]{4}-){7}[0-9a-f]{4}$/)
+    return data.code
+  }
+  const first=await issue(), code=await issue()
+  const stored=await db.query("SELECT * FROM password_resets WHERE channel='backup'").all()
+  expect(JSON.stringify(stored)).not.toContain(code.replaceAll('-',''))
+  const newPassword=crypto.randomUUID()
+  const reset=(value:string)=>studentCall('reset-password',{identifier:email,newPassword,code:value})
+  expect((await reset(first)).status).toBe(401)
+  expect((await reset(code.toUpperCase())).status).toBe(200)
+  expect((await reset(code)).status).toBe(400)
+  expect((await studentCall('sync',{},token)).status).toBe(401)
+  expect((await studentCall('login',{email,password:newPassword})).status).toBe(200)
+})
+
+test('Free mode keeps SMS disabled even when provider keys are present', async()=>{
+  const {publicStudentAuthConfig,normalizeEmail}=await import('./src/authConfig')
+  process.env.FAST2SMS_API_KEY='test-no-network'
+  try {
+    expect(publicStudentAuthConfig()).toMatchObject({smsReset:false,phoneOtp:false,backupRecovery:true})
+    expect((await studentCall('otp/send',{phone:'9876543210'})).status).toBe(503)
+    expect((await studentCall('otp/verify',{phone:'9876543210',code:'111111'})).status).toBe(503)
+    expect(normalizePhone('invalid9876543210')).toBe('')
+    expect(normalizeEmail('919876543210@phone.paperone.local')).toBe('')
+    expect((await studentCall('register',{name:'Test User',email:'test@example.org',phone:'bad',password:crypto.randomUUID()})).status).toBe(400)
+  } finally { delete process.env.FAST2SMS_API_KEY }
+})
+
+test('Brevo reset requires a sender, enforces resend cooldown and rejects a reused code',async()=>{
+  const email='brevo@paperone.test', password=crypto.randomUUID()
+  const original=globalThis.fetch
+  process.env.BREVO_API_KEY='test'
+  let sent='', sends=0
+  const {publicStudentAuthConfig}=await import('./src/authConfig')
+  try {
+    expect(publicStudentAuthConfig().emailReset).toBe(false)
+    process.env.AUTH_EMAIL_FROM='login@paperone.test'
+    expect(publicStudentAuthConfig().emailReset).toBe(true)
+    expect((await studentCall('register',{email,password,name:'Student'})).status).toBe(200)
+    globalThis.fetch=(async (url,options)=>{
+      expect(String(url)).toBe('https://api.brevo.com/v3/smtp/email')
+      const body=JSON.parse(String(options?.body))
+      expect(body.to[0].email).toBe(email)
+      sent=body.textContent.match(/\b\d{6}\b/)[0]
+      sends++
+      return Response.json({messageId:'fixture'})
+    }) as typeof fetch
+    expect((await studentCall('forgot-password',{email})).status).toBe(200)
+    expect((await studentCall('forgot-password',{email})).status).toBe(429)
+    expect(sends).toBe(1)
+    const redeem=()=>studentCall('reset-password',{email,code:sent,newPassword:crypto.randomUUID()})
+    const results=await Promise.all([redeem(),redeem()])
+    expect(results.map(r=>r.status).sort()).toEqual([200,400])
+  }finally{
+    globalThis.fetch=original
+    delete process.env.BREVO_API_KEY
+    delete process.env.AUTH_EMAIL_FROM
+  }
+})
+
+test('An in-flight password login cannot create a session after a reset', async () => {
+  const email = 'during-reset@example.test'
+  const password = crypto.randomUUID()
+  const reg = await studentCall('register', { email, password, name: 'Test Student' })
+  const { token } = await reg.json() as {token: string}
+  const recovery = await studentCall('backup-code', { password }, token)
+  const { code } = await recovery.json() as {code: string}
+  const verify = Bun.password.verify
+  let resetStatus = 0
+  try {
+    Bun.password.verify = async (...args) => {
+      const valid = await verify(...args)
+      const reset = await studentCall('reset-password', {email, code, newPassword: crypto.randomUUID()})
+      resetStatus = reset.status
+      return valid
+    }
+    const login = await studentCall('login', {email, password})
+    expect(resetStatus).toBe(200)
+    expect(login.status).toBe(401)
+    expect((await studentCall('sync', {}, token)).status).toBe(401)
+  } finally {
+    Bun.password.verify = verify
   }
 })

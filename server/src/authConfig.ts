@@ -1,3 +1,4 @@
+import { createRemoteJWKSet, jwtVerify, customFetch } from 'jose'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { db } from './database'
 
@@ -29,7 +30,7 @@ export function safeEqualHex(a: string, b: string): boolean {
 export function normalizeEmail(raw: unknown): string {
   if (typeof raw !== 'string') return ''
   const email = raw.trim().toLowerCase()
-  if (email.length > 254 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) return ''
+  if (email.endsWith('@phone.paperone.local') || email.length > 254 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) return ''
   return email
 }
 
@@ -40,15 +41,11 @@ export function normalizeEmail(raw: unknown): string {
 export function normalizePhone(raw: unknown): string {
   if (typeof raw !== 'string') return ''
   const cleaned = raw.trim().replace(/[\s\-().]/g, '')
-  if (!cleaned) return ''
+  if (/^\+91[6-9]\d{9}$/.test(cleaned)) return cleaned
+  if (cleaned.startsWith('+91')) return ''
   if (/^\+[1-9]\d{6,14}$/.test(cleaned)) return cleaned
-  const digits = cleaned.replace(/[^\d]/g, '')
-  if (digits.length === 10 && /^[6-9]/.test(digits)) return '+91' + digits
-  if (digits.length === 11 && digits.startsWith('0') && /^[6-9]/.test(digits.slice(1)))
-    return '+91' + digits.slice(1)
-  if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits.slice(2)))
-    return '+' + digits
-  if (digits.length >= 7 && digits.length <= 15 && !cleaned.includes('@')) return '+' + digits
+  const india = /^(?:0|91)?([6-9]\d{9})$/.exec(cleaned)
+  if (india) return '+91' + india[1]
   return ''
 }
 
@@ -101,6 +98,7 @@ export function resolveAdminGoogleRole(email: string): AdminRole | null {
 }
 
 export function smsProviderName(): 'msg91' | 'fast2sms' | 'twilio' | null {
+  if (process.env.AUTH_SMS_ENABLED !== '1') return null
   if (process.env.MSG91_AUTH_KEY?.trim() && process.env.MSG91_TEMPLATE_ID?.trim()) return 'msg91'
   if (process.env.FAST2SMS_API_KEY?.trim()) return 'fast2sms'
   if (
@@ -113,6 +111,7 @@ export function smsProviderName(): 'msg91' | 'fast2sms' | 'twilio' | null {
 }
 
 export function emailProviderName(): 'resend' | 'brevo' | null {
+  if (!normalizeEmail(process.env.AUTH_EMAIL_FROM)) return null
   if (process.env.RESEND_API_KEY?.trim()) return 'resend'
   if (process.env.BREVO_API_KEY?.trim()) return 'brevo'
   return null
@@ -123,10 +122,12 @@ export function publicStudentAuthConfig() {
   const iosId = (process.env.GOOGLE_IOS_CLIENT_ID || '').trim()
   return {
     phonePassword: true,
+    backupRecovery: true,
     phoneOtp: smsProviderName() !== null,
     google: Boolean(webId),
     googleClientId: webId || null,
     googleIosClientId: iosId || null,
+    googleAndroid: Boolean(webId && process.env.GOOGLE_ANDROID_CLIENT_ID?.trim()),
     emailReset: emailProviderName() !== null,
     smsReset: smsProviderName() !== null,
   }
@@ -137,7 +138,7 @@ export function publicAdminAuthConfig() {
   const { superAdmins, faculty, reviewers } = adminGoogleAllowlist()
   const hasAllowlist = superAdmins.size > 0 || faculty.size > 0 || reviewers.size > 0
   const googleEnabled = Boolean(webId && hasAllowlist)
-  const pinFallback = !googleEnabled || process.env.ADMIN_ALLOW_PIN_FALLBACK === '1'
+  const pinFallback = !googleEnabled || !superAdmins.size || process.env.ADMIN_ALLOW_PIN_FALLBACK === '1'
   return {
     googleEnabled,
     googleClientId: googleEnabled ? webId : null,
@@ -153,43 +154,26 @@ export type VerifiedGoogleIdentity = {
   picture?: string
 }
 
-/**
- * Verifies a Google ID token server-side via Google's official tokeninfo endpoint.
- * Strictly validates issuer, audience, expiry, and email_verified.
- */
-export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoogleIdentity> {
-  if (typeof idToken !== 'string' || idToken.length < 40 || idToken.length > 8192) {
-    throw new Error('Invalid Google token.')
-  }
-  const allowed = allowedGoogleClientIds()
-  if (!allowed.size) {
-    throw new Error('Google Sign-In is not configured on this server yet.')
-  }
-  const res = await fetch(
-    'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
-    { signal: AbortSignal.timeout(10000) },
-  )
-  if (!res.ok) throw new Error('Google token verification failed.')
-  const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null
-  if (!payload) throw new Error('Google token response was empty.')
-  const iss = String(payload.iss || '')
-  if (iss !== 'accounts.google.com' && iss !== 'https://accounts.google.com') {
-    throw new Error('Invalid Google token issuer.')
-  }
-  const aud = String(payload.aud || '')
-  if (!allowed.has(aud)) {
-    throw new Error('Google token audience mismatch.')
-  }
-  const exp = Number(payload.exp || 0)
-  if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) {
-    throw new Error('Google token has expired.')
-  }
+// Cache Google's public signing keys. Never put a student's ID token in a query string.
+const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'), {
+  timeoutDuration: 8000, [customFetch]: (url, init) => fetch(url, init),
+})
+export async function verifyGoogleIdToken(idToken: string, browserOnly = false): Promise<VerifiedGoogleIdentity> {
+  const audience = browserOnly ? [googleWebClientId()].filter(Boolean) : [...allowedGoogleClientIds()]
+  if (!googleWebClientId() || !audience.length || idToken.length > 8192) throw Error('Google sign-in unavailable.')
+  const { payload } = await jwtVerify(idToken, googleKeys, {
+    algorithms: ['RS256'], issuer: ['accounts.google.com', 'https://accounts.google.com'],
+    audience, requiredClaims: ['exp', 'sub', 'email', 'email_verified'],
+  }).catch(() => { throw Error('Could not verify Google sign-in. Please try again.') })
   const emailVerified = payload.email_verified === true || payload.email_verified === 'true'
   const email = normalizeEmail(payload.email)
   const sub = typeof payload.sub === 'string' ? payload.sub.trim() : ''
   if (!emailVerified || !email || !sub) {
     throw new Error('Use a verified Google email address.')
   }
+  // Third-party addresses without a Workspace claim require separate proof of ownership.
+  if (!email.endsWith('@gmail.com') && !(typeof payload.hd === 'string' && payload.hd.trim()))
+    throw Error('Use a Gmail or Google Workspace account, or sign in with a password.')
   const rawName = typeof payload.name === 'string' ? payload.name.trim() : email.split('@')[0]
   const name = rawName.replace(/[<>\x00-\x1f]/g, '').slice(0, 60) || 'Student'
   const picture = typeof payload.picture === 'string' && /^https:\/\//.test(payload.picture) ? payload.picture : undefined
@@ -219,7 +203,7 @@ export async function lookupAdminSession(token: string | undefined): Promise<{
     .get(sha256Hex(token), Date.now())) as { email: string; role: AdminRole; name: string } | null
   if (!row) return null
   // Re-check allowlist in case an admin was revoked after signing in.
-  if (resolveAdminGoogleRole(row.email) !== row.role) return null
+  if (!publicAdminAuthConfig().googleEnabled || resolveAdminGoogleRole(row.email) !== row.role) return null
   return row
 }
 
@@ -300,7 +284,7 @@ export async function sendSmsOtp(opts: {
         otp: opts.code,
       }),
     })
-    if (!res.ok) throw new Error('Could not send OTP via MSG91.')
+    if (!res.ok || (await res.json() as {type?: string}).type !== 'success') throw new Error('Could not send OTP via MSG91.')
     return { sent: true, provider: 'msg91' }
   }
 
@@ -319,7 +303,7 @@ export async function sendSmsOtp(opts: {
         numbers: local10,
       }),
     })
-    if (!res.ok) throw new Error('Could not send OTP via Fast2SMS.')
+    if (!res.ok || (await res.json() as {return?: boolean}).return !== true) throw new Error('Could not send OTP via Fast2SMS.')
     return { sent: true, provider: 'fast2sms' }
   }
 
