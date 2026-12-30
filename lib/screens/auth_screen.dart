@@ -37,17 +37,13 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     'phoneOtp': false,
     'google': false,
     'googleClientId': null,
+    'googleIosClientId': null,
   };
   bool _googleReady = false;
   bool _loadingGoogle = false;
 
   late final AnimationController _orbitCtrl;
   late final AnimationController _submitCtrl;
-
-  static const String _iosGoogleClientId = String.fromEnvironment(
-    'GOOGLE_IOS_CLIENT_ID',
-    defaultValue: '',
-  );
 
   @override
   void initState() {
@@ -118,10 +114,11 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       );
       return;
     }
-    if (Platform.isIOS && _iosGoogleClientId.isEmpty) {
+    final iosClientId = _authConfig['googleIosClientId']?.toString() ?? '';
+    if (Platform.isIOS && iosClientId.isEmpty) {
       setState(
         () => _errorText =
-            'Add GOOGLE_IOS_CLIENT_ID when building iOS to enable Google Sign-In, or use phone/email login.',
+            'Google iOS Client ID is not configured on the backend yet. Use phone/email login below.',
       );
       return;
     }
@@ -132,7 +129,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     try {
       if (!_googleReady) {
         await GoogleSignIn.instance.initialize(
-          clientId: Platform.isIOS ? _iosGoogleClientId : null,
+          clientId: Platform.isIOS ? iosClientId : null,
           serverClientId: webClientId,
         );
         _googleReady = true;

@@ -120,11 +120,13 @@ export function emailProviderName(): 'resend' | 'brevo' | null {
 
 export function publicStudentAuthConfig() {
   const webId = googleWebClientId()
+  const iosId = (process.env.GOOGLE_IOS_CLIENT_ID || '').trim()
   return {
     phonePassword: true,
     phoneOtp: smsProviderName() !== null,
     google: Boolean(webId),
     googleClientId: webId || null,
+    googleIosClientId: iosId || null,
     emailReset: emailProviderName() !== null,
     smsReset: smsProviderName() !== null,
   }
