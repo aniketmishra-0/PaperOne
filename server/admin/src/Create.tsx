@@ -27,7 +27,7 @@ import {
   History,
   Square,
 } from 'lucide-react'
-import { useStudio, Button, Pick, TextField, Field, Textarea, Toggle, Spinner, Rail } from './ui'
+import { useStudio, Button, Pick, TextField, Field, Textarea, Toggle, Spinner, Stepper } from './ui'
 import {
   detailsProblem,
   fromPublished,
@@ -52,7 +52,7 @@ import {
 import { download } from './Manage'
 import { imageData, importFiles, template, milestoneTemplate } from './import'
 
-const stages = ['1  Basic Details', '2  Questions & Upload', '3  Review']
+const stages = ['Basic details', 'Questions & upload', 'Review & publish']
 const levels = { Easy: 'Easy', Moderate: 'Moderate', Hard: 'Hard' }
 export function Create({ testId }: { testId: string }) {
   const {
@@ -367,157 +367,189 @@ export function Create({ testId }: { testId: string }) {
   }
   return (
     <div className="stack">
-      <div className="pair">
-        <Rail items={stages} active={step} select={(i) => !busy && next(i)} />
-        <div className="rowline">
-          <p className="text-xs" role="status">
-            {saved}
-          </p>
-          {scanning && <Button variant="outline" size="sm" onClick={()=>{
-            stopAfterCurrent.current=true
-            inform('Finishing current check. Remaining scans will stay as images.')
-          }}>Stop after current check</Button>}
-          <Button
-            size="sm"
-            disabled={busy}
-            variant="ghost"
-            onClick={async () => {
-              if (
-                await confirm(
-                  'Reset this draft?',
-                  'This clears the questions and details saved in this browser. Published tests stay available.',
-                  'Reset draft',
-                )
-              ) {
-                update(original ? { ...fromPublished(original), version: draft.version } : blank(exam))
-                move(0)
-                pick(0)
-                inform('')
-              }
-            }}
-          >
-            Reset draft
-          </Button>
+      <section className="surface !p-4 sm:!px-6 sm:!py-4 stack !gap-3">
+        <div className="pair">
+          <div className="flex-1 min-w-[260px]">
+            <Stepper items={stages} active={step} select={(i) => !busy && next(i)} />
+          </div>
+          <div className="rowline shrink-0">
+            <p className="text-xs" role="status">
+              {saved}
+            </p>
+            {scanning && <Button variant="outline" size="sm" onClick={()=>{
+              stopAfterCurrent.current=true
+              inform('Finishing current check. Remaining scans will stay as images.')
+            }}>Stop after current</Button>}
+            <Button
+              size="sm"
+              disabled={busy}
+              variant="ghost"
+              onClick={async () => {
+                if (
+                  await confirm(
+                    'Reset this draft?',
+                    'This clears the questions and details saved in this browser. Published tests stay available.',
+                    'Reset draft',
+                  )
+                ) {
+                  update(original ? { ...fromPublished(original), version: draft.version } : blank(exam))
+                  move(0)
+                  pick(0)
+                  inform('')
+                }
+              }}
+            >
+              Reset draft
+            </Button>
+          </div>
         </div>
-      </div>
+      </section>
       <div className="twopane">
         <fieldset disabled={busy} className="stack min-w-0">
           {step === 0 ? (
-            <section className="stack surface">
-              <div className="pair">
-                <h2>Basic details</h2>
-                {m.clonedFrom && (
-                  <span className="chip text-xs">
-                    <GitFork size={12} /> Cloned from: {m.clonedFrom}
-                  </span>
-                )}
-              </div>
-              {text('title', 'Test title *', {
-                placeholder: 'e.g. Daily Current Affairs Quiz for UPSC : 31st Dec',
-                maxLength: 200,
-              })}
-              <Field label="Student instructions / description">
-                <Textarea
-                  value={m.desc}
-                  rows={4}
-                  maxLength={2000}
-                  data-key="desc"
-                  onChange={(e) => meta({ desc: e.target.value })}
-                  placeholder="Topics, instructions and preparation tips in English or Hindi"
-                />
-              </Field>
-              <p className="-mt-3 text-xs text-right">{m.desc.length} / 2000</p>
-              <div className="duo">
-                <Pick
-                  label="Exam *"
-                  value={m.exam}
-                  options={Object.fromEntries(taxonomy.map((t) => [t.id, t.short]))}
-                  change={(exam) => meta({ exam, subExam: '', tier: '' })}
-                />
-                <Pick label="Test type *" value={m.cat} options={kinds} change={(cat) => meta({ cat })} />
-                <Pick
-                  label="Template"
-                  value={m.template || 'Standard'}
-                  options={templates}
-                  change={(template) => meta({ template })}
-                />
-                <Pick
-                  label="Mode"
-                  value={m.mode || 'ONLINE'}
-                  options={modes}
-                  change={(mode) => meta({ mode })}
-                />
-                <Pick
-                  label="Language"
-                  value={m.language || 'Bilingual'}
-                  options={languages}
-                  change={(language) => meta({ language })}
-                />
-                <Pick
-                  label="Difficulty *"
-                  value={m.level}
-                  options={levels}
-                  change={(level) => meta({ level })}
-                />
-                {text('mins', 'Duration (minutes) *', { type: 'number', min: 1, max: 720 })}
-                {text('categorySection', 'Category section', {
-                  list: 'cat-sections',
-                  placeholder: 'e.g. Current Affairs Quiz, Static Quiz',
-                  maxLength: 80,
-                })}
-                <datalist id="cat-sections">
-                  {existingSections.map((s) => (
-                    <option key={s} value={s} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="duo">
-                {text('marks', 'Default positive marks (+)', { type: 'number', min: 0.01, step: 0.25 })}
-                {text('neg', 'Default negative marks (−)', { type: 'number', min: 0, step: 0.25 })}
-              </div>
-              <details className="border-y py-4">
-                <summary>Series, syllabus, timing & access</summary>
-                <div className="stack mt-5">
-                  <div className="duo">
-                    {text('seriesTitle', 'Series name', { maxLength: 120 })}
-                    {text('displayOrder', 'Display order', { type: 'number', min: 0, step: 1 })}
+            <div className="stack">
+              <section className="stack surface">
+                <div className="pair border-b pb-3">
+                  <div>
+                    <h2>Test identity</h2>
+                    <p className="text-xs mt-0.5">Name, exam target, and student instructions.</p>
                   </div>
-                  <div className="duo">
-                    {text('subExam', 'Sub-exam', { list: 'sub-exams', maxLength: 40 })}
-                    {text('tier', 'Stage', { list: 'tiers', maxLength: 40 })}
-                    {text('yearTag', 'Year', { maxLength: 20 })}
-                    {text('shiftTag', 'Shift', { maxLength: 60 })}
-                  </div>
-                  <datalist id="sub-exams">
-                    {family?.subExams.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </datalist>
-                  <datalist id="tiers">
-                    {family?.stages.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </datalist>
-                  <Field label="Syllabus">
-                    <Textarea
-                      value={m.syllabus || ''}
-                      rows={3}
-                      maxLength={1000}
-                      onChange={(e) => meta({ syllabus: e.target.value })}
-                      placeholder="Chapters or topics covered in this test"
-                    />
-                  </Field>
-                  {text('schedule', 'Opens at (local time)', { type: 'datetime-local' })}
-                  <Toggle label="Pass Pro only" checked={m.isPro} change={(isPro) => meta({ isPro })} />
+                  {m.clonedFrom && (
+                    <span className="chip text-xs">
+                      <GitFork size={12} /> Cloned from: {m.clonedFrom}
+                    </span>
+                  )}
                 </div>
-              </details>
-              <div className="pair">
-                <p>{qs.length} questions</p>
-                <Button onClick={() => next(1)}>
-                  Save & Next: Questions <ArrowRight />
+                {text('title', 'Test title *', {
+                  placeholder: 'e.g. Milestone Test - 03 · Triangles & Heron’s Formula',
+                  maxLength: 200,
+                })}
+                <div className="duo">
+                  <Pick
+                    label="Exam *"
+                    value={m.exam}
+                    options={Object.fromEntries(taxonomy.map((t) => [t.id, t.short]))}
+                    change={(exam) => meta({ exam, subExam: '', tier: '' })}
+                  />
+                  <Pick label="Test type *" value={m.cat} options={kinds} change={(cat) => meta({ cat })} />
+                  <Pick
+                    label="Difficulty level *"
+                    value={m.level}
+                    options={levels}
+                    change={(level) => meta({ level })}
+                  />
+                  {text('categorySection', 'Category section', {
+                    list: 'cat-sections',
+                    placeholder: 'e.g. Milestone Test Series, Daily Quiz',
+                    maxLength: 80,
+                  })}
+                  <datalist id="cat-sections">
+                    {existingSections.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                </div>
+                <Field label="Student instructions / description">
+                  <Textarea
+                    value={m.desc}
+                    rows={3}
+                    maxLength={2000}
+                    data-key="desc"
+                    onChange={(e) => meta({ desc: e.target.value })}
+                    placeholder="Topics, marking instructions and tips in English or Hindi"
+                  />
+                </Field>
+                <p className="-mt-3 text-xs text-right">{m.desc.length} / 2000</p>
+              </section>
+
+              <section className="stack surface">
+                <div className="border-b pb-3">
+                  <h2>Format, language & timing</h2>
+                  <p className="text-xs mt-0.5">Configure exam pattern, language, duration, and scoring defaults.</p>
+                </div>
+                <div className="duo">
+                  <Pick
+                    label="Template / Pattern"
+                    value={m.template || 'Standard'}
+                    options={templates}
+                    change={(template) => meta({ template })}
+                  />
+                  <Pick
+                    label="Mode"
+                    value={m.mode || 'ONLINE'}
+                    options={modes}
+                    change={(mode) => meta({ mode })}
+                  />
+                  <Pick
+                    label="Language *"
+                    value={m.language || 'Bilingual'}
+                    options={languages}
+                    change={(language) => meta({ language })}
+                  />
+                  {text('mins', 'Duration (minutes) *', { type: 'number', min: 1, max: 720 })}
+                  {text('marks', 'Default positive marks (+)', { type: 'number', min: 0.01, step: 0.25 })}
+                  {text('neg', 'Default negative marks (−)', { type: 'number', min: 0, step: 0.25 })}
+                  {text('displayOrder', 'Display order', { type: 'number', min: 0, step: 1 })}
+                  {text('schedule', 'Opens at (local time)', { type: 'datetime-local' })}
+                </div>
+                <div className="rounded-xl border bg-muted/30 p-4">
+                  <Toggle
+                    label="Pass Pro only"
+                    sub="Restrict this test to paid Pass Pro students."
+                    checked={m.isPro}
+                    change={(isPro) => meta({ isPro })}
+                  />
+                </div>
+              </section>
+
+              <section className="stack surface">
+                <details>
+                  <summary className="text-sm font-semibold">Series metadata, tags & syllabus (optional)</summary>
+                  <div className="stack mt-4">
+                    <div className="duo">
+                      {text('seriesTitle', 'Series name', { maxLength: 120 })}
+                      {text('subExam', 'Sub-exam', { list: 'sub-exams', maxLength: 40 })}
+                      {text('tier', 'Stage', { list: 'tiers', maxLength: 40 })}
+                      {text('yearTag', 'Year', { maxLength: 20 })}
+                      {text('shiftTag', 'Shift', { maxLength: 60 })}
+                    </div>
+                    <datalist id="sub-exams">
+                      {family?.subExams.map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </datalist>
+                    <datalist id="tiers">
+                      {family?.stages.map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </datalist>
+                    <Field label="Syllabus">
+                      <Textarea
+                        value={m.syllabus || ''}
+                        rows={3}
+                        maxLength={1000}
+                        onChange={(e) => meta({ syllabus: e.target.value })}
+                        placeholder="Chapters or topics covered in this test"
+                      />
+                    </Field>
+                  </div>
+                </details>
+              </section>
+
+              <div className="surface !py-4 pair">
+                <Button variant="outline" onClick={() => go('library')}>
+                  <ArrowLeft size={15} /> Back to library
                 </Button>
+                <div className="rowline !gap-4">
+                  <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">
+                    {qs.length} questions · {m.mins || '—'} min · +{m.marks} / −{m.neg}
+                  </span>
+                  <Button onClick={() => next(1)}>
+                    Save & Next <ArrowRight size={15} />
+                  </Button>
+                </div>
               </div>
-            </section>
+            </div>
           ) : step === 1 ? (
             <>
               <section className="surface stack">
@@ -1351,7 +1383,7 @@ function QuestionForm({
             </Button>
             {q.ans === i && <Check size={16} />}
           </div>
-          {o && (o.includes('$') || o.includes('\\[')) && (
+          {o && /[$\\√∛∜∠△≅°⁰-⁹₀-₉→⇌πθλμΩΔ]/.test(o) && (
             <div className="mb-2 pl-12 text-sm">
               <MathText text={o} />
             </div>
@@ -1371,7 +1403,7 @@ function QuestionForm({
           <Sigma size={14} /> Insert solution formula
         </Button>
       </div>
-      {q.exp && (q.exp.includes('$') || q.exp.includes('\\[')) && (
+      {q.exp && /[$\\√∛∜∠△≅°⁰-⁹₀-₉→⇌πθλμΩΔ]/.test(q.exp) && (
         <div className="well p-3 text-sm">
           <div className="eyebrow mb-1">Solution math preview</div>
           <MathText text={q.exp} />

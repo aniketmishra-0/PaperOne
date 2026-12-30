@@ -437,8 +437,22 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
   }, [message])
   const links = (
     <>
-      <div className="px-3">
-        <Brand />
+      <div className="px-2.5 space-y-3">
+        <div className="rowline justify-between">
+          <Brand />
+          <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-white/80">
+            ADMIN
+          </span>
+        </div>
+        <div className="rounded-xl bg-white/[0.06] border border-white/10 px-3 py-2.5 flex items-center gap-2.5">
+          <span className="size-8 rounded-lg bg-white text-[#101217] font-bold text-xs grid place-items-center shrink-0">
+            {data.role.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
+          </span>
+          <div className="min-w-0 leading-tight">
+            <div className="text-[12.5px] font-semibold text-white truncate">{data.role}</div>
+            <div className="text-[11px] text-white/60 truncate">PaperOne Workspace</div>
+          </div>
+        </div>
       </div>
       <nav className="mt-5 flex-1">
         {pagesFor(data.role).map((id, i) => {
@@ -497,10 +511,29 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
             >
               <Menu />
             </Button>
-            <span className="hidden lg:flex rowline text-muted-foreground text-sm">
-              PaperOne <ChevronRight size={14} />
+            <span className="hidden lg:flex rowline text-muted-foreground text-[13px] !gap-1.5">
+              <button
+                type="button"
+                onClick={() => go('overview')}
+                className="hover:text-foreground transition-colors"
+              >
+                PaperOne
+              </button>
+              <ChevronRight size={14} />
+              {page === 'create' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => go('library')}
+                    className="hover:text-foreground transition-colors"
+                  >
+                    Test library
+                  </button>
+                  <ChevronRight size={14} />
+                </>
+              )}
             </span>
-            <b className="font-semibold text-sm">
+            <b className="font-semibold text-[13.5px]">
               {page === 'create' && initialQuery
                 ? initialQuery.startsWith('clone:')
                   ? 'Clone test'
@@ -593,7 +626,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
       {message && (
         <div
           role="status"
-          className="fixed max-w-[92vw] z-[80] bottom-6 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground p-3 pl-5 shadow-xl rounded-2xl rowline"
+          className="fixed max-w-[92vw] z-[80] bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background p-3 pl-5 shadow-xl rounded-2xl rowline"
         >
           <span>{message}</span>
           <button aria-label="Dismiss" onClick={() => notify('')}>

@@ -3,49 +3,49 @@
 @tailwind utilities;
 @layer base {
   :root {
-    --background: 210 40% 96%;
-    --foreground: 222 47% 17%;
-    --primary: 243 75% 59%;
+    --background: 220 14% 96%;
+    --foreground: 222 18% 10%;
+    --primary: 222 18% 10%;
     --primary-foreground: 0 0% 100%;
     --card: #ffffff;
-    --edge: #e2e8f0;
-    --shade: #0f172a0f;
-    --secondary: 214 32% 93%;
-    --muted: 210 40% 94%;
-    --accent: 214 32% 91%;
-    --muted-foreground: 215 16% 42%;
-    --border: 214 32% 88%;
-    --input: 214 25% 82%;
-    --destructive: 0 72% 51%;
+    --edge: #e4e7ec;
+    --shade: #0f172a0a;
+    --secondary: 220 14% 93%;
+    --muted: 220 14% 94%;
+    --accent: 220 14% 91%;
+    --muted-foreground: 220 9% 43%;
+    --border: 220 13% 89%;
+    --input: 220 12% 83%;
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
-    --sidebar-bg: #0f172a;
-    --sidebar-fg: #e2e8f0;
-    --sidebar-muted: #94a3b8;
-    --sidebar-hover: rgba(255, 255, 255, 0.08);
-    --sidebar-active: #4f46e5;
-    --fab-accent: #ff4081;
+    --sidebar-bg: #101217;
+    --sidebar-fg: #e5e7eb;
+    --sidebar-muted: #8b93a1;
+    --sidebar-hover: rgba(255, 255, 255, 0.07);
+    --sidebar-active: rgba(255, 255, 255, 0.13);
+    --fab-accent: #101217;
   }
   .dark {
     color-scheme: dark;
-    --background: 222 47% 7%;
-    --foreground: 210 40% 96%;
-    --primary: 239 84% 67%;
-    --primary-foreground: 0 0% 100%;
-    --card: #111827;
-    --edge: #1e293b;
+    --background: 224 18% 6%;
+    --foreground: 220 14% 95%;
+    --primary: 0 0% 96%;
+    --primary-foreground: 222 18% 9%;
+    --card: #13161d;
+    --edge: #232833;
     --shade: #0006;
-    --secondary: 217 33% 17%;
-    --muted: 217 33% 15%;
-    --accent: 217 33% 20%;
-    --muted-foreground: 215 20% 65%;
-    --border: 217 33% 20%;
-    --input: 217 25% 29%;
-    --sidebar-bg: #090e1a;
-    --sidebar-fg: #e2e8f0;
-    --sidebar-muted: #94a3b8;
+    --secondary: 222 14% 15%;
+    --muted: 222 14% 14%;
+    --accent: 222 14% 18%;
+    --muted-foreground: 220 9% 64%;
+    --border: 222 14% 20%;
+    --input: 222 12% 28%;
+    --sidebar-bg: #090b0f;
+    --sidebar-fg: #e5e7eb;
+    --sidebar-muted: #8b93a1;
     --sidebar-hover: rgba(255, 255, 255, 0.07);
-    --sidebar-active: #4f46e5;
-    --fab-accent: #ff4081;
+    --sidebar-active: rgba(255, 255, 255, 0.14);
+    --fab-accent: #f4f5f7;
   }
   * {
     @apply border-border;
@@ -217,36 +217,66 @@
     background: var(--sidebar-active);
     color: #ffffff;
     opacity: 1;
-    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+    box-shadow: inset 2px 0 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.25);
   }
   .admin-topbar {
     background: var(--card);
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     @apply sticky top-0 z-20 flex gap-2 justify-between items-center h-16 px-4 md:px-8 border-b;
   }
   .pill-tab {
-    @apply inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted;
+    @apply inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted;
   }
   .pill-tab[aria-pressed='true'] {
-    background: rgba(51, 65, 85, 0.12);
-    color: hsl(var(--foreground));
-    @apply font-semibold;
-  }
-  .dark .pill-tab[aria-pressed='true'] {
-    background: rgba(99, 102, 241, 0.22);
-    color: #e0e7ff;
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+    @apply font-semibold shadow-sm;
   }
   .section-pill {
     background: var(--card);
-    @apply inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap border text-foreground transition-colors cursor-pointer hover:border-primary/60;
+    @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12.5px] font-medium whitespace-nowrap border text-foreground transition-colors cursor-pointer hover:border-foreground/40;
   }
   .section-pill[aria-pressed='true'] {
-    @apply border-primary bg-primary/10 text-primary font-semibold;
+    background: hsl(var(--foreground));
+    color: hsl(var(--background));
+    border-color: hsl(var(--foreground));
+    @apply font-semibold;
+  }
+  .stepper {
+    @apply flex items-center w-full gap-2 sm:gap-3;
+  }
+  .stepper-step {
+    @apply inline-flex items-center gap-2.5 text-[13px] font-medium text-muted-foreground whitespace-nowrap shrink-0 rounded-xl px-2.5 py-1.5 transition-colors hover:text-foreground;
+  }
+  .stepper-step[aria-current='step'] {
+    @apply text-foreground font-semibold;
+  }
+  .stepper-num {
+    @apply size-7 rounded-full grid place-items-center text-xs font-bold border border-border bg-background text-muted-foreground shrink-0 transition-colors;
+  }
+  .stepper-step[aria-current='step'] .stepper-num {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+    border-color: hsl(var(--primary));
+  }
+  .stepper-step[data-done='true'] .stepper-num {
+    background: #10b981;
+    color: #ffffff;
+    border-color: #10b981;
+  }
+  .stepper-line {
+    @apply flex-1 h-px bg-border min-w-[16px];
+  }
+  .stepper-line[data-done='true'] {
+    background: #10b981;
+  }
+  .bulk-bar {
+    @apply flex items-center justify-between gap-3 flex-wrap px-4 py-2.5 border-b bg-foreground text-background text-[13px];
   }
   .fab-btn {
     background: var(--fab-accent);
     color: #ffffff;
-    box-shadow: 0 6px 18px rgba(255, 64, 129, 0.4);
+    box-shadow: 0 6px 18px rgba(16, 18, 23, 0.28);
     @apply fixed right-5 bottom-5 z-30 size-14 rounded-full grid place-items-center transition-transform hover:scale-105 active:scale-95;
   }
   .data-table {

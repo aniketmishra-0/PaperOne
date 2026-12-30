@@ -13,12 +13,17 @@ import {
   MoreVertical,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   GitFork,
   Check,
   LayoutList,
   Table2,
   Clock3,
   BookOpen,
+  RefreshCw,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react'
 import Papa from 'papaparse'
 import {
@@ -32,8 +37,9 @@ import {
   Empty,
   useStudio,
 } from './ui'
-import { type Paper, type Policy, type Exam, scheduled, count } from './api'
+import { type Paper, type Policy, type Exam, load, scheduled, count } from './api'
 import { kinds, normalizeQuestions } from './paper'
+import { MathText } from './FormulaEditor'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './components/ui/dialog'
 export function download(content: string, name: string) {
   const a = document.createElement('a')
@@ -91,63 +97,135 @@ function exportPaperCsv(t: Paper) {
   download(csv, `${safeName}-questions.csv`)
 }
 
+function exportManyPapersCsv(papers: Paper[]) {
+  const rows = papers.flatMap((t) =>
+    normalizeQuestions(t).map((q) => [
+      t.id,
+      t.title,
+      q.q,
+      q.opts[0] || '',
+      q.opts[1] || '',
+      q.opts[2] || '',
+      q.opts[3] || '',
+      q.ans >= 0 ? 'ABCDEF'[q.ans] : '',
+      q.subj || 'General',
+      q.exp || '',
+      q.chapter || '',
+      q.difficulty || t.level || '',
+      q.marks ?? '',
+      q.negativeMarks ?? '',
+      q.textHi || '',
+      q.optionsHi?.[0] || '',
+      q.optionsHi?.[1] || '',
+      q.optionsHi?.[2] || '',
+      q.optionsHi?.[3] || '',
+    ]),
+  )
+  const csv = Papa.unparse(
+    {
+      fields: [
+        'test_id',
+        'test_title',
+        'question',
+        'option_a',
+        'option_b',
+        'option_c',
+        'option_d',
+        'answer',
+        'subject',
+        'explanation',
+        'chapter',
+        'difficulty',
+        'marks',
+        'negative_marks',
+        'question_hi',
+        'a_hi',
+        'b_hi',
+        'c_hi',
+        'd_hi',
+      ],
+      data: rows,
+    },
+    { escapeFormulae: true },
+  )
+  download(csv, `paperone-${papers.length}-tests-questions.csv`)
+}
+
 function PreviewModal({ test: t, close, edit, clone }: { test: Paper; close: () => void; edit: () => void; clone: () => void }) {
   const qs = useMemo(() => normalizeQuestions(t), [t])
+  const hasHindi = useMemo(() => qs.some((q) => q.textHi || q.optionsHi?.some(Boolean)), [qs])
+  const [lang, setLang] = useState<'en' | 'hi' | 'bi'>(() => (hasHindi ? 'bi' : 'en'))
+  const [showScans, setShowScans] = useState<Record<number, boolean>>({})
   const totalMarks = t.totalMarks ?? t.marks ?? qs.reduce((sum, q) => sum + Number(q.marks ?? 0), 0)
   const duration = t.durationMinutes ?? t.mins ?? 0
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-w-[min(96vw,880px)] rounded-3xl sm:rounded-3xl max-h-[90dvh] overflow-y-auto p-6">
-        <div className="pr-8 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="chip uppercase">{t.exam}</span>
-            <span className="chip">{kinds[t.cat] || t.cat}</span>
-            {t.template && t.template !== 'Standard' && <span className="chip">{t.template}</span>}
-            {t.mode && <span className="chip">{t.mode}</span>}
-            <span className="chip">{t.isPro ? 'Pass Pro' : 'Free'}</span>
+      <DialogContent className="max-w-[min(96vw,920px)] rounded-3xl sm:rounded-3xl max-h-[92dvh] overflow-y-auto p-6">
+        <div className="pr-8 flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="chip uppercase">{t.exam}</span>
+              <span className="chip">{kinds[t.cat] || t.cat}</span>
+              {t.template && t.template !== 'Standard' && <span className="chip">{t.template}</span>}
+              {t.mode && <span className="chip">{t.mode}</span>}
+              <span className="chip">{t.isPro ? 'Pass Pro' : 'Free'}</span>
+            </div>
+            <DialogTitle className="text-xl leading-snug">{t.title}</DialogTitle>
+            <DialogDescription>
+              Test ID: <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{t.id}</code>
+              {t.clonedFrom ? ` · Cloned from ${t.clonedFrom}` : ''}
+            </DialogDescription>
           </div>
-          <DialogTitle className="text-xl">{t.title}</DialogTitle>
-          <DialogDescription>
-            Test ID: <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{t.id}</code>
-            {t.clonedFrom ? ` · Cloned from ${t.clonedFrom}` : ''}
-          </DialogDescription>
+          {hasHindi && (
+            <select
+              aria-label="Preview language"
+              className="!w-auto !h-9 text-xs"
+              value={lang}
+              onChange={(e) => setLang(e.target.value as 'en' | 'hi' | 'bi')}
+            >
+              <option value="bi">Bilingual (EN + HI)</option>
+              <option value="en">English</option>
+              <option value="hi">Hindi</option>
+            </select>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
+        <div className="rounded-2xl border overflow-hidden my-4 bg-border grid grid-cols-2 sm:grid-cols-4 gap-px">
           {[
-            ['Questions', String(qs.length)],
+            ['Exam / Program', t.exam.toUpperCase()],
+            ['Category / Section', t.categorySection || t.seriesTitle || 'Other Tests'],
             ['Duration', `${duration} min`],
-            ['Total Marks', String(totalMarks)],
+            ['Total Marks', `${totalMarks} (${qs.length} Qs)`],
             ['Difficulty', t.level || t.difficulty || 'Moderate'],
             ['Language', t.language || 'Bilingual'],
-            ['Section', t.categorySection || t.seriesTitle || 'Other Tests'],
             ['Created', t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '—'],
             ['Updated', t.updatedAt ? new Date(t.updatedAt).toLocaleDateString() : '—'],
           ].map(([k, v]) => (
-            <div key={k} className="rounded-xl border bg-muted/30 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">{k}</div>
-              <div className="font-semibold text-sm mt-0.5 truncate" title={v}>{v}</div>
+            <div key={k} className="p-3 bg-[var(--card)]">
+              <div className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-medium">{k}</div>
+              <div className="font-semibold text-[13px] mt-0.5 truncate" title={v}>{v}</div>
             </div>
           ))}
         </div>
 
-        <div className="space-y-3 border-t pt-4">
-          <div>
-            <h3 className="text-sm font-semibold mb-1">General Instructions</h3>
-            <p className="text-sm">
-              Test contains {qs.length} question{qs.length === 1 ? '' : 's'}. Time given: {duration} minutes. Total Marks: {totalMarks}.
+        <div className="space-y-2.5 border-t pt-4">
+          <div className="rounded-xl bg-muted/35 border px-4 py-3 text-sm space-y-1">
+            <div className="font-semibold text-foreground text-[13px]">General Instructions</div>
+            <p className="text-[13px]">
+              Test contains <strong>{qs.length}</strong> question{qs.length === 1 ? '' : 's'}. Time given:{' '}
+              <strong>{duration} minutes</strong>. Total Marks: <strong>{totalMarks}</strong>.
             </p>
           </div>
           {(t.description || t.desc) && (
             <div>
-              <h3 className="text-sm font-semibold mb-1">Test Instructions / Description</h3>
-              <p className="text-sm whitespace-pre-wrap">{t.description ?? t.desc}</p>
+              <h3 className="text-[13px] font-semibold mb-1">Test Instructions</h3>
+              <p className="text-[13px] whitespace-pre-wrap">{t.description ?? t.desc}</p>
             </div>
           )}
           {t.syllabus && (
             <div>
-              <h3 className="text-sm font-semibold mb-1">Syllabus</h3>
-              <p className="text-sm whitespace-pre-wrap">{t.syllabus}</p>
+              <h3 className="text-[13px] font-semibold mb-1">Syllabus</h3>
+              <p className="text-[13px] whitespace-pre-wrap">{t.syllabus}</p>
             </div>
           )}
         </div>
@@ -157,7 +235,7 @@ function PreviewModal({ test: t, close, edit, clone }: { test: Paper; close: () 
             <h3 className="text-sm font-semibold flex items-center gap-2">
               <BookOpen size={15} /> Questions ({qs.length})
             </h3>
-            <div className="rowline !gap-2">
+            <div className="rowline !gap-2 flex-wrap">
               <Button size="sm" variant="outline" onClick={() => exportPaperCsv(t)}>
                 <FileDown size={14} /> Download CSV
               </Button>
@@ -173,53 +251,125 @@ function PreviewModal({ test: t, close, edit, clone }: { test: Paper; close: () 
           {!qs.length ? (
             <Empty title="No questions added yet" />
           ) : (
-            <div className="space-y-3">
-              {qs.map((q, i) => (
-                <article key={i} className="rounded-xl border p-4 space-y-2.5 bg-[var(--card)]">
-                  <div className="pair">
-                    <div className="rowline !gap-2 flex-wrap">
-                      <span className="chip font-semibold">Q{i + 1}</span>
-                      <span className="chip">{q.subj || 'General'}</span>
-                      {q.difficulty && <span className="chip">{q.difficulty}</span>}
+            <div className="space-y-3.5">
+              {qs.map((q, i) => {
+                const showEn = lang === 'en' || lang === 'bi' || !q.textHi
+                const showHi = (lang === 'hi' || lang === 'bi') && !!q.textHi
+                const hasScan = Boolean(q.sourceImage || q.sourceSolution)
+                const scanOpen = !!showScans[i]
+                return (
+                  <article key={i} className="rounded-2xl border p-4 sm:p-5 space-y-3 bg-[var(--card)]">
+                    <div className="pair">
+                      <div className="rowline !gap-1.5 flex-wrap">
+                        <span className="size-7 rounded-lg bg-foreground text-background font-bold text-xs grid place-items-center">
+                          {i + 1}
+                        </span>
+                        <span className="chip">{q.subj || 'General'}</span>
+                        {q.difficulty && <span className="chip">{q.difficulty}</span>}
+                      </div>
+                      <div className="rowline !gap-2">
+                        {hasScan && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setShowScans((s) => ({ ...s, [i]: !s[i] }))}
+                          >
+                            <ImageIcon size={13} /> {scanOpen ? 'Hide scan' : 'Original scan'}
+                          </Button>
+                        )}
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          +{q.marks ?? '—'} / −{q.negativeMarks ?? '—'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      +{q.marks ?? '—'} / −{q.negativeMarks ?? '—'} marks
-                    </div>
-                  </div>
-                  {q.q && <p className="text-foreground text-sm font-medium whitespace-pre-wrap">{q.q}</p>}
-                  {q.textHi && <p className="text-sm whitespace-pre-wrap">{q.textHi}</p>}
-                  {q.img && <img src={q.img} alt={`Question ${i + 1}`} className="max-h-52 rounded-lg border object-contain" />}
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    {q.opts.map((opt, oi) => {
-                      const correct = oi === q.ans
-                      return (
-                        <div
-                          key={oi}
-                          className={
-                            'rounded-lg border px-3 py-2 text-sm flex items-start gap-2 ' +
-                            (correct ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium' : 'bg-muted/20')
-                          }
-                        >
-                          <span className="font-semibold shrink-0">{'ABCDEF'[oi]}.</span>
-                          <span className="flex-1 min-w-0">
-                            {opt || (q.optImgs[oi] ? `Option ${'ABCDEF'[oi]} image` : '—')}
-                            {q.optionsHi?.[oi] && <span className="block text-xs opacity-80">{q.optionsHi[oi]}</span>}
-                            {q.optImgs[oi] && <img src={q.optImgs[oi]!} alt={`Option ${'ABCDEF'[oi]}`} className="max-h-24 mt-1 rounded border object-contain" />}
-                          </span>
-                          {correct && <Check size={15} className="shrink-0 mt-0.5" />}
+
+                    <div className="rounded-xl bg-muted/25 border p-3.5 space-y-2">
+                      {showEn && q.q && (
+                        <div className="text-foreground text-[14px] font-medium whitespace-pre-wrap leading-relaxed">
+                          <MathText text={q.q} />
                         </div>
-                      )
-                    })}
-                  </div>
-                  {(q.exp || q.expImg) && (
-                    <div className="rounded-lg bg-muted/40 p-3 text-xs space-y-1.5">
-                      <div className="font-semibold text-foreground">Solution</div>
-                      {q.exp && <p className="whitespace-pre-wrap">{q.exp}</p>}
-                      {q.expImg && <img src={q.expImg} alt={`Solution ${i + 1}`} className="max-h-40 rounded border object-contain" />}
+                      )}
+                      {showHi && q.textHi && (
+                        <div className="text-foreground text-[14px] whitespace-pre-wrap leading-relaxed">
+                          <MathText text={q.textHi} />
+                        </div>
+                      )}
+                      {q.img && <img src={q.img} alt={`Question ${i + 1}`} className="max-h-56 rounded-lg border bg-white object-contain" />}
                     </div>
-                  )}
-                </article>
-              ))}
+
+                    {scanOpen && (
+                      <div className="grid sm:grid-cols-2 gap-3 rounded-xl border border-dashed p-3 bg-muted/20">
+                        {q.sourceImage && (
+                          <div>
+                            <div className="eyebrow mb-1.5">Original question scan</div>
+                            <img src={q.sourceImage} alt={`Original question ${i + 1}`} className="max-h-64 w-full rounded-lg border bg-white object-contain" />
+                          </div>
+                        )}
+                        {q.sourceSolution && (
+                          <div>
+                            <div className="eyebrow mb-1.5">Original solution scan</div>
+                            <img src={q.sourceSolution} alt={`Original solution ${i + 1}`} className="max-h-64 w-full rounded-lg border bg-white object-contain" />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid gap-2">
+                      {q.opts.map((opt, oi) => {
+                        const correct = oi === q.ans
+                        const hiOpt = q.optionsHi?.[oi]
+                        return (
+                          <div
+                            key={oi}
+                            className={
+                              'rounded-xl border px-3.5 py-2.5 text-[13.5px] flex items-start gap-2.5 transition-colors ' +
+                              (correct
+                                ? 'border-emerald-500/70 bg-emerald-500/12 text-emerald-900 dark:text-emerald-200 font-medium'
+                                : 'bg-background/60')
+                            }
+                          >
+                            <span
+                              className={
+                                'size-6 rounded-md text-xs font-bold grid place-items-center shrink-0 ' +
+                                (correct
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-muted text-foreground')
+                              }
+                            >
+                              {'ABCDEF'[oi]}
+                            </span>
+                            <span className="flex-1 min-w-0 leading-relaxed">
+                              {(showEn || !hiOpt) && opt && <MathText text={opt} />}
+                              {!opt && !hiOpt && q.optImgs[oi] ? `Option ${'ABCDEF'[oi]} image` : null}
+                              {(lang === 'hi' || lang === 'bi') && hiOpt && (
+                                <span className="block text-[13px] opacity-90 mt-0.5">
+                                  <MathText text={hiOpt} />
+                                </span>
+                              )}
+                              {q.optImgs[oi] && (
+                                <img src={q.optImgs[oi]!} alt={`Option ${'ABCDEF'[oi]}`} className="max-h-24 mt-1.5 rounded border bg-white object-contain" />
+                              )}
+                            </span>
+                            {correct && <Check size={16} className="shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />}
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    {(q.exp || q.expImg) && (
+                      <div className="rounded-xl bg-muted/40 border p-3.5 text-[13px] space-y-1.5">
+                        <div className="font-semibold text-foreground text-xs uppercase tracking-wider">Solution</div>
+                        {q.exp && (
+                          <div className="whitespace-pre-wrap leading-relaxed text-foreground/90">
+                            <MathText text={q.exp} />
+                          </div>
+                        )}
+                        {q.expImg && <img src={q.expImg} alt={`Solution ${i + 1}`} className="max-h-44 rounded border bg-white object-contain" />}
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
             </div>
           )}
         </div>
@@ -239,7 +389,7 @@ const typeTabs = [
 
 export function Library({ initialFilter, initialQuery }: { initialFilter: number; initialQuery: string }) {
   const {
-    data: { tests, taxonomy },
+    data: { tests, taxonomy, role },
     patch,
     api,
     run,
@@ -259,6 +409,7 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
   const [text, write] = useState('')
   const [previewTest, setPreviewTest] = useState<Paper | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
     if (!openMenuId) return
@@ -267,16 +418,16 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
     return () => window.removeEventListener('click', close)
   }, [openMenuId])
 
-  const sectionNames = useMemo(() => {
-    const set = new Set<string>()
-    let hasOther = false
+  const sectionEntries = useMemo(() => {
+    const counts = new Map<string, number>()
+    let otherCount = 0
     for (const t of tests) {
       const s = (t.categorySection || t.seriesTitle || '').trim()
-      if (s) set.add(s)
-      else hasOther = true
+      if (s) counts.set(s, (counts.get(s) || 0) + 1)
+      else otherCount++
     }
-    const list = [...set].sort()
-    if (hasOther && list.length) list.push('Other Tests')
+    const list = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    if (otherCount && list.length) list.push(['Other Tests', otherCount])
     return list
   }, [tests])
 
@@ -306,6 +457,43 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
   const safePage = Math.min(pageNum, totalPages - 1)
   const visible = filtered.slice(safePage * pageSize, safePage * pageSize + pageSize)
   const path = (t: Paper) => 'tests/' + encodeURIComponent(t.id)
+  const selectedTests = useMemo(() => tests.filter((t) => selectedIds.has(t.id)), [tests, selectedIds])
+  const allVisibleSelected = visible.length > 0 && visible.every((t) => selectedIds.has(t.id))
+  const toggleSelect = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const toggleSelectAllVisible = () =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allVisibleSelected) visible.forEach((t) => next.delete(t.id))
+      else visible.forEach((t) => next.add(t.id))
+      return next
+    })
+  async function deleteSelected() {
+    if (!selectedTests.length) return
+    if (
+      !(await confirm(
+        `Delete ${selectedTests.length} selected test${selectedTests.length === 1 ? '' : 's'}?`,
+        'These tests will be removed from the published library. This cannot be undone.',
+        `Delete ${selectedTests.length}`,
+      ))
+    )
+      return
+    run(async () => {
+      const removed = new Set<string>()
+      for (const t of selectedTests) {
+        await api(path(t), 'DELETE')
+        removed.add(t.id)
+      }
+      patch({ tests: tests.filter((x) => !removed.has(x.id)) })
+      setSelectedIds(new Set())
+      notify(`Deleted ${removed.size} test${removed.size === 1 ? '' : 's'}`)
+    })
+  }
 
   async function copyId(id: string) {
     try {
@@ -364,7 +552,7 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
       </div>
 
       {/* Category Section Pills Strip */}
-      {sectionNames.length > 0 && (
+      {sectionEntries.length > 0 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             className="section-pill"
@@ -374,9 +562,9 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
               setPageNum(0)
             }}
           >
-            All sections
+            All sections <span className="text-[11px] opacity-65 tabular-nums">{tests.length}</span>
           </button>
-          {sectionNames.map((name) => (
+          {sectionEntries.map(([name, n]) => (
             <button
               key={name}
               className="section-pill"
@@ -386,7 +574,7 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
                 setPageNum(0)
               }}
             >
-              {name}
+              {name} <span className="text-[11px] opacity-65 tabular-nums">{n}</span>
             </button>
           ))}
         </div>
@@ -439,6 +627,20 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
                 <option key={n} value={n}>{n} / page</option>
               ))}
             </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              className="h-9"
+              onClick={() =>
+                run(async () => {
+                  patch(await load(api, role))
+                  notify('Test library refreshed')
+                })
+              }
+            >
+              <RefreshCw size={14} /> Refresh
+            </Button>
             <div className="flex rounded-lg border p-0.5 bg-muted/40">
               <button
                 aria-label="Table view"
@@ -459,6 +661,39 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
             </div>
           </div>
         </div>
+
+        {/* Bulk Actions Bar */}
+        {selectedTests.length > 0 && (
+          <div className="bulk-bar">
+            <span className="font-medium">
+              {selectedTests.length} selected
+            </span>
+            <div className="rowline !gap-2 flex-wrap">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-background/15 hover:bg-background/25 px-3 py-1.5 text-xs font-medium"
+                onClick={() => exportManyPapersCsv(selectedTests)}
+              >
+                <FileDown size={13} /> Export CSV
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 px-3 py-1.5 text-xs font-medium"
+                onClick={deleteSelected}
+              >
+                <Trash2 size={13} /> Delete
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-lg hover:bg-background/15 px-2 py-1.5 text-xs"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                <X size={13} /> Clear
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Table View (Default, PenPencil style) */}
         {visible.length === 0 ? (
@@ -484,16 +719,26 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
             <table className="data-table">
               <thead>
                 <tr>
-                  <th className="w-14">S.No.</th>
+                  <th className="w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all tests on this page"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      className="size-4 accent-foreground cursor-pointer rounded"
+                    />
+                  </th>
+                  <th className="w-12">S.No.</th>
                   <th className="min-w-[260px]">Name</th>
                   <th>Type</th>
                   <th>Template</th>
-                  <th>Mode</th>
                   <th>Access</th>
                   <th>Qs</th>
                   <th>Marks</th>
+                  <th>Order</th>
                   <th>Status</th>
-                  <th className="text-right w-20">Actions</th>
+                  <th className="min-w-[140px]">Cloned from</th>
+                  <th className="text-right w-16">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -502,54 +747,66 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
                   const totalMarks = t.totalMarks ?? t.marks ?? '—'
                   const isUpcoming = scheduled(t)
                   const menuOpen = openMenuId === t.id
+                  const flipUp = visible.length > 3 && idx >= visible.length - 2
+                  const checked = selectedIds.has(t.id)
                   return (
-                    <tr key={t.id}>
+                    <tr key={t.id} className={checked ? 'bg-muted/50' : ''}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${t.title}`}
+                          checked={checked}
+                          onChange={() => toggleSelect(t.id)}
+                          className="size-4 accent-foreground cursor-pointer rounded"
+                        />
+                      </td>
                       <td className="text-muted-foreground tabular-nums">{safePage * pageSize + idx + 1}.</td>
                       <td>
                         <button
                           className="text-left group"
                           onClick={() => setPreviewTest(t)}
                         >
-                          <div className="font-semibold text-foreground group-hover:text-primary transition-colors">
+                          <div className="font-semibold text-foreground group-hover:underline underline-offset-2">
                             {t.title}
                           </div>
                         </button>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs text-muted-foreground">
-                          <span className="uppercase font-medium text-[10px] px-1.5 py-0.5 rounded bg-muted">
+                          <span className="uppercase font-semibold text-[10px] px-1.5 py-0.5 rounded bg-muted text-foreground/80">
                             {t.exam}
                           </span>
                           {(t.categorySection || t.seriesTitle) && (
-                            <span className="truncate max-w-[180px]">{t.categorySection || t.seriesTitle}</span>
+                            <span className="truncate max-w-[170px]">{t.categorySection || t.seriesTitle}</span>
                           )}
-                          <span className="inline-flex items-center gap-0.5">
+                          <span className="inline-flex items-center gap-0.5 tabular-nums">
                             <Clock3 size={11} /> {t.durationMinutes ?? t.mins}m
                           </span>
-                          {t.clonedFrom && (
-                            <span className="text-[11px] italic">Cloned from: {t.clonedFrom}</span>
-                          )}
+                          <span className="font-mono text-[10.5px] opacity-70 truncate max-w-[120px]">{t.id}</span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap">{kinds[t.cat] || t.cat}</td>
-                      <td className="whitespace-nowrap">{t.template || 'Standard'}</td>
-                      <td className="whitespace-nowrap text-xs">{t.mode || 'ONLINE'}</td>
+                      <td className="whitespace-nowrap text-muted-foreground">{t.template || 'Standard'}</td>
                       <td>
-                        <span className={'chip text-[11px] ' + (t.isPro ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : '')}>
+                        <span className={'chip text-[11px] ' + (t.isPro ? 'bg-foreground text-background' : '')}>
                           {t.isPro ? 'Pass Pro' : 'Free'}
                         </span>
                       </td>
                       <td className="tabular-nums font-medium">{qCount}</td>
                       <td className="tabular-nums">{totalMarks}</td>
+                      <td className="tabular-nums text-muted-foreground">{t.displayOrder ?? 0}</td>
                       <td>
                         <span
                           className={
                             'chip text-[11px] ' +
                             (isUpcoming
-                              ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300')
+                              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300')
                           }
                         >
                           {isUpcoming ? 'Scheduled' : 'Published'}
                         </span>
+                      </td>
+                      <td className="text-xs text-muted-foreground max-w-[160px] truncate" title={t.clonedFrom || ''}>
+                        {t.clonedFrom || '—'}
                       </td>
                       <td className="text-right relative">
                         <Button
@@ -565,7 +822,10 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
                         </Button>
                         {menuOpen && (
                           <div
-                            className="absolute right-4 top-12 z-40 w-52 rounded-xl border bg-[var(--card)] shadow-xl py-1.5 text-left"
+                            className={
+                              'absolute right-4 z-40 w-52 rounded-xl border bg-[var(--card)] shadow-xl py-1.5 text-left ' +
+                              (flipUp ? 'bottom-12' : 'top-12')
+                            }
                             onClick={(e) => e.stopPropagation()}
                           >
                             {[
@@ -657,25 +917,49 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
             <span>
               {safePage * pageSize + 1} – {Math.min(filtered.length, (safePage + 1) * pageSize)} of {filtered.length} tests
             </span>
-            <div className="rowline !gap-1.5">
+            <div className="rowline !gap-1">
               <Button
-                size="sm"
+                size="icon"
                 variant="outline"
+                className="size-8"
+                aria-label="First page"
+                disabled={safePage === 0}
+                onClick={() => setPageNum(0)}
+              >
+                <ChevronsLeft size={14} />
+              </Button>
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-8"
+                aria-label="Previous page"
                 disabled={safePage === 0}
                 onClick={() => setPageNum((p) => Math.max(0, p - 1))}
               >
-                <ChevronLeft size={14} /> Prev
+                <ChevronLeft size={14} />
               </Button>
-              <span className="px-2 tabular-nums">
+              <span className="px-2.5 tabular-nums font-medium text-foreground">
                 {safePage + 1} / {totalPages}
               </span>
               <Button
-                size="sm"
+                size="icon"
                 variant="outline"
+                className="size-8"
+                aria-label="Next page"
                 disabled={safePage + 1 >= totalPages}
                 onClick={() => setPageNum((p) => Math.min(totalPages - 1, p + 1))}
               >
-                Next <ChevronRight size={14} />
+                <ChevronRight size={14} />
+              </Button>
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-8"
+                aria-label="Last page"
+                disabled={safePage + 1 >= totalPages}
+                onClick={() => setPageNum(totalPages - 1)}
+              >
+                <ChevronsRight size={14} />
               </Button>
             </div>
           </div>

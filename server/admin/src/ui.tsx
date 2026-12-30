@@ -218,3 +218,36 @@ export function Rail({
     </div>
   )
 }
+export function Stepper({
+  items,
+  active,
+  select,
+}: {
+  items: string[]
+  active: number
+  select: (i: number) => void
+}) {
+  return (
+    <nav className="stepper overflow-x-auto pb-0.5" aria-label="Test creation steps">
+      {items.map((label, i) => {
+        const done = i < active
+        const current = i === active
+        return (
+          <div key={label} className={'flex items-center gap-2 sm:gap-3 ' + (i < items.length - 1 ? 'flex-1' : '')}>
+            <button
+              type="button"
+              className="stepper-step"
+              aria-current={current ? 'step' : undefined}
+              data-done={done ? 'true' : undefined}
+              onClick={() => select(i)}
+            >
+              <span className="stepper-num">{done ? <Check size={14} /> : i + 1}</span>
+              <span>{label}</span>
+            </button>
+            {i < items.length - 1 && <span className="stepper-line" data-done={done ? 'true' : undefined} />}
+          </div>
+        )
+      })}
+    </nav>
+  )
+}
