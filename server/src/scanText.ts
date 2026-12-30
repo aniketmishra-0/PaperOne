@@ -113,13 +113,11 @@ async function readModel(model: string, question: string, solution: string, coun
         model,
         temperature: 0,
         max_tokens: 3000,
-        ...(model === 'particle-ai/particle-1:free' ||
-        model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'
-          ? {
-              reasoning: { effort: 'none' },
-              response_format: { type: 'json_object' },
-            }
-          : {}),
+        ...(model === 'particle-ai/particle-1:free' || model === 'nvidia/nemotron-3.5-super-vl:free'
+          ? { reasoning: { effort: 'none' }, response_format: { type: 'json_object' } }
+          : model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'
+            ? { reasoning: { effort: 'none' } }
+            : {}),
         messages: [
           { role: 'system', content: prompt },
           { role: 'user', content },
