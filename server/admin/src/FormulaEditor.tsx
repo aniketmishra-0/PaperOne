@@ -3,12 +3,13 @@ import { Download, Upload, Grid3X3, AlertTriangle } from 'lucide-react'
 import { Button, Modal, Textarea } from './ui'
 import { isSafeLatex } from '../../src/latexSafety'
 import { downloadMathMLFile, latexToMathML, mathMLToLatex, renderLatexHtml } from './mathml'
+import { renderPlainUnicodeAdminMath } from './mathUnicode'
 
 type Snippet = { label: string; title: string; insert: string }
 
 const TOOLBAR_GROUPS: Array<{ title: string; items: Snippet[] }> = [
   {
-    title: 'Structures',
+    title: 'Structures & Calculus',
     items: [
       { label: 'a/b', title: 'Fraction', insert: '\\frac{a}{b}' },
       { label: '√x', title: 'Square root', insert: '\\sqrt{x}' },
@@ -17,9 +18,13 @@ const TOOLBAR_GROUPS: Array<{ title: string; items: Snippet[] }> = [
       { label: 'xₙ', title: 'Subscript', insert: 'x_{1}' },
       { label: 'xₙ²', title: 'Sub & superscript', insert: 'x_{1}^{2}' },
       { label: '∫', title: 'Integral', insert: '\\int_{a}^{b} f(x)\\,dx' },
+      { label: '∮', title: 'Contour integral', insert: '\\oint ' },
       { label: '∑', title: 'Summation', insert: '\\sum_{i=1}^{n} x_{i}' },
       { label: 'lim', title: 'Limit', insert: '\\lim_{x \\to 0} ' },
-      { label: 'v⃗', title: 'Vector', insert: '\\vec{a}' },
+      { label: '∂', title: 'Partial derivative', insert: '\\frac{\\partial f}{\\partial x}' },
+      { label: '∇', title: 'Nabla / gradient', insert: '\\nabla ' },
+      { label: 'v⃗', title: 'Vector', insert: '\\vec{F}' },
+      { label: 'î', title: 'Unit vector i-hat', insert: '\\hat{i}' },
     ],
   },
   {
@@ -32,7 +37,12 @@ const TOOLBAR_GROUPS: Array<{ title: string; items: Snippet[] }> = [
       { label: 'γ', title: 'gamma', insert: '\\gamma' },
       { label: 'λ', title: 'lambda', insert: '\\lambda' },
       { label: 'μ', title: 'mu', insert: '\\mu' },
-      { label: 'Δ', title: 'Delta', insert: '\\Delta' },
+      { label: 'ω', title: 'omega', insert: '\\omega' },
+      { label: 'ρ', title: 'rho', insert: '\\rho' },
+      { label: 'σ', title: 'sigma', insert: '\\sigma' },
+      { label: 'ε', title: 'epsilon', insert: '\\varepsilon' },
+      { label: 'Δ', title: 'Delta', insert: '\\Delta ' },
+      { label: 'Φ', title: 'Phi', insert: '\\Phi' },
       { label: 'Ω', title: 'Omega', insert: '\\Omega' },
       { label: 'sin', title: 'Sine', insert: '\\sin \\theta' },
       { label: 'cos', title: 'Cosine', insert: '\\cos \\theta' },
@@ -40,7 +50,7 @@ const TOOLBAR_GROUPS: Array<{ title: string; items: Snippet[] }> = [
     ],
   },
   {
-    title: 'Geometry & Relations',
+    title: 'Geometry, Sets & Logic',
     items: [
       { label: '∠', title: 'Angle', insert: '\\angle ' },
       { label: '△', title: 'Triangle', insert: '\\triangle ' },
@@ -53,22 +63,43 @@ const TOOLBAR_GROUPS: Array<{ title: string; items: Snippet[] }> = [
       { label: '≥', title: 'Greater or equal', insert: '\\geq ' },
       { label: '≠', title: 'Not equal', insert: '\\neq ' },
       { label: '≈', title: 'Approx', insert: '\\approx ' },
+      { label: '≡', title: 'Identical', insert: '\\equiv ' },
+      { label: '∝', title: 'Proportional', insert: '\\propto ' },
       { label: '±', title: 'Plus minus', insert: '\\pm ' },
       { label: '×', title: 'Multiply', insert: '\\times ' },
+      { label: '÷', title: 'Divide', insert: '\\div ' },
+      { label: '∞', title: 'Infinity', insert: '\\infty' },
+      { label: '∈', title: 'Element of', insert: '\\in ' },
+      { label: '∉', title: 'Not element of', insert: '\\notin ' },
+      { label: '⊂', title: 'Subset', insert: '\\subset ' },
+      { label: '⊆', title: 'Subset or equal', insert: '\\subseteq ' },
+      { label: '∪', title: 'Union', insert: '\\cup ' },
+      { label: '∩', title: 'Intersection', insert: '\\cap ' },
+      { label: '∅', title: 'Empty set', insert: '\\emptyset' },
       { label: '⇒', title: 'Implies', insert: '\\Rightarrow ' },
+      { label: '⇔', title: 'If and only if', insert: '\\Leftrightarrow ' },
       { label: '∴', title: 'Therefore', insert: '\\therefore ' },
       { label: '∵', title: 'Because', insert: '\\because ' },
     ],
   },
   {
-    title: 'Chemistry & Units',
+    title: 'Physics, Chemistry & Units',
     items: [
       { label: '→', title: 'Reaction arrow', insert: '\\rightarrow ' },
       { label: '⇌', title: 'Equilibrium', insert: '\\rightleftharpoons ' },
+      { label: '↑', title: 'Gas evolved', insert: '\\uparrow' },
+      { label: '↓', title: 'Precipitate', insert: '\\downarrow' },
+      { label: 'H₂O', title: 'Chemical formula', insert: '\\mathrm{H_{2}O}' },
+      { label: 'SO₄²⁻', title: 'Anion / ion', insert: '\\mathrm{SO_{4}^{2-}}' },
+      { label: 'Fe³⁺', title: 'Cation', insert: '\\mathrm{Fe^{3+}}' },
+      { label: 'ΔH°', title: 'Standard enthalpy change', insert: '\\Delta H^{\\circ}' },
+      { label: 'ħ', title: 'Reduced Planck constant', insert: '\\hbar' },
+      { label: '°C', title: 'Degrees Celsius', insert: '^{\\circ}\\mathrm{C}' },
+      { label: '10⁻³', title: 'Scientific notation', insert: '10^{-3}' },
       { label: 'cm²', title: 'Square cm', insert: '\\,\\mathrm{cm}^{2}' },
       { label: 'm²', title: 'Square m', insert: '\\,\\mathrm{m}^{2}' },
-      { label: 'm/s', title: 'Velocity unit', insert: '\\,\\mathrm{m/s}' },
-      { label: 'H₂O', title: 'Chemical formula', insert: '\\mathrm{H_{2}O}' },
+      { label: 'm/s²', title: 'Acceleration unit', insert: '\\,\\mathrm{m/s}^{2}' },
+      { label: 'μF', title: 'Microfarad', insert: '\\,\\mu\\mathrm{F}' },
     ],
   },
 ]
@@ -90,14 +121,14 @@ export function renderInlineAdminMath(raw: string, forceDisplay = false): string
     return renderLatexHtml(clean, true) || escapeHtml(raw)
   }
   if (!raw.includes('$') && !raw.includes('\\(') && !raw.includes('\\[')) {
-    return escapeHtml(raw)
+    return renderPlainUnicodeAdminMath(raw, escapeHtml, renderLatexHtml)
   }
   const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$)/g
   let out = ''
   let last = 0
   for (const m of raw.matchAll(pattern)) {
     const idx = m.index ?? 0
-    if (idx > last) out += escapeHtml(raw.slice(last, idx))
+    if (idx > last) out += renderPlainUnicodeAdminMath(raw.slice(last, idx), escapeHtml, renderLatexHtml)
     const tok = m[0]
     let display = false
     let inner = tok
@@ -116,7 +147,7 @@ export function renderInlineAdminMath(raw: string, forceDisplay = false): string
     out += rendered ? (display ? `<div class="my-1 overflow-x-auto">${rendered}</div>` : rendered) : escapeHtml(tok)
     last = idx + tok.length
   }
-  if (last < raw.length) out += escapeHtml(raw.slice(last))
+  if (last < raw.length) out += renderPlainUnicodeAdminMath(raw.slice(last), escapeHtml, renderLatexHtml)
   return out
 }
 

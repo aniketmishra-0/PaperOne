@@ -14,13 +14,16 @@ void main() {
               MathText(r'Fallback $\brokencommand{1$'),
               MathText('Heron: √[s(s − a)(s − b)(s − c)]'),
               MathText('Angles: △ABC ≅ △DEF and ∠A = ∠D, ∠F, ∠B = ∠E'),
+              MathText('Physics: W = q · ΔV, λ = 12.27 / √V Å, 3 μF, [ML²T⁻¹], 25°C, ℏ, ∮, ∂, ∝, ⊥, ∥'),
+              MathText('Chemistry: H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O, O₂²⁻, Fe³⁺, SO₄²⁻, ⇌, ↑, ↓, log₁₀(10⁻³)'),
+              MathText('Prose unchanged: JEE · Main · 2026 Class 8-12 step-by-step A + B'),
             ],
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(MathText), findsNWidgets(5));
+    expect(find.byType(MathText), findsNWidgets(8));
     expect(tester.takeException(), isNull);
   });
 

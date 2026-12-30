@@ -20,10 +20,64 @@ class MathText extends StatelessWidget {
     r'(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$)',
   );
 
-  static final RegExp _unicodeMathChars = RegExp(r'[√∠△≅∼≠≤≥≈∴∵⇒↔²³°]');
-  static final RegExp _unicodeTokenPattern = RegExp(
-    r'(\d*\s*√\[[^\]]+\]|\d*\s*√\([^()]+\)|\d*\s*√\d+(?:\.\d+)?|[△Δ]\s*[A-Z]{2,4}\s*≅\s*[△Δ]\s*[A-Z]{2,4}|∠\s*[A-Za-z0-9]+(?:\s*=\s*∠\s*[A-Za-z0-9]+)?|[△Δ]\s*[A-Z]{2,4}|[0-9.]+\s*°|\b(?:cm|mm|m|km)[²³]|[≅≠≤≥≈∴∵⇒↔])',
+  static final RegExp _unicodeMathChars = RegExp(
+    r'[√∛∜∠△≅∼≠≤≥≈≡∝⊥∥∴∵∈∉⊂⊆∪∩∅∞⇒⇐⇔↔→←⇌↑↓∫∬∭∮∑∏∂∇±∓×÷ℏ°α-ωΑ-Ω₀-₉₊₋₌₍₎ₙᵢⱼₖₘₓₐₑₒₜ⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]',
   );
+  static final RegExp _unicodeTokenPattern = RegExp(
+    r'(\d*\s*[√∛∜]\[[^\]]+\]|\d*\s*[√∛∜]\([^()]+\)|\d*\s*[√∛∜](?:[0-9]+(?:\.[0-9]+)?|[A-Za-z])(?![A-Za-z])|[△Δ]\s*[A-Z]{2,4}\s*≅\s*[△Δ]\s*[A-Z]{2,4}|∠\s*[A-Za-z0-9]+(?:\s*=\s*∠\s*[A-Za-z0-9]+)?|△\s*[A-Z]{2,4}|[0-9.]+\s*°\s*[CFK](?![A-Za-z])|[0-9.]+\s*°|\b(?:[A-Za-z]+\/)?(?:[A-Za-z0-9]+)(?:[₀-₉₊₋₌₍₎ₙᵢⱼₖₘₓₐₑₒₜ]+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)+(?:[A-Za-z]+[₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]*)*|[∠△≅∼≠≤≥≈≡∝⊥∥∴∵∈∉⊂⊆∪∩∅∞⇒⇐⇔↔→←⇌↑↓∫∬∭∮∑∏∂∇±∓×÷ℏ°α-ωΑ-Ω])',
+  );
+
+  static const Map<String, String> _subMap = {
+    '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+    '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+    '₊': '+', '₋': '-', '₌': '=', '₍': '(', '₎': ')',
+    'ₙ': 'n', 'ᵢ': 'i', 'ⱼ': 'j', 'ₖ': 'k', 'ₘ': 'm',
+    'ₓ': 'x', 'ₐ': 'a', 'ₑ': 'e', 'ₒ': 'o', 'ₜ': 't',
+  };
+
+  static const Map<String, String> _supMap = {
+    '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+    '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+    '⁺': '+', '⁻': '-',
+  };
+
+  static const Map<String, String> _symbolMap = {
+    '∠': r'\angle ', '△': r'\triangle ', '≅': r'\cong ', '∼': r'\sim ',
+    '≠': r'\neq ', '≤': r'\leq ', '≥': r'\geq ', '≈': r'\approx ',
+    '≡': r'\equiv ', '∝': r'\propto ',
+    '⊥': r'\perp ', '∥': r'\parallel ', '∴': r'\therefore ', '∵': r'\because ',
+    '∈': r'\in ', '∉': r'\notin ', '⊂': r'\subset ', '⊆': r'\subseteq ',
+    '∪': r'\cup ', '∩': r'\cap ', '∅': r'\emptyset ', '∞': r'\infty ',
+    '⇒': r'\Rightarrow ', '⇐': r'\Leftarrow ', '⇔': r'\Leftrightarrow ',
+    '↔': r'\leftrightarrow ', '→': r'\rightarrow ', '←': r'\leftarrow ',
+    '⇌': r'\rightleftharpoons ', '↑': r'\uparrow ', '↓': r'\downarrow ',
+    '∫': r'\int ', '∬': r'\iint ', '∭': r'\iiint ', '∮': r'\oint ',
+    '∑': r'\sum ', '∏': r'\prod ', '∂': r'\partial ', '∇': r'\nabla ',
+    '×': r'\times ', '÷': r'\div ', '±': r'\pm ', '∓': r'\mp ',
+    '−': '-', 'ℏ': r'\hbar ',
+    'α': r'\alpha ', 'β': r'\beta ', 'γ': r'\gamma ', 'δ': r'\delta ',
+    'ε': r'\varepsilon ', 'ζ': r'\zeta ', 'η': r'\eta ', 'θ': r'\theta ',
+    'κ': r'\kappa ', 'λ': r'\lambda ', 'μ': r'\mu ', 'ν': r'\nu ',
+    'ξ': r'\xi ', 'π': r'\pi ', 'ρ': r'\rho ', 'σ': r'\sigma ',
+    'τ': r'\tau ', 'υ': r'\upsilon ', 'φ': r'\phi ', 'χ': r'\chi ',
+    'ψ': r'\psi ', 'ω': r'\omega ',
+    'Γ': r'\Gamma ', 'Δ': r'\Delta ', 'Θ': r'\Theta ', 'Λ': r'\Lambda ',
+    'Ξ': r'\Xi ', 'Π': r'\Pi ', 'Σ': r'\Sigma ', 'Φ': r'\Phi ',
+    'Ψ': r'\Psi ', 'Ω': r'\Omega ',
+  };
+
+  static final RegExp _unitSet =
+      RegExp(r'^(?:cm|mm|m|km|s|kg|g|mol|L|J|W|N|Pa|Hz|V|A|C|K)$');
+  static final RegExp _scriptPartRe = RegExp(
+    r'([A-Za-z0-9]+|[₀-₉₊₋₌₍₎ₙᵢⱼₖₘₓₐₑₒₜ]+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)',
+  );
+  static final RegExp _scriptTokenRe = RegExp(
+    r'(?:[A-Za-z]+\/)?[A-Za-z0-9]*(?:[₀-₉₊₋₌₍₎ₙᵢⱼₖₘₓₐₑₒₜ]+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)+(?:[A-Za-z]+[₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]*)*',
+  );
+  static final RegExp _chemFormulaRe = RegExp(
+    r'^(?:[A-Z][a-z]?[₀-₉]*)*[A-Z][a-z]?[₀-₉]+[A-Za-z0-9₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]*$',
+  );
+  static final RegExp _digitsOnlyRe = RegExp(r'^\d+$');
 
   static bool containsMath(String s) =>
       s.contains(r'$') ||
@@ -31,39 +85,79 @@ class MathText extends StatelessWidget {
       s.contains(r'\[') ||
       _unicodeMathChars.hasMatch(s);
 
+  static String _mapChars(String s, Map<String, String> table) {
+    final buf = StringBuffer();
+    for (final rune in s.runes) {
+      final ch = String.fromCharCode(rune);
+      buf.write(table[ch] ?? ch);
+    }
+    return buf.toString();
+  }
+
+  static String _convertScriptToken(String tok) {
+    final hasCharge = tok.contains('⁺') || tok.contains('⁻');
+    if (RegExp(r'^log[₀-₉]+$').hasMatch(tok)) {
+      return '\\log_{${_mapChars(tok.substring(3), _subMap)}}';
+    }
+    final unitM = RegExp(
+      r'^((?:[a-zA-Z]+\/)?(?:cm|mm|m|km|s|kg|g|mol|L|J|W|N|Pa|Hz|V|A|C|K))([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)$',
+    ).firstMatch(tok);
+    if (unitM != null && !hasCharge) {
+      final uBase = unitM[1]!.split('/').last;
+      if (_unitSet.hasMatch(uBase) &&
+          (unitM[1]!.contains('/') ||
+              uBase.length > 1 ||
+              RegExp(r'[²³⁻]').hasMatch(unitM[2]!))) {
+        return '\\mathrm{${unitM[1]}}^{${_mapChars(unitM[2]!, _supMap)}}';
+      }
+    }
+    final core = tok.replaceFirst(RegExp(r'^\d+'), '');
+    final isChem = (hasCharge && RegExp(r'^[A-Z]').hasMatch(core)) ||
+        _chemFormulaRe.hasMatch(core);
+    final buf = StringBuffer();
+    for (final m in _scriptPartRe.allMatches(tok)) {
+      final p = m.group(0)!;
+      final first = p[0];
+      if (_subMap.containsKey(first)) {
+        buf.write('_{${_mapChars(p, _subMap)}}');
+      } else if (_supMap.containsKey(first)) {
+        buf.write('^{${_mapChars(p, _supMap)}}');
+      } else {
+        buf.write(isChem && !_digitsOnlyRe.hasMatch(p) ? '\\mathrm{$p}' : p);
+      }
+    }
+    return buf.toString();
+  }
+
+  static String _rootPrefix(String sym) =>
+      sym == '∛' ? r'\sqrt[3]' : sym == '∜' ? r'\sqrt[4]' : r'\sqrt';
+
   static String _unicodePieceToLatex(String tok) {
-    return tok
+    var s = tok
         .replaceAllMapped(
           RegExp(r'∠\s*([A-Za-z0-9]+)'),
           (m) => '\\angle\\mathrm{${m[1]}}',
         )
-        .replaceAll('∠', r'\angle ')
         .replaceAllMapped(
-          RegExp(r'[△Δ]\s*([A-Z]{2,4})'),
+          RegExp(r'△\s*([A-Z]{2,4})'),
           (m) => '\\triangle\\mathrm{${m[1]}}',
         )
-        .replaceAll('△', r'\triangle ')
-        .replaceAll('≅', r'\cong ')
-        .replaceAll('∼', r'\sim ')
-        .replaceAll('≠', r'\neq ')
-        .replaceAll('≤', r'\leq ')
-        .replaceAll('≥', r'\geq ')
-        .replaceAll('≈', r'\approx ')
-        .replaceAll('∴', r'\therefore ')
-        .replaceAll('∵', r'\because ')
-        .replaceAll('⇒', r'\Rightarrow ')
-        .replaceAll('↔', r'\leftrightarrow ')
-        .replaceAll('×', r'\times ')
-        .replaceAll('÷', r'\div ')
-        .replaceAll('±', r'\pm ')
-        .replaceAll('−', '-')
-        .replaceAll('°', r'^{\circ}')
         .replaceAllMapped(
-          RegExp(r'\b(cm|mm|m|km)([²³])'),
-          (m) => '\\mathrm{${m[1]}}^{${m[2] == '²' ? '2' : '3'}}',
+          RegExp(r'([0-9.]+)\s*°\s*([CFK])(?![A-Za-z])'),
+          (m) => '${m[1]}^{\\circ}\\mathrm{${m[2]}}',
         )
-        .replaceAll('²', '2')
-        .replaceAll('³', '3');
+        .replaceAllMapped(
+          RegExp(r'([0-9.]+)\s*°'),
+          (m) => '${m[1]}^{\\circ}',
+        )
+        .replaceAll('°', r'^{\circ}')
+        .replaceAllMapped(_scriptTokenRe, (m) => _convertScriptToken(m[0]!));
+    final buf = StringBuffer();
+    for (final rune in s.runes) {
+      final ch = String.fromCharCode(rune);
+      buf.write(_symbolMap[ch] ?? ch);
+    }
+    return buf.toString();
   }
 
   static List<_Segment> _parsePlainUnicode(String plain) {
@@ -78,26 +172,37 @@ class MathText extends StatelessWidget {
       }
       final tok = match.group(0)!;
       String latex;
-      final sqrtBracket = RegExp(r'^(\d*)\s*√\[([^\]]+)\]$').firstMatch(tok);
-      final sqrtParen = RegExp(r'^(\d*)\s*√\(([^()]+)\)$').firstMatch(tok);
-      final sqrtNum = RegExp(r'^(\d*)\s*√(\d+(?:\.\d+)?)$').firstMatch(tok);
+      final rootBracket =
+          RegExp(r'^(\d*)\s*([√∛∜])\[([^\]]+)\]$').firstMatch(tok);
+      final rootParen =
+          RegExp(r'^(\d*)\s*([√∛∜])\(([^()]+)\)$').firstMatch(tok);
+      final rootAtom =
+          RegExp(r'^(\d*)\s*([√∛∜])([0-9]+(?:\.[0-9]+)?|[A-Za-z])$')
+              .firstMatch(tok);
+      final triCong =
+          RegExp(r'^[△Δ]\s*([A-Z]{2,4})\s*≅\s*[△Δ]\s*([A-Z]{2,4})$')
+              .firstMatch(tok);
+      final degUnit =
+          RegExp(r'^([0-9.]+)\s*°\s*([CFK])$').firstMatch(tok);
       final degMatch = RegExp(r'^([0-9.]+)\s*°$').firstMatch(tok);
-      final unitPow = RegExp(r'^(cm|mm|m|km)([²³])$').firstMatch(tok);
-      if (sqrtBracket != null) {
+      if (rootBracket != null) {
         latex =
-            '${sqrtBracket[1] ?? ''}\\sqrt{${_unicodePieceToLatex(sqrtBracket[2]!)}}';
-      } else if (sqrtParen != null) {
-        final inner = sqrtParen[2]!.trim();
-        final frac = RegExp(r'^(\d+)\s*/\s*(\d+)$').firstMatch(inner);
+            '${rootBracket[1] ?? ''}${_rootPrefix(rootBracket[2]!)}{${_unicodePieceToLatex(rootBracket[3]!)}}';
+      } else if (rootParen != null) {
+        final inner = rootParen[3]!.trim();
+        final frac = RegExp(r'^(\d+)\s*\/\s*(\d+)$').firstMatch(inner);
         latex =
-            '${sqrtParen[1] ?? ''}\\sqrt{${frac != null ? '\\frac{${frac[1]}}{${frac[2]}}' : _unicodePieceToLatex(inner)}}';
-      } else if (sqrtNum != null) {
-        latex = '${sqrtNum[1] ?? ''}\\sqrt{${sqrtNum[2]}}';
+            '${rootParen[1] ?? ''}${_rootPrefix(rootParen[2]!)}{${frac != null ? '\\frac{${frac[1]}}{${frac[2]}}' : _unicodePieceToLatex(inner)}}';
+      } else if (rootAtom != null) {
+        latex =
+            '${rootAtom[1] ?? ''}${_rootPrefix(rootAtom[2]!)}{${rootAtom[3]}}';
+      } else if (triCong != null) {
+        latex =
+            '\\triangle\\mathrm{${triCong[1]}} \\cong \\triangle\\mathrm{${triCong[2]}}';
+      } else if (degUnit != null) {
+        latex = '${degUnit[1]}^{\\circ}\\mathrm{${degUnit[2]}}';
       } else if (degMatch != null) {
         latex = '${degMatch[1]}^{\\circ}';
-      } else if (unitPow != null) {
-        latex =
-            '\\mathrm{${unitPow[1]}}^{${unitPow[2] == '²' ? '2' : '3'}}';
       } else {
         latex = _unicodePieceToLatex(tok);
       }

@@ -25,7 +25,7 @@ async function loadEngine() {
   )
   for (const src of [
     '/katex/katex.min.js',
-    '/math-render.js?v=20261230-mathfix1',
+    '/math-render.js?v=20261230-mathfix2',
     '/study-data.js?v=20261230-mathfix1',
     '/student-sync.js?v=20261230-review1',
     '/student-layout.js?v=20261230i',
