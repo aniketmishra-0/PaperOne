@@ -704,7 +704,7 @@ class _TestResultScreenState extends State<TestResultScreen> {
                 ),
                 const SizedBox(height: 4),
                 for (final idx in indices) _optionPicture(context, q, idx),
-                Text(
+                MathText(
                   value,
                   style: text.titleMedium?.copyWith(color: color, height: 1.4),
                 ),
@@ -795,15 +795,32 @@ class _TestResultScreenState extends State<TestResultScreen> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    _picture(context, q.imageBytes, q.imageUrl, zoomable: true),
-                    if (_prompt(q, hi).trim().isNotEmpty)
-                      Text(
-                        _prompt(q, hi),
+                    if (q.contentBlocks != null && q.contentBlocks!.isNotEmpty)
+                      MathContentBlocks(
+                        blocks: q.contentBlocks!,
                         style: text.titleMedium?.copyWith(
                           height: 1.45,
                           fontSize: 16,
                         ),
+                        imageBuilder: (ctx, url, _) =>
+                            _picture(ctx, null, url, zoomable: true),
+                      )
+                    else ...[
+                      _picture(
+                        context,
+                        q.imageBytes,
+                        q.imageUrl,
+                        zoomable: true,
                       ),
+                      if (_prompt(q, hi).trim().isNotEmpty)
+                        MathText(
+                          _prompt(q, hi),
+                          style: text.titleMedium?.copyWith(
+                            height: 1.45,
+                            fontSize: 16,
+                          ),
+                        ),
+                    ],
                     const SizedBox(height: 16),
                     if (!good) ...[
                       answerRow(
@@ -861,17 +878,27 @@ class _TestResultScreenState extends State<TestResultScreen> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    _picture(
-                      context,
-                      q.explanationImageBytes,
-                      q.explanationImageUrl,
-                      zoomable: true,
-                    ),
-                    if (q.explanation.isNotEmpty)
-                      SelectableText(
-                        q.explanation,
+                    if (q.solutionBlocks != null &&
+                        q.solutionBlocks!.isNotEmpty)
+                      MathContentBlocks(
+                        blocks: q.solutionBlocks!,
                         style: text.bodyMedium?.copyWith(height: 1.55),
+                        imageBuilder: (ctx, url, _) =>
+                            _picture(ctx, null, url, zoomable: true),
+                      )
+                    else ...[
+                      _picture(
+                        context,
+                        q.explanationImageBytes,
+                        q.explanationImageUrl,
+                        zoomable: true,
                       ),
+                      if (q.explanation.isNotEmpty)
+                        MathText(
+                          q.explanation,
+                          style: text.bodyMedium?.copyWith(height: 1.55),
+                        ),
+                    ],
                     if (q.explanation.isEmpty &&
                         q.explanationImageBytes == null &&
                         q.explanationImageUrl == null)

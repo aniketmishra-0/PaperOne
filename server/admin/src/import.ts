@@ -126,6 +126,39 @@ function parseQuestionRows(rows: string[][]) {
   }
   return { items, invalid }
 }
+function parseAnswerSpec(value: unknown, questionType: string) {
+  const raw = String(value ?? '').trim()
+  const upper = raw.toUpperCase()
+  if (questionType === 'numeric') {
+    const num = Number(raw)
+    return { ans: 0, correctIndices: undefined, numericAnswer: Number.isFinite(num) ? num : undefined }
+  }
+  if (questionType === 'multiCorrect' && /[,;~]/.test(upper)) {
+    const tokens = upper.split(/[,;~\s]+/).filter(Boolean)
+    const indices = tokens
+      .map((t) => (/^[1-6]$/.test(t) ? Number(t) - 1 : /^[A-F]$/.test(t) ? 'ABCDEF'.indexOf(t) : -1))
+      .filter((i) => i >= 0)
+    const unique = [...new Set(indices)].sort((a, b) => a - b)
+    return { ans: unique[0] ?? -1, correctIndices: unique.length ? unique : undefined, numericAnswer: undefined }
+  }
+  const ans = /^[A-F]$/.test(upper)
+    ? 'ABCDEF'.indexOf(upper)
+    : /^[1-6]$/.test(upper)
+      ? Number(upper) - 1
+      : -1
+  return { ans, correctIndices: undefined, numericAnswer: undefined }
+}
+
+function mapQuestionType(raw: unknown): Question['questionType'] {
+  const t = String(raw || '').trim().toLowerCase()
+  if (/multi/.test(t)) return 'multiCorrect'
+  if (/num|int|decimal/.test(t)) return 'numeric'
+  if (/assert|reason/.test(t)) return 'assertionReason'
+  if (/match/.test(t)) return 'matchFollowing'
+  if (/passage|comp/.test(t)) return 'passage'
+  return 'mcq'
+}
+
 function parseMilestoneWorkbook(rows: string[][], imageAssets: Map<string, string>) {
   const headers = (rows[0] || []).map((v) =>
     String(v || '')
@@ -138,68 +171,103 @@ function parseMilestoneWorkbook(rows: string[][], imageAssets: Map<string, strin
     answerCol = col('Answer')
   const orderCol = col('Display Order*'),
     textCol = col('Question text'),
-    optCol = col('Option Text')
-  const subjectCol = col('Subject'),
+    optCol = col('Option Text'),
+    optImgCol = col('Option Image')
+  const subjectCol = col('Subject') >= 0 ? col('Subject') : col('Subject Id*'),
     marksCol = col('Positive Marks*'),
     negCol = col('Negative Marks'),
-    languageCol = col('Language*')
+    partialCol = col('Partial Marks'),
+    diffCol = col('Difficulty') >= 0 ? col('Difficulty') : col('Difficulty level'),
+    typeCol = col('Question Type'),
+    languageCol = col('Language*'),
+    compIdCol = col('Comp Id'),
+    compTextCol = col('Comp Texts'),
+    compImgCol = col('Comp Image')
   if (qCol < 0 || solCol < 0 || answerCol < 0 || orderCol < 0)
-    return { recognized: false, items: [], invalid: 0, matched: 0 }
-  const items = []
+    return { recognized: false, items: [], invalid: 0, matched: 0, mappedImages: 0 }
+  const items: Question[] = []
   let invalid = 0,
-    matched = 0
-  for (const row of rows.slice(1).filter((r) => r.some((v) => String(v || '').trim()))) {
-    const answer = String(row[answerCol] ?? '')
+    matched = 0,
+    mappedImages = 0
+  const safeBase = (raw: unknown) =>
+    String(raw || '')
+      .replace(/\\/g, '/')
+      .split('/')
+      .pop()!
+      .replace(/\.\./g, '')
       .trim()
-      .toUpperCase()
-    const ans = /^[A-D]$/.test(answer)
-      ? 'ABCD'.indexOf(answer)
-      : /^[1-4]$/.test(answer)
-        ? Number(answer) - 1
-        : -1
-    const qName = String(row[qCol] || '')
-        .split('/')
-        .pop()!
-        .trim(),
-      solName = String(row[solCol] || '')
-        .split('/')
-        .pop()!
-        .trim()
-    const img = imageAssets.get(qName),
-      expImg = imageAssets.get(solName)
+  for (const row of rows.slice(1).filter((r) => r.some((v) => String(v || '').trim()))) {
+    const qType = mapQuestionType(typeCol >= 0 ? row[typeCol] : '')
+    const { ans, correctIndices, numericAnswer } = parseAnswerSpec(row[answerCol], qType || 'mcq')
+    const qName = safeBase(row[qCol]),
+      solName = safeBase(row[solCol])
+    const img = qName ? imageAssets.get(qName) || imageAssets.get(qName.toLowerCase()) : undefined,
+      expImg = solName ? imageAssets.get(solName) || imageAssets.get(solName.toLowerCase()) : undefined
     if ((qName && !img) || (solName && !expImg))
       throw new Error(
         'Missing image for row ' + row[orderCol] + ': ' + (qName && !img ? qName : solName),
       )
+    if (img) mappedImages++
+    if (expImg) mappedImages++
     const order = String(row[orderCol] || items.length + 1).trim()
-    const optionLabels = String(row[optCol] || 'A~B~C~D')
-      .split('~')
-      .map((v) => v.trim())
-      .filter(Boolean)
-    if (optionLabels.length !== 4 || (!img && (!row[textCol]?.trim() || !row[optCol]?.trim()))) {
-      throw Error('Missing question or four options for row ' + order)
+    const rawOptText = String(row[optCol] || (qType === 'numeric' ? '' : 'A~B~C~D'))
+    const optionLabels =
+      qType === 'numeric'
+        ? []
+        : rawOptText
+            .split('~')
+            .map((v) => v.trim())
+            .filter(Boolean)
+    const rawOptImgs = optImgCol >= 0 ? String(row[optImgCol] || '').split('~') : []
+    const optImgs =
+      qType === 'numeric'
+        ? []
+        : optionLabels.map((_, i) => {
+            const name = safeBase(rawOptImgs[i])
+            if (!name) return null
+            const found = imageAssets.get(name) || imageAssets.get(name.toLowerCase()) || null
+            if (found) mappedImages++
+            return found
+          })
+    if (qType !== 'numeric' && (optionLabels.length < 2 || optionLabels.length > 6 || (!img && (!row[textCol]?.trim() || !row[optCol]?.trim())))) {
+      throw Error('Missing question or options for row ' + order)
     }
-    const options = optionLabels
+    const passageImgName = compImgCol >= 0 ? safeBase(row[compImgCol]) : ''
+    const passageImage = passageImgName ? imageAssets.get(passageImgName) || imageAssets.get(passageImgName.toLowerCase()) || null : null
+    const passageText = compTextCol >= 0 ? String(row[compTextCol] || '').trim() : ''
+    const passageId = compIdCol >= 0 ? String(row[compIdCol] || '').trim() : ''
+    const subjRaw = subjectCol >= 0 ? String(row[subjectCol] || '').trim() : ''
+    const subj = subjRaw && !/^[0-9a-f]{20,}$/i.test(subjRaw) ? subjRaw : 'General'
     items.push({
-      subj: String(subjectCol >= 0 ? row[subjectCol] || 'General' : 'General'),
-      chapter: row[col('Chapter')] || '',
-      difficulty: row[col('Difficulty')] || '',
+      subj,
+      chapter: col('Chapter') >= 0 ? row[col('Chapter')] || '' : '',
+      difficulty: diffCol >= 0 ? String(row[diffCol] || '') : '',
       q: String(row[textCol] || '').replace(/^Question \d+$/i, ''),
       img: img || null,
-      opts: options,
-      optImgs: [null, null, null, null],
+      originalImage: img || null,
+      opts: optionLabels,
+      optImgs,
       ans,
+      questionType: qType,
+      type: qType,
+      ...(correctIndices ? { correctIndices } : {}),
+      ...(numericAnswer !== undefined ? { numericAnswer } : {}),
+      ...(passageId ? { passageId } : {}),
+      ...(passageText ? { passageText } : {}),
+      ...(passageImage ? { passageImage } : {}),
       exp: String(row[col('Sol Text')] || ''),
       expImg,
+      originalSolutionImage: expImg || null,
       sourceOrder: order,
       marks: Number(marksCol >= 0 ? row[marksCol] || 1 : 1),
       negativeMarks: Number(negCol >= 0 ? row[negCol] || 0 : 0),
+      ...(partialCol >= 0 && row[partialCol] !== '' ? { partialMarks: Number(row[partialCol]) || 0 } : {}),
       language: String(languageCol >= 0 ? row[languageCol] || 'English' : 'English'),
     })
     matched++
   }
   items.sort((a, b) => Number(a.sourceOrder) - Number(b.sourceOrder))
-  return { recognized: true, items, invalid, matched }
+  return { recognized: true, items, invalid, matched, mappedImages }
 }
 export async function importFiles(files: File[]) {
   const images = new Map<string, string>(),
@@ -238,22 +306,27 @@ export async function importFiles(files: File[]) {
   for (const f of files.filter((f) => /\.zip$/i.test(f.name))) {
     const entries = unzipSync(new Uint8Array(await f.arrayBuffer()), {
       filter: (entry) => {
-        if (entry.name.includes('__MACOSX') || !/\.(png|jpe?g|gif|webp|csv|tsv|txt)$/i.test(entry.name))
+        // Protect against path traversal and __MACOSX metadata entries
+        if (entry.name.includes('__MACOSX') || /(?:^|\/)\.\.(?:\/|$)/.test(entry.name) || entry.name.startsWith('/'))
           return false
+        if (!/\.(png|jpe?g|gif|webp|csv|tsv|txt)$/i.test(entry.name)) return false
+        if (entry.originalSize > 25 * 1024 * 1024) throw Error('Single file inside archive exceeds 25 MB limit.')
         bytesTotal += entry.originalSize
         if (bytesTotal > 180 * 1024 * 1024) throw Error('Split this archive into smaller files.')
         return true
       },
     })
     for (const [name, bytes] of Object.entries(entries)) {
-      const base = name.split('/').pop()!
-      if (base.startsWith('._')) continue
+      const base = name.replace(/\\/g, '/').split('/').pop()!
+      if (!base || base.startsWith('._') || base.startsWith('.')) continue
       if (/\.(txt|csv|tsv)$/i.test(base)) {
         extra.push([base, decoder.decode(bytes)])
         continue
       }
       const type = 'image/' + base.split('.').pop()!.toLowerCase().replace(/^jpg$/, 'jpeg')
-      images.set(base, await imageData(new Blob([new Uint8Array(bytes)], { type })))
+      const url = await imageData(new Blob([new Uint8Array(bytes)], { type }))
+      images.set(base, url)
+      images.set(base.toLowerCase(), url)
     }
   }
   for (const f of files) {
@@ -280,8 +353,12 @@ export async function importFiles(files: File[]) {
   }
   if (!milestone) {
     const grouped = new Map<number, Question>()
+    const seenLower = new Set<string>()
     for (const [name, url] of images) {
-      const match = name.toLowerCase().match(/^(?:q|ques)?0*(\d+)(?:[_-]?([a-d]|ans|sol))?\.[a-z]+$/)
+      const lower = name.toLowerCase()
+      if (seenLower.has(lower)) continue
+      seenLower.add(lower)
+      const match = lower.match(/^(?:q|ques)?0*(\d+)(?:[_-]?([a-d]|ans|sol))?\.[a-z]+$/)
       if (!match) {
         skipped++
         continue

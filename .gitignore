@@ -54,6 +54,9 @@ server/.env
 server/data/
 server/client_secret*.json
 server/scripts/__pycache__/
+server/src/__pycache__/
+server/worker/.venv/
+server/worker/__pycache__/
 server/admin/node_modules/
 server/student/node_modules/
 server/student/.next/

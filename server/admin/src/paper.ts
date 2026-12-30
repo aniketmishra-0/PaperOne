@@ -1,7 +1,36 @@
 import { type Api, type Paper } from './api'
+import type {
+  ContentBlock,
+  DetectedRegion,
+  OptionBlock,
+  QuestionKind,
+  VerificationMeta,
+  VerificationStatus,
+} from '../../src/contentBlocks'
 export type ImageUrl = string | null
 export type Reading = { question: string; options: string[]; solution: string }
-export type ScanCheck = { fallback?: boolean; models: string[]; reasons: string[]; readings?: Reading[]; edited?: boolean }
+export type ScanCheck = {
+  fallback?: boolean
+  models: string[]
+  reasons: string[]
+  readings?: Reading[]
+  edited?: boolean
+  smart?: {
+    verificationStatus: VerificationStatus
+    verificationMeta: VerificationMeta
+    detectedRegions?: DetectedRegion[]
+    solutionRegions?: DetectedRegion[]
+    optionCropUrls?: Array<string | null>
+    readings?: {
+      question: Record<string, string>
+      options: Record<string, string[]>
+      solution: Record<string, string>
+    }
+    diagramUrl?: string | null
+    diagramCrop?: [number, number, number, number, number, number] | null
+    solutionDiagramUrl?: string | null
+  }
+}
 export type Question = {
   _scan?: ScanCheck
   _approval?: { receipt: string; snapshot: string }
@@ -15,6 +44,24 @@ export type Question = {
   expImg?: ImageUrl
   sourceImage?: string
   sourceSolution?: string
+  originalImage?: string | null
+  originalSolutionImage?: string | null
+  questionType?: QuestionKind
+  type?: QuestionKind
+  correctIndices?: number[]
+  numericAnswer?: number
+  numericTolerance?: number
+  passageId?: string
+  passageText?: string
+  passageImage?: string | null
+  language?: string
+  contentBlocks?: ContentBlock[]
+  optionBlocks?: OptionBlock[]
+  solutionBlocks?: ContentBlock[]
+  verificationStatus?: VerificationStatus
+  verificationMeta?: VerificationMeta
+  figure?: [number, number, number, number, number, number]
+  figureAlt?: string
   _visualQuestion?: boolean
   _visualSolution?: boolean
   _originalimg?: string
@@ -25,6 +72,7 @@ export type Question = {
   optionsHi?: string[]
   marks?: number
   negativeMarks?: number
+  partialMarks?: number
   sourceOrder?: number | string
   _dup?: boolean
 }
@@ -196,7 +244,7 @@ export function detailsProblem(meta: Meta) {
 function publicQuestion(row: Question, meta: Meta) {
   const { _scan, _approval, _originalimg, _originalexpImg, _visualQuestion, _visualSolution, _dup, ...d } = row
   const subj = d.subj.trim() || 'General'
-  return {
+  const out: Record<string, unknown> = {
     // Draft restoration also merges these defaults. Keep key order stable across reloads.
     ...question(), ...d, subj, expImg: d.expImg || null,
     marks: Number(d.marks ?? meta.marks),
@@ -205,6 +253,8 @@ function publicQuestion(row: Question, meta: Meta) {
     explanation: d.exp, imageUrl: d.img, explanationImageUrl: d.expImg || null,
     optionImageUrls: d.optImgs,
   }
+  if (d.questionType && d.questionType !== 'mcq') out.type = d.questionType
+  return out
 }
 
 export function approved(q: Question, meta: Meta) {
@@ -296,8 +346,8 @@ export async function publish(
     ...(!original ? { attempts: 'New' } : {}),
     mins: Math.max(1, Number(meta.mins) || 15),
     durationMinutes: Math.max(1, Number(meta.mins) || 15),
-    marks: uploadedQs.reduce((sum, q) => sum + q.marks, 0),
-    totalMarks: uploadedQs.reduce((sum, q) => sum + q.marks, 0),
+    marks: uploadedQs.reduce((sum, q) => sum + Number(q.marks), 0),
+    totalMarks: uploadedQs.reduce((sum, q) => sum + Number(q.marks), 0),
     updatedAt: new Date().toISOString(),
     ...(original?.createdAt ? { createdAt: original.createdAt } : { createdAt: new Date().toISOString() }),
     syllabusTag: [meta.subExam, meta.tier, `${drafts.length} Qs`].filter(Boolean).join(' · '),

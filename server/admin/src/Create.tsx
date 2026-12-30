@@ -1,5 +1,6 @@
-import { canRead, readPaper } from './readScans'
+import { canRead, readPaperSmart, type OcrMode } from './readScans'
 import { Review } from './Review'
+import { FormulaEditorModal, MathText } from './FormulaEditor'
 import { useEffect, useState, useRef } from 'react'
 import {
   ArrowRight,
@@ -19,6 +20,12 @@ import {
   Table2,
   LayoutList,
   GitFork,
+  Pause,
+  Play,
+  RotateCcw,
+  Sigma,
+  History,
+  Square,
 } from 'lucide-react'
 import { useStudio, Button, Pick, TextField, Field, Textarea, Toggle, Spinner, Rail } from './ui'
 import {
@@ -58,8 +65,39 @@ export function Create({ testId }: { testId: string }) {
     confirm,
     api,
   } = useStudio()
-  const [autoRead, setAutoRead] = useState(() => localStorage.getItem('paperadmin.readScans') === '1')
-  const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('paperadmin.localOnly') === '1')
+  const [autoRead, setAutoRead] = useState(() => localStorage.getItem('paperadmin.readScans') !== '0')
+  const [ocrMode, setOcrMode] = useState<OcrMode>(() => {
+    const saved = localStorage.getItem('paperadmin.ocrMode')
+    return saved === 'server_ocr' || saved === 'local_mac' ? saved : 'auto'
+  })
+  const [mathOcr, setMathOcr] = useState(() => localStorage.getItem('paperadmin.mathOcr') !== '0')
+  const [localWorkerOnline, setLocalWorkerOnline] = useState<boolean | null>(null)
+  const [jobHistory, setJobHistory] = useState<
+    Array<{
+      id: string
+      title: string
+      mode: string
+      status: string
+      totalItems: number
+      completedItems: number
+      matchedItems: number
+      reviewItems: number
+      failedItems: number
+      createdAt: string
+    }>
+  >([])
+  const [showHistory, setShowHistory] = useState(false)
+  const [scanProgress, setScanProgress] = useState<{
+    done: number
+    total: number
+    matched: number
+    needsReview: number
+    failed: number
+    etaSeconds: number | null
+    paused: boolean
+    jobId?: string
+  } | null>(null)
+  const pauseRef = useRef(false)
   const isClone = testId.startsWith('clone:')
   const sourceId = isClone ? testId.slice(6) : testId
   const exam = taxonomy.find((t) => t.id === 'ssc')?.id || taxonomy[0]?.id
@@ -211,16 +249,45 @@ export function Create({ testId }: { testId: string }) {
     update({ drafts: [...qs, question(qs.at(-1)?.subj)] })
     pick(qs.length)
   }
-  const read = (rows: Question[], save: (snapshot: Question[]) => void) => {
+  const loadStatus = () => {
+    api<{ localWorkerOnline: boolean }>('admin/import/status', 'GET')
+      .then((res) => setLocalWorkerOnline(Boolean(res.localWorkerOnline)))
+      .catch(() => setLocalWorkerOnline(false))
+  }
+  const loadHistory = () => {
+    api<{ jobs: typeof jobHistory }>('admin/import/jobs?limit=15', 'GET')
+      .then((res) => setJobHistory(res.jobs || []))
+      .catch(() => {})
+  }
+  useEffect(() => {
+    loadStatus()
+  }, [])
+
+  const read = (rows: Question[], save: (snapshot: Question[]) => void, title?: string) => {
     reading.current = true
     stopAfterCurrent.current = false
+    pauseRef.current = false
     setScanning(true)
-    return readPaper(rows, api, (done,total,snapshot,notice) => {
-      if (!reading.current) return false
-      inform((notice || 'Checking scans with two readers')+' · '+done+' / '+total)
-      if (done && done % 5 === 0 && done < total) save([...snapshot])
-      if (stopAfterCurrent.current) return false
-    }, localOnly).finally(()=>setScanning(false))
+    return readPaperSmart(rows, api, {
+      mode: ocrMode,
+      mathOcr,
+      language: m.language || 'auto',
+      title: title || m.title || 'Smart Import',
+      shouldPause: () => pauseRef.current,
+      shouldStop: () => stopAfterCurrent.current || !reading.current,
+      progress: ({ done, total, matched, needsReview, failed, etaSeconds, snapshot, notice, jobId }) => {
+        if (!reading.current) return false
+        setScanProgress({ done, total, matched, needsReview, failed, etaSeconds, paused: pauseRef.current, jobId })
+        const eta = etaSeconds != null ? ` · ~${etaSeconds}s left` : ''
+        inform(`${notice || 'OneAI Smart Import'} · ${done}/${total}${eta} · ${matched} matched · ${needsReview} review${failed ? ` · ${failed} failed` : ''}`)
+        if (done && (done % 5 === 0 || done === total)) save([...snapshot])
+        if (stopAfterCurrent.current) return false
+      },
+    }).finally(() => {
+      setScanning(false)
+      pauseRef.current = false
+      loadHistory()
+    })
   }
   function loadFiles(list: FileList | null) {
     const files = Array.from(list || [])
@@ -238,13 +305,13 @@ export function Create({ testId }: { testId: string }) {
       })
       save(imported)
       pick(qs.length)
-      let message=''
-      if (autoRead && imported.some(canRead)) {
+      let message = ''
+      if (autoRead && imported.some((q) => canRead(q, true))) {
         persist()
-        const result=await read(imported,save)
+        const result = await read(imported, save, title || m.title)
         if (!reading.current) return
         save(result.rows)
-        message=result.message
+        message = result.message
       }
       inform(
         'Imported ' +
@@ -483,24 +550,222 @@ export function Create({ testId }: { testId: string }) {
                     </Button>
                   </div>
                 </div>
-                <div className="well stack p-4">
-                  <Toggle label="OneAI · Convert scans to editable text on import" checked={autoRead}
-                    change={(on) => { setAutoRead(on); localStorage.setItem('paperadmin.readScans',on?'1':'0') }} />
-                  {autoRead && <Toggle label="Use server OCR only" checked={localOnly}
-                    change={on => { setLocalOnly(on); localStorage.setItem('paperadmin.localOnly',on?'1':'0') }} />}
-                  <p className="text-xs text-muted-foreground">
-                    {localOnly ? 'Two readers run on the PaperOne server. Scans stay off OpenRouter.' :
-                      'OneAI uses OpenRouter and switches to server OCR when providers are busy.'}
-                    {' '}Only matching text replaces a scan. Differences stay as images.
-
-                    Check the answer key and approve every question in Review, including AI matches.
+                <div className="well stack p-4 !gap-3.5 border border-zinc-300/70 dark:border-zinc-700/70">
+                  <div className="pair">
+                    <div>
+                      <strong className="text-sm">OneAI Smart Import</strong>
+                      <p className="text-xs text-muted-foreground">
+                        Automatic layout detection, diagram cropping, math formula LaTeX-OCR & independent verification.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const nextOpen = !showHistory
+                        setShowHistory(nextOpen)
+                        if (nextOpen) loadHistory()
+                      }}
+                    >
+                      <History size={13} /> History
+                    </Button>
+                  </div>
+                  <Toggle
+                    label="Convert scanned questions automatically on import"
+                    checked={autoRead}
+                    change={(on) => {
+                      setAutoRead(on)
+                      localStorage.setItem('paperadmin.readScans', on ? '1' : '0')
+                    }}
+                  />
+                  {autoRead && (
+                    <>
+                      <div className="grid sm:grid-cols-3 gap-2">
+                        {(
+                          [
+                            ['auto', 'Auto mode', 'OneAI + CPU OCR fallback'],
+                            ['server_ocr', 'Server OCR only', 'Stays on PaperOne server'],
+                            [
+                              'local_mac',
+                              'Local Mac worker',
+                              localWorkerOnline ? 'Worker online' : 'Queue for Mac worker',
+                            ],
+                          ] as const
+                        ).map(([id, label, desc]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={ocrMode === id}
+                            onClick={() => {
+                              setOcrMode(id)
+                              localStorage.setItem('paperadmin.ocrMode', id)
+                              if (id === 'local_mac') loadStatus()
+                            }}
+                            className={
+                              'text-left p-2.5 rounded-xl border transition-all ' +
+                              (ocrMode === id
+                                ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                                : 'bg-background hover:bg-muted border-border')
+                            }
+                          >
+                            <div className="text-xs font-semibold flex items-center gap-1.5">
+                              {label}
+                              {id === 'local_mac' && (
+                                <span
+                                  className={
+                                    'inline-block size-2 rounded-full ' +
+                                    (localWorkerOnline ? 'bg-emerald-500' : 'bg-zinc-400')
+                                  }
+                                />
+                              )}
+                            </div>
+                            <div
+                              className={
+                                'text-[11px] mt-0.5 ' +
+                                (ocrMode === id ? 'opacity-80' : 'text-muted-foreground')
+                              }
+                            >
+                              {desc}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                      <Toggle
+                        label="Mathematical OCR (Pix2Tex / LaTeX-OCR per formula region)"
+                        checked={mathOcr}
+                        change={(on) => {
+                          setMathOcr(on)
+                          localStorage.setItem('paperadmin.mathOcr', on ? '1' : '0')
+                        }}
+                      />
+                    </>
+                  )}
+                  {scanProgress && scanProgress.total > 0 && (
+                    <div className="space-y-2 pt-2 border-t">
+                      <div className="pair text-xs">
+                        <span className="tabular-nums font-medium">
+                          {scanProgress.paused ? 'Paused · ' : ''}
+                          {scanProgress.done} / {scanProgress.total} processed
+                          {scanProgress.etaSeconds != null && !scanProgress.paused
+                            ? ` · ~${scanProgress.etaSeconds}s remaining`
+                            : ''}
+                        </span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {scanProgress.matched} matched · {scanProgress.needsReview} review
+                          {scanProgress.failed ? ` · ${scanProgress.failed} failed` : ''}
+                        </span>
+                      </div>
+                      <progress
+                        className="w-full h-2 accent-zinc-900 dark:accent-zinc-100"
+                        max={scanProgress.total}
+                        value={scanProgress.done}
+                      />
+                      {scanning && (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              pauseRef.current = !pauseRef.current
+                              setScanProgress((prev) => (prev ? { ...prev, paused: pauseRef.current } : prev))
+                            }}
+                          >
+                            {scanProgress.paused ? <Play size={12} /> : <Pause size={12} />}
+                            {scanProgress.paused ? 'Resume' : 'Pause'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              stopAfterCurrent.current = true
+                              inform('Stopping after current question. Converted results are kept.')
+                            }}
+                          >
+                            <Square size={12} /> Stop
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {autoRead && !scanning && qs.some((q) => canRead(q, true)) && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          run(async () => {
+                            const result = await read(qs, (drafts) => update({ drafts }))
+                            if (!reading.current) return
+                            update({ drafts: result.rows })
+                            inform('Smart Import' + result.message)
+                          })
+                        }
+                      >
+                        Convert remaining scans
+                      </Button>
+                      {qs.some((q) => q.verificationStatus === 'processing_failed') && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            run(async () => {
+                              const target = qs.map((q) =>
+                                q.verificationStatus === 'processing_failed'
+                                  ? { ...q, verificationStatus: undefined }
+                                  : q,
+                              )
+                              const result = await read(target, (drafts) => update({ drafts }))
+                              if (!reading.current) return
+                              update({ drafts: result.rows })
+                              inform('Retried failed' + result.message)
+                            })
+                          }
+                        >
+                          <RotateCcw size={13} /> Retry failed
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {showHistory && (
+                    <div className="border-t pt-3 space-y-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Recent import jobs
+                      </h3>
+                      {!jobHistory.length ? (
+                        <p className="text-xs text-muted-foreground">No queued background jobs yet.</p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-40 overflow-auto">
+                          {jobHistory.map((j) => (
+                            <div key={j.id} className="flex items-center justify-between gap-2 text-xs p-2 rounded-lg border bg-background">
+                              <div className="min-w-0">
+                                <div className="font-medium truncate">{j.title}</div>
+                                <div className="text-muted-foreground">
+                                  {j.mode} · {j.completedItems}/{j.totalItems} · {j.status}
+                                </div>
+                              </div>
+                              {j.failedItems > 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    run(async () => {
+                                      await api(`admin/import/jobs/${j.id}/retry_failed`, 'POST', {})
+                                      loadHistory()
+                                    })
+                                  }
+                                >
+                                  Retry failed
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-muted-foreground">
+                    Excel answer keys, marks, negative marking, and option order stay locked. Diagrams are preserved as image crops while text and math stay editable.
                   </p>
-                  {autoRead && qs.some(canRead) && <Button variant="outline" onClick={()=>run(async()=>{
-                    const result=await read(qs,drafts=>update({drafts}))
-                    if (!reading.current) return
-                    update({drafts:result.rows})
-                    inform('Paper'+result.message)
-                  })}>Convert remaining scans</Button>}
                 </div>
                 <label
                   className="well flex flex-col gap-2 items-center p-6 text-center cursor-pointer focus-within:ring-1 border-2 border-dashed border-border hover:border-primary/50 transition-colors"
@@ -927,8 +1192,25 @@ function QuestionForm({
   previous: () => void
   last: boolean
 }) {
+  const [formulaFor, setFormulaFor] = useState<{ kind: 'q' | 'exp' | 'opt'; optIdx?: number; initial: string } | null>(null)
+  const insertFormula = (latex: string, wrap: 'inline' | 'display' | 'raw') => {
+    const out = wrap === 'display' ? `\\[${latex}\\]` : wrap === 'inline' ? `$${latex}$` : latex
+    if (!formulaFor) return
+    if (formulaFor.kind === 'q') edit({ q: q.q ? `${q.q} ${out}` : out })
+    else if (formulaFor.kind === 'exp') edit({ exp: q.exp ? `${q.exp}\n${out}` : out })
+    else if (formulaFor.kind === 'opt' && formulaFor.optIdx !== undefined) {
+      edit({ opts: q.opts.map((v, n) => (n === formulaFor.optIdx ? out : v)) })
+    }
+  }
   return (
     <section className="surface stack">
+      {formulaFor && (
+        <FormulaEditorModal
+          initialLatex={formulaFor.initial}
+          onInsert={insertFormula}
+          onClose={() => setFormulaFor(null)}
+        />
+      )}
       <div className="pair">
         <h2>Question {index + 1}</h2>
         <Button variant="ghost" onClick={remove}>
@@ -974,6 +1256,17 @@ function QuestionForm({
       <Field label="Question">
         <Textarea id="question-text" value={q.q} onChange={(e) => edit({ q: e.target.value })} />
       </Field>
+      {q.q && (q.q.includes('$') || q.q.includes('\\[')) && (
+        <div className="well p-3 text-sm">
+          <div className="eyebrow mb-1">Math preview</div>
+          <MathText text={q.q} />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setFormulaFor({ kind: 'q', initial: '' })}>
+          <Sigma size={14} /> Open Formula Editor
+        </Button>
+      </div>
       <details>
         <summary>Hindi translation</summary>
         <div className="stack mt-4">
@@ -1048,8 +1341,21 @@ function QuestionForm({
               placeholder={'Option ' + 'ABCDEF'[i]}
               change={(s) => edit({ opts: q.opts.map((v, n) => (n === i ? s : v)) })}
             />
+            <Button
+              size="icon"
+              variant="ghost"
+              title={'Formula editor for Option ' + 'ABCDEF'[i]}
+              onClick={() => setFormulaFor({ kind: 'opt', optIdx: i, initial: o })}
+            >
+              <Sigma size={14} />
+            </Button>
             {q.ans === i && <Check size={16} />}
           </div>
+          {o && (o.includes('$') || o.includes('\\[')) && (
+            <div className="mb-2 pl-12 text-sm">
+              <MathText text={o} />
+            </div>
+          )}
           <Picture
             label={'option ' + 'ABCDEF'[i] + ' image'}
             url={q.optImgs[i]}
@@ -1060,6 +1366,17 @@ function QuestionForm({
       <Field label="Solution">
         <Textarea value={q.exp} onChange={(e) => edit({ exp: e.target.value })} />
       </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setFormulaFor({ kind: 'exp', initial: '' })}>
+          <Sigma size={14} /> Insert solution formula
+        </Button>
+      </div>
+      {q.exp && (q.exp.includes('$') || q.exp.includes('\\[')) && (
+        <div className="well p-3 text-sm">
+          <div className="eyebrow mb-1">Solution math preview</div>
+          <MathText text={q.exp} />
+        </div>
+      )}
       <Picture
         label="solution image"
         url={q.expImg}

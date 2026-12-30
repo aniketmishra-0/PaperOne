@@ -2126,7 +2126,30 @@
     function paperScan(url, alt) {
       return `<button type="button" class="paper-scan" data-scan="${escapeText(url)}" aria-label="Enlarge ${escapeText(alt)}"><img src="${escapeText(url)}" alt="${escapeText(alt)}"></button>`;
     }
+    function renderMathText(raw) {
+      return window.PaperOneMath ? window.PaperOneMath.renderInlineText(raw) : escapeText(raw);
+    }
+    function adjustExamFont(delta) {
+      const next = Math.max(14, Math.min(24, (window._examFontPx || 17) + delta));
+      window._examFontPx = next;
+      document.documentElement.style.setProperty('--po-exam-font', next + 'px');
+      try { localStorage.setItem('paperone_exam_font', String(next)); } catch {}
+    }
+    try {
+      const savedFont = Number(localStorage.getItem('paperone_exam_font'));
+      if (savedFont >= 14 && savedFont <= 24) {
+        window._examFontPx = savedFont;
+        document.documentElement.style.setProperty('--po-exam-font', savedFont + 'px');
+      }
+    } catch {}
     function questionContent(q) {
+      let passage = '';
+      if (q.passageText) {
+        passage = `<div class="po-passage"><strong>Passage</strong><p>${renderMathText(q.passageText)}</p>${q.passageImage ? paperScan(q.passageImage, 'Passage diagram') : ''}</div>`;
+      }
+      if (Array.isArray(q.contentBlocks) && q.contentBlocks.length && window.PaperOneMath) {
+        return passage + `<div class="paper-stem po-blocks">${window.PaperOneMath.renderBlocks(q.contentBlocks, paperScan)}</div>`;
+      }
       let diagram = q.img ? paperScan(q.img,'Question diagram') : '';
       if (q.sourceImage && Array.isArray(q.figure) && q.figure.length===6 && q.figure.every(Number.isFinite) && q.figure[2]>0 && q.figure[3]>0) {
         const [x,y,w,h,width] = q.figure;
@@ -2136,7 +2159,7 @@
           </span></button>`;
       }
       const text = q.img && /choose the correct option shown in the question image/i.test(q.q) ? '' : q.q;
-      return `${text ? `<p class="paper-stem">${escapeText(text)}</p>` : ''}${diagram}`;
+      return `${passage}${text ? `<p class="paper-stem">${renderMathText(text)}</p>` : ''}${diagram}`;
     }
     function solutionOptions(q, pick) {
       if (q.type==='numeric') return '';
@@ -2145,8 +2168,11 @@
       return `<ol class="review-choices">${q.opts.map((opt,n)=>{
         const letter=String.fromCharCode(65+n), right=expected.includes(n), chosen=selected.includes(n);
         const label=chosen && right ? '✓ Your answer' : right ? '✓ Correct' : chosen ? '× Your answer' : '';
+        const blk = Array.isArray(q.optionBlocks) && q.optionBlocks[n]?.content && window.PaperOneMath
+          ? window.PaperOneMath.renderBlocks(q.optionBlocks[n].content, paperScan)
+          : (opt===letter?'':renderMathText(opt));
         return `<li class="${right?'is-right':chosen?'is-wrong':''}"><b>${letter}</b>
-          <div>${q.optImgs?.[n]?paperScan(q.optImgs[n],'Option '+letter):''}${opt===letter?'':escapeText(opt)}</div>
+          <div>${q.optImgs?.[n]?paperScan(q.optImgs[n],'Option '+letter):''}${blk}</div>
           ${label?`<small>${label}</small>`:''}</li>`;
       }).join('')}</ol>`;
     }
@@ -2178,7 +2204,7 @@
         if(q.type==='numeric') return escapeText(String(value));
         return (Array.isArray(value)?value:[value]).map(n=>{
           const letter=String.fromCharCode(65+n);
-          return letter + (q.opts[n] && q.opts[n]!==letter ? ' · '+escapeText(q.opts[n]) : '');
+          return letter + (q.opts[n] && q.opts[n]!==letter ? ' · '+renderMathText(q.opts[n]) : '');
         }).join(', ');
       };
       const key=q.type==='numeric'?q.numericAnswer:q.type==='multiCorrect'&&q.correctIndices?.length?q.correctIndices:q.ans;
@@ -2204,7 +2230,9 @@
         <section>
           <header><h3>Solution</h3>${originalScan(q.sourceSolution,'solution')}</header>
           <dl class="review-summary"><div><dt>Correct answer</dt><dd>${answer(key)}</dd></div><div><dt>Your answer</dt><dd>${answer(r.answers?.[i])}</dd></div></dl>
-          ${steps.length?`<ol class="review-steps">${steps.map(line=>`<li>${escapeText(line)}</li>`).join('')}</ol>`:''}
+          ${Array.isArray(q.solutionBlocks) && q.solutionBlocks.length && window.PaperOneMath
+            ? `<div class="review-steps po-sol-blocks">${window.PaperOneMath.renderBlocks(q.solutionBlocks, paperScan)}</div>`
+            : steps.length?`<ol class="review-steps">${steps.map(line=>`<li>${renderMathText(line)}</li>`).join('')}</ol>`:''}
           ${q.expImg?paperScan(q.expImg,'Solution diagram'):steps.length?'':'<p>No explanation provided.</p>'}
         </section>
       </article>`;
@@ -2846,6 +2874,10 @@
             <span class="soft-well px-3 py-1.5 rounded-full text-[11px] font-bold sub-text">${escapeText(q.subj)}${isHindi?' · हिं':''}</span>
 
             <span class="soft-well px-2.5 py-1 rounded-full text-[10.5px] font-bold sub-text tabular-nums">You <span id="question-clock">${formatClock(activeTest.questionSeconds?.[qIdx]||0)}</span></span>
+            <div class="flex items-center gap-1" role="group" aria-label="Text size">
+              <button type="button" onclick="adjustExamFont(-1)" class="soft-raised px-2 py-1 text-[11px] font-bold sub-text cursor-pointer" aria-label="Decrease text size">A−</button>
+              <button type="button" onclick="adjustExamFont(1)" class="soft-raised px-2 py-1 text-[11px] font-bold sub-text cursor-pointer" aria-label="Increase text size">A+</button>
+            </div>
             <div class="flex-1"></div>
             <button id="review-btn" aria-pressed="${!!marked[qIdx]}" onclick="toggleReviewMark()" class="px-3 py-1.5 text-[11.5px] font-bold flex items-center gap-1 cursor-pointer ${marked[qIdx]?'soft-well warning-text':'soft-raised sub-text'}">${ICONS.flag(12)} ${marked[qIdx]?'Marked':'Review'}</button>
             <button id="clear-pick" ${sel == null ? 'hidden' : ''} onclick="clearCurrentAnswer()" class="soft-raised px-3 py-1.5 text-[11.5px] font-bold sub-text cursor-pointer">Clear</button>
@@ -2869,7 +2901,11 @@
                 <span class="w-8 h-8 flex items-center justify-center text-[12.5px] font-extrabold shrink-0" style="background:${on?'var(--accent)':'var(--recessed)'};color:${on?'var(--on-accent)':'var(--text-2)'}">${opt===String.fromCharCode(65+i)?i+1:String.fromCharCode(65+i)}</span>
                 <div class="flex-1 min-w-0 space-y-1.5">
                   ${oImg ? `<img loading="eager" decoding="async" src="${escapeText(oImg)}" alt="Option ${String.fromCharCode(65+i)}" class="max-h-[110px] object-contain" />` : ''}
-                  <span class="opt-label block text-[14px] ${on?'font-bold':'font-medium'} main-text leading-snug">${escapeText(opt)}</span>
+                  <span class="opt-label block text-[14px] ${on?'font-bold':'font-medium'} main-text leading-snug">${
+                    Array.isArray(q.optionBlocks) && q.optionBlocks[i]?.content && window.PaperOneMath
+                      ? window.PaperOneMath.renderBlocks(q.optionBlocks[i].content, paperScan)
+                      : renderMathText(opt)
+                  }</span>
                 </div>
               </button>`;
             }).join('')}

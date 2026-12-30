@@ -1,4 +1,5 @@
 import '../widgets/reading_surface.dart';
+import '../widgets/math_content.dart';
 import '../widgets/one_ai_mark.dart';
 import '../models/score_outlook.dart';
 import '../services/paper_media.dart';
@@ -1010,17 +1011,31 @@ class _MockTestScreenState extends State<MockTestScreen>
                   children: [
                     if (hasImage) _optionPicture(context, q, i),
                     if (!hasImage || (label.isNotEmpty && label != letter))
-                      Text(
-                        label.isEmpty ? letter : label,
-                        style: TextStyle(
-                          fontSize: _font - 1,
-                          height: 1.4,
-                          color: p.textPrimary,
-                          fontWeight: picked
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
+                      (q.optionBlocks != null &&
+                              i < q.optionBlocks!.length &&
+                              q.optionBlocks![i].isNotEmpty)
+                          ? MathContentBlocks(
+                              blocks: q.optionBlocks![i],
+                              style: TextStyle(
+                                fontSize: _font - 1,
+                                height: 1.4,
+                                color: p.textPrimary,
+                                fontWeight: picked
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            )
+                          : MathText(
+                              label.isEmpty ? letter : label,
+                              style: TextStyle(
+                                fontSize: _font - 1,
+                                height: 1.4,
+                                color: p.textPrimary,
+                                fontWeight: picked
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
                   ],
                 ),
               ),
@@ -1406,18 +1421,56 @@ class _MockTestScreenState extends State<MockTestScreen>
                     ],
                   ),
                   const SizedBox(height: 14),
-                  if (hasImage)
-                    _picture(context, q.imageBytes, q.imageUrl, zoomable: true),
-                  if (prompt.isNotEmpty)
-                    Text(
-                      prompt,
+                  if (q.passageText != null && q.passageText!.trim().isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.recessed,
+                        border: Border(
+                          left: BorderSide(color: p.accent, width: 3),
+                        ),
+                      ),
+                      child: MathText(
+                        q.passageText!,
+                        style: TextStyle(
+                          fontSize: _font - 1.5,
+                          height: 1.5,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                  if (q.contentBlocks != null && q.contentBlocks!.isNotEmpty)
+                    MathContentBlocks(
+                      blocks: q.contentBlocks!,
                       style: TextStyle(
                         fontSize: _font,
                         height: 1.48,
                         color: p.textPrimary,
                         fontWeight: FontWeight.w500,
                       ),
-                    ),
+                      imageBuilder: (ctx, url, _) =>
+                          _picture(ctx, null, url, zoomable: true),
+                    )
+                  else ...[
+                    if (hasImage)
+                      _picture(
+                        context,
+                        q.imageBytes,
+                        q.imageUrl,
+                        zoomable: true,
+                      ),
+                    if (prompt.isNotEmpty)
+                      MathText(
+                        prompt,
+                        style: TextStyle(
+                          fontSize: _font,
+                          height: 1.48,
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: 4),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,

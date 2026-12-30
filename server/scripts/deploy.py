@@ -34,7 +34,7 @@ def bundle(dest):
         for path in (ROOT / name).rglob("*"):
             if path.is_symlink():
                 sys.exit("Remove symbolic links from the server bundle.")
-            if path.is_file() and (path.relative_to(ROOT).as_posix()=="public/manrope-license.txt" or path.relative_to(ROOT).as_posix() == "src/scanOCR.py" or path.suffix == ".ts" or path.name == "bundled-keys.json" or
+            if path.is_file() and (path.relative_to(ROOT).as_posix()=="public/manrope-license.txt" or path.relative_to(ROOT).as_posix() in ("src/scanOCR.py", "src/smart_ocr.py") or path.suffix == ".ts" or path.name == "bundled-keys.json" or
                                    (path.is_relative_to(ROOT / "public/site/_next/data") and path.suffix == ".json") or
                                    (name == "public" and path.suffix in (".js", ".html", ".css", ".png", ".svg", ".woff2", ".webp")) or
                                    re.fullmatch(r"public/notes/n-[1-4]\.pdf", str(path.relative_to(ROOT)))):
@@ -185,7 +185,8 @@ def main():
                       TURSO_DATABASE_URL=db_url, TURSO_AUTH_TOKEN=config["TURSO_AUTH_TOKEN"],
                       OPENROUTER_API_KEY=local["OPENROUTER_API_KEY"], OPENROUTER_MODEL="openrouter/free")
         optional_keys = ("PAPERONE_REDIS_URL", "FACULTY_PIN", "REVIEWER_PIN",
-                         "OPENROUTER_VISION_MODEL", "OPENROUTER_VERIFY_MODEL")
+                         "OPENROUTER_VISION_MODEL", "OPENROUTER_VERIFY_MODEL",
+                         "ONEAI_WORKER_TOKEN", "ONEAI_MATH_ENGINE")
         for key in optional_keys:
             if local.get(key):
                 values[key] = local[key]

@@ -24,10 +24,12 @@ async function loadEngine() {
       .map(([id, row]) => [id, [row[2], row[3]]]),
   )
   for (const src of [
+    '/katex/katex.min.js',
+    '/math-render.js?v=20261230-smart1',
     '/study-data.js?v=20261230-review1',
     '/student-sync.js?v=20261230-review1',
     '/student-layout.js?v=20261230i',
-    '/study-engine.js?v=20261230-review1',
+    '/study-engine.js?v=20261230-smart1',
   ]) {
     await new Promise<void>((resolve, reject) => {
       const script = document.createElement('script')
@@ -54,8 +56,9 @@ export default function Study() {
               "\n    (function () {\n      var mode = 'system';\n      try { mode = localStorage.getItem('softprep_theme_mode') || 'system'; } catch (e) {}\n      var sysDark = false;\n      try { sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) {}\n      var dark = mode === 'dark' || (mode === 'system' && sysDark);\n      var r = document.documentElement;\n      r.classList.toggle('theme-dark', dark);\n      r.classList.toggle('theme-light', !dark);\n    })();\n  ",
           }}
         />
+        <link rel="stylesheet" href="/katex/katex.min.css" />
         <link rel="stylesheet" href="/study-utilities.css?v=20261230i" />
-        <link rel="stylesheet" href="/study.css?v=20261230-review1" />
+        <link rel="stylesheet" href="/study.css?v=20261230-smart1" />
       </Head>
       <StudyLessons />
 

@@ -1,5 +1,25 @@
 import { readScans } from './scanText';
 import { approveQuestion, reviewProblem } from './questionReview';
+import {
+  analyzeQuestionScans,
+  hashScanKey,
+  retrySelectedRegion,
+} from './smartPipeline';
+import {
+  claimLocalWorkerItem,
+  completeLocalWorkerItem,
+  controlImportJob,
+  createImportJob,
+  getCachedOcr,
+  getImportJob,
+  getWorkerStatus,
+  isAuthorizedWorker,
+  listImportJobs,
+  recordWorkerHeartbeat,
+  retryJobItem,
+  setCachedOcr,
+  type ImportMode,
+} from './importJobs';
 import students, { adminPassRoutes, getStudentIdFromCookie, getStudentPass, hasStudentSession } from './students';
 import { getOneAiUsed, incrementOneAiUsed } from './aiQuota';
 import { layoutRoutes, studentLayout } from './layout';
@@ -103,6 +123,251 @@ app.post('/api/admin/scan-text', async c => {
   catch {
     return c.json({error:'Scan reading unavailable. Original images retained.'},503);
   }
+});
+
+// ---------- ONEAI SMART IMPORT API ----------
+const validDataImage = (s: unknown) =>
+  typeof s === 'string' &&
+  (!s || (s.length <= 5600000 && /^data:image\/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(s)));
+
+app.get('/api/admin/import/status', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  return c.json(await getWorkerStatus());
+});
+
+app.post('/api/admin/import/smart-scan', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const body = await parseJsonObject(c);
+  const questionScan = typeof body?.question === 'string' ? body.question : '';
+  const solutionScan = typeof body?.solution === 'string' ? body.solution : '';
+  const count = Number(body?.count ?? 4);
+  const mathOcr = body?.mathOcr !== false;
+  const language = typeof body?.language === 'string' ? body.language.slice(0, 24) : 'auto';
+  const mode = typeof body?.mode === 'string' ? body.mode.slice(0, 24) : 'auto';
+  if (!Number.isInteger(count) || count < 2 || count > 6 || (!questionScan && !solutionScan) ||
+      !validDataImage(questionScan) || !validDataImage(solutionScan)) {
+    return c.json({error:'Expected valid question or solution scan images.'},400);
+  }
+  const cacheKey = 'smart-v1:' + hashScanKey([questionScan, solutionScan, count, mathOcr, language, mode]);
+  if (body?.force !== true) {
+    const cached = await getCachedOcr(cacheKey);
+    if (cached) return c.json({ ...cached, cached: true });
+  }
+  try {
+    const result = await analyzeQuestionScans({
+      questionScan,
+      solutionScan,
+      optionCount: count,
+      mathOcr,
+      language,
+      engineMode: mode,
+    });
+    await setCachedOcr(cacheKey, result.verificationMeta.engines.join('+'), result);
+    return c.json(result);
+  } catch (err) {
+    console.error('[SmartScan Error]', err instanceof Error ? err.message : err);
+    return c.json({error:'Smart OCR unavailable. Original images retained.'},503);
+  }
+});
+
+app.post('/api/admin/import/retry-region', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const body = await parseJsonObject(c);
+  const image = typeof body?.image === 'string' ? body.image : '';
+  const box = body?.box;
+  const mode = body?.mode === 'text' || body?.mode === 'math' ? body.mode : 'auto';
+  const language = typeof body?.language === 'string' ? body.language.slice(0, 24) : 'auto';
+  if (!image || !validDataImage(image) || !Array.isArray(box) || box.length !== 4 || box.some(v => typeof v !== 'number' || !Number.isFinite(v))) {
+    return c.json({error:'Expected valid image and region box [x,y,w,h].'},400);
+  }
+  try {
+    return c.json(await retrySelectedRegion({ image, box: box as [number, number, number, number], mode, language }));
+  } catch {
+    return c.json({error:'Region OCR failed.'},503);
+  }
+});
+
+app.post('/api/admin/import/jobs', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const body = await parseJsonObject(c);
+  if (!body || !Array.isArray(body.items) || !body.items.length) {
+    return c.json({error:'Provide an items array to queue.'},400);
+  }
+  const modeRaw = String(body.mode || 'auto');
+  const mode: ImportMode = modeRaw === 'server_ocr' || modeRaw === 'local_mac' ? modeRaw : 'auto';
+  const items = body.items.slice(0, 2000).map((raw, i) => {
+    const it = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const q = typeof it.questionScan === 'string' ? it.questionScan : '';
+    const s = typeof it.solutionScan === 'string' ? it.solutionScan : '';
+    if (!validDataImage(q) || !validDataImage(s)) throw Error('Invalid image in queue item ' + (i + 1));
+    return {
+      sourceOrder: typeof it.sourceOrder === 'string' || typeof it.sourceOrder === 'number' ? it.sourceOrder : i + 1,
+      questionScan: q,
+      solutionScan: s,
+      optionCount: Number(it.optionCount ?? 4),
+    };
+  });
+  try {
+    const job = await createImportJob({
+      title: String(body.title || 'Smart Import Job'),
+      mode,
+      mathOcr: body.mathOcr !== false,
+      language: String(body.language || 'auto'),
+      items,
+    });
+    return c.json({ ok: true, job }, 201);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Could not queue job.' }, 400);
+  }
+});
+
+app.get('/api/admin/import/jobs', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const limit = Number(c.req.query('limit') || 30);
+  return c.json({ jobs: await listImportJobs(Number.isFinite(limit) ? limit : 30) });
+});
+
+app.get('/api/admin/import/jobs/:id', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const includeResults = c.req.query('results') === '1';
+  const job = await getImportJob(c.req.param('id'), includeResults);
+  if (!job) return c.json({error:'Import job not found.'},404);
+  return c.json({ job });
+});
+
+app.post('/api/admin/import/jobs/:id/items/:index/retry', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const idx = Number(c.req.param('index'));
+  if (!Number.isInteger(idx) || idx < 0) return c.json({error:'Invalid item index.'},400);
+  const job = await retryJobItem(c.req.param('id'), idx);
+  if (!job) return c.json({error:'Import item not found.'},404);
+  return c.json({ ok: true, job });
+});
+
+app.post('/api/admin/import/jobs/:id/:action', async c => {
+  if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);
+  const action = c.req.param('action');
+  if (action !== 'pause' && action !== 'resume' && action !== 'cancel' && action !== 'retry_failed') {
+    return c.json({error:'Unsupported job action.'},400);
+  }
+  const job = await controlImportJob(c.req.param('id'), action);
+  if (!job) return c.json({error:'Import job not found.'},404);
+  return c.json({ ok: true, job });
+});
+
+// Outbound-only authenticated Local Mac Worker endpoints (no public port on Mac required).
+app.post('/api/admin/import/worker/heartbeat', async c => {
+  if (!isAuthorizedWorker(c.req.header('x-worker-token')) && !isAuthorizedAdmin(c))
+    return c.json({error:'Worker authorization required.'},401);
+  const body = await parseJsonObject(c);
+  const workerId = String(body?.workerId || 'local-mac').slice(0, 80);
+  const platform = String(body?.platform || 'darwin').slice(0, 40);
+  const status = String(body?.status || 'idle').slice(0, 24);
+  const capabilities = body?.capabilities && typeof body.capabilities === 'object' ? (body.capabilities as Record<string, unknown>) : {};
+  await recordWorkerHeartbeat(workerId, platform, capabilities, status);
+  return c.json({ ok: true });
+});
+
+app.post('/api/admin/import/worker/claim', async c => {
+  if (!isAuthorizedWorker(c.req.header('x-worker-token')) && !isAuthorizedAdmin(c))
+    return c.json({error:'Worker authorization required.'},401);
+  const body = await parseJsonObject(c);
+  const workerId = String(body?.workerId || 'local-mac').slice(0, 80);
+  const item = await claimLocalWorkerItem(workerId);
+  return c.json({ ok: true, item });
+});
+
+app.post('/api/admin/import/worker/complete', async c => {
+  if (!isAuthorizedWorker(c.req.header('x-worker-token')) && !isAuthorizedAdmin(c))
+    return c.json({error:'Worker authorization required.'},401);
+  const body = await parseJsonObject(c);
+  const workerId = String(body?.workerId || 'local-mac').slice(0, 80);
+  const itemId = String(body?.itemId || '');
+  if (!itemId) return c.json({error:'itemId required.'},400);
+  const ok = await completeLocalWorkerItem(workerId, itemId, {
+    ok: body?.ok === true,
+    result: body?.result as never,
+    error: typeof body?.error === 'string' ? body.error : undefined,
+    processingMs: typeof body?.processingMs === 'number' ? body.processingMs : undefined,
+  });
+  return ok ? c.json({ ok: true }) : c.json({ error: 'Claimed item not found.' }, 404);
+});
+
+// Sanitized student exam endpoint: NEVER exposes correct answers or solutions prior to submission.
+app.get('/api/tests/:id/exam', async c => {
+  const row = await db.query('SELECT payload FROM published_tests WHERE id = ?').get(c.req.param('id'));
+  if (!row) return c.json({ error: 'Test not found' }, 404);
+  const test = safeParsePayload(String(row.payload));
+  if (!test) return c.json({ error: 'Test unavailable' }, 404);
+  const rawQs = Array.isArray(test.questions) ? test.questions : Array.isArray(test.qs) ? test.qs : [];
+  const sanitized = rawQs.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const {
+      ans, correctIndex, correctIndices, numericAnswer, exp, explanation, expImg, explanationImageUrl,
+      solutionBlocks, sourceSolution, _scan, _approval, ...safe
+    } = item as Record<string, unknown>;
+    return safe;
+  });
+  return c.json({
+    test: { ...test, questions: sanitized, qs: sanitized },
+  });
+});
+
+app.post('/api/tests/:id/submit', async c => {
+  const row = await db.query('SELECT payload FROM published_tests WHERE id = ?').get(c.req.param('id'));
+  if (!row) return c.json({ error: 'Test not found' }, 404);
+  const test = safeParsePayload(String(row.payload));
+  if (!test) return c.json({ error: 'Test unavailable' }, 404);
+  const body = await parseJsonObject(c);
+  if (!body || !body.answers || typeof body.answers !== 'object') {
+    return c.json({ error: 'Expected answers map.' }, 400);
+  }
+  const answers = body.answers as Record<string, unknown>;
+  const rawQs = (Array.isArray(test.questions) ? test.questions : Array.isArray(test.qs) ? test.qs : []) as Array<Record<string, unknown>>;
+  let score = 0, totalMarks = 0, correct = 0, wrong = 0, skipped = 0;
+  const review = rawQs.map((q, i) => {
+    const marks = typeof q.marks === 'number' ? q.marks : 4;
+    const neg = typeof q.negativeMarks === 'number' ? q.negativeMarks : 1;
+    totalMarks += marks;
+    const pick = answers[String(i)];
+    const expected = typeof q.ans === 'number' ? q.ans : Number(q.correctIndex);
+    const qType = String(q.type ?? q.questionType ?? 'mcq').toLowerCase();
+    let status: 'correct' | 'wrong' | 'skipped' = 'skipped';
+    if (pick === undefined || pick === null || pick === '') {
+      skipped++;
+    } else if (qType === 'numeric' || qType === 'numerical') {
+      const target = Number(q.numericAnswer);
+      const tol = typeof q.numericTolerance === 'number' ? q.numericTolerance : 0.01;
+      if (Number.isFinite(target) && Math.abs(Number(pick) - target) <= tol) {
+        status = 'correct'; score += marks; correct++;
+      } else {
+        status = 'wrong'; score -= neg; wrong++;
+      }
+    } else if (qType === 'multicorrect' && Array.isArray(q.correctIndices) && Array.isArray(pick)) {
+      const expSet = new Set(q.correctIndices.map(Number));
+      const pickSet = new Set(pick.map(Number));
+      const allValid = [...pickSet].every(x => expSet.has(x));
+      if (!pickSet.size) skipped++;
+      else if (allValid && pickSet.size === expSet.size) { status = 'correct'; score += marks; correct++; }
+      else { status = 'wrong'; score -= neg; wrong++; }
+    } else if (Number(pick) === expected) {
+      status = 'correct'; score += marks; correct++;
+    } else {
+      status = 'wrong'; score -= neg; wrong++;
+    }
+    return {
+      index: i,
+      status,
+      correctIndex: Number.isInteger(expected) ? expected : null,
+      correctIndices: q.correctIndices ?? null,
+      numericAnswer: q.numericAnswer ?? null,
+      explanation: q.exp ?? q.explanation ?? '',
+      explanationImageUrl: q.expImg ?? q.explanationImageUrl ?? null,
+      solutionBlocks: q.solutionBlocks ?? null,
+    };
+  });
+  c.header('Cache-Control', 'no-store');
+  return c.json({ ok: true, score, totalMarks, correct, wrong, skipped, review });
 });
 
 app.post('/api/admin/check', c => studioRole(c) ? c.json({ok:true,role:studioRole(c)}) : c.json({error:'Invalid PIN'},401));
@@ -1001,7 +1266,25 @@ app.get('/practice', (c) => {
   const url = new URL(c.req.url);
   return c.redirect('/library' + url.search, 302);
 });
-for (const asset of ['studio.css','studio.js','student-sync.js','student-layout.js','study-data.js','study-engine.js','study.css','oneai-widget.js','oneai-widget.css','explore.css','study-utilities.css']) {
+// Serve self-hosted KaTeX assets (CSS, JS, woff2 fonts) for offline-capable math rendering.
+app.get('/katex/*', async c => {
+  const rel = c.req.path.slice('/katex/'.length);
+  if (!/^(?:fonts\/)?[A-Za-z0-9_.-]+\.(?:css|js|woff2|ttf)$/.test(rel)) return c.notFound();
+  const full = resolve(publicDir, 'katex', rel);
+  const base = resolve(publicDir, 'katex') + sep;
+  if (!full.startsWith(base)) return c.notFound();
+  const asset = Bun.file(full);
+  if (!(await asset.exists())) return c.notFound();
+  const type = rel.endsWith('.css')
+    ? 'text/css; charset=utf-8'
+    : rel.endsWith('.js')
+      ? 'text/javascript; charset=utf-8'
+      : rel.endsWith('.woff2')
+        ? 'font/woff2'
+        : 'font/ttf';
+  return new Response(asset, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=604800' } });
+});
+for (const asset of ['studio.css','studio.js','student-sync.js','student-layout.js','study-data.js','study-engine.js','study.css','oneai-widget.js','oneai-widget.css','explore.css','study-utilities.css','math-render.js']) {
   app.get('/'+asset, () => new Response(Bun.file(join(publicDir,asset)), {headers:{
     'Content-Type': asset.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
     'Cache-Control': 'no-cache',

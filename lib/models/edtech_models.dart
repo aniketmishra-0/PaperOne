@@ -165,6 +165,13 @@ class Question {
     this.imageUrl,
     this.optionImageUrls,
     this.explanationImageUrl,
+    this.sourceImageUrl,
+    this.passageText,
+    this.passageImageUrl,
+    this.contentBlocks,
+    this.optionBlocks,
+    this.solutionBlocks,
+    this.verificationStatus,
   });
 
   final String id;
@@ -188,6 +195,13 @@ class Question {
   final String? imageUrl;
   final List<String?>? optionImageUrls;
   final String? explanationImageUrl;
+  final String? sourceImageUrl;
+  final String? passageText;
+  final String? passageImageUrl;
+  final List<Map<String, dynamic>>? contentBlocks;
+  final List<List<Map<String, dynamic>>>? optionBlocks;
+  final List<Map<String, dynamic>>? solutionBlocks;
+  final String? verificationStatus;
 
   Set<int> get expectedIndices => correctIndices?.isNotEmpty == true
       ? correctIndices!.toSet()

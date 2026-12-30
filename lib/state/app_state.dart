@@ -792,6 +792,40 @@ class AppState extends ChangeNotifier {
           explanationImageUrl: expImg.isEmpty || expImg.startsWith('data:')
               ? null
               : expImg,
+          sourceImageUrl: (() {
+            final u = _resolveMediaUrl(q['sourceImage'] ?? q['originalImage']);
+            return u.isEmpty ? null : u;
+          })(),
+          passageText: q['passageText']?.toString(),
+          passageImageUrl: (() {
+            final u = _resolveMediaUrl(q['passageImage']);
+            return u.isEmpty ? null : u;
+          })(),
+          contentBlocks: q['contentBlocks'] is List
+              ? (q['contentBlocks'] as List)
+                    .whereType<Map>()
+                    .map((m) => Map<String, dynamic>.from(m))
+                    .toList()
+              : null,
+          optionBlocks: q['optionBlocks'] is List
+              ? (q['optionBlocks'] as List)
+                    .map(
+                      (ob) => ob is Map && ob['content'] is List
+                          ? (ob['content'] as List)
+                                .whereType<Map>()
+                                .map((m) => Map<String, dynamic>.from(m))
+                                .toList()
+                          : <Map<String, dynamic>>[],
+                    )
+                    .toList()
+              : null,
+          solutionBlocks: q['solutionBlocks'] is List
+              ? (q['solutionBlocks'] as List)
+                    .whereType<Map>()
+                    .map((m) => Map<String, dynamic>.from(m))
+                    .toList()
+              : null,
+          verificationStatus: q['verificationStatus']?.toString(),
         ),
       );
     }

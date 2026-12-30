@@ -1,5 +1,6 @@
 import { db, setKv } from './db'
 import { isDeepStrictEqual } from 'node:util'
+import { validateContentBlock } from './contentBlocks'
 
 type Row = Record<string, unknown>
 
@@ -7,6 +8,12 @@ type Row = Record<string, unknown>
 // Store the digest, never a second copy of the question or private scan readings.
 function reviewKey(row: unknown, receipt: string) {
   return 'question-review-v1:' + Bun.CryptoHasher.hash('sha256', JSON.stringify([receipt, row]), 'hex')
+}
+
+function validBlocks(list: unknown) {
+  if (list === undefined) return true
+  if (!Array.isArray(list) || list.length > 80) return false
+  return list.every(validateContentBlock)
 }
 
 function validQuestion(value: unknown) {
@@ -23,28 +30,44 @@ function validQuestion(value: unknown) {
   ]) {
     if (short in row && long in row && !isDeepStrictEqual(row[short], row[long])) return false
   }
+  const qType = String(row.type ?? row.questionType ?? 'mcq').toLowerCase()
   const text = row.q ?? row.text
   const options = row.opts ?? row.options
   const images = row.optImgs ?? row.optionImageUrls ?? []
   const answer = row.ans ?? row.correctIndex
-  if (
-    typeof text !== 'string' ||
-    (!text.trim() && !(row.img || row.imageUrl)) ||
-    !Array.isArray(options) ||
-    options.length < 2 ||
-    options.length > 6 ||
-    !Array.isArray(images) ||
-    typeof answer !== 'number' ||
-    !Number.isInteger(answer) ||
-    answer < 0 ||
-    answer >= options.length ||
-    options.some((o, i) => typeof o !== 'string' || (!o.trim() && !images[i]))
-  )
+  if (typeof text !== 'string' || (!text.trim() && !(row.img || row.imageUrl) && !Array.isArray(row.contentBlocks)))
     return false
-  const choices = options.map((o, i) =>
-    JSON.stringify([o.trim().normalize('NFC').replace(/\s+/g, ' '), images[i] || null]),
-  )
-  if (new Set(choices).size !== choices.length) return false
+  if (qType === 'numeric' || qType === 'numerical' || qType === 'integer') {
+    if (row.numericAnswer !== undefined && typeof row.numericAnswer !== 'number' && !Number.isFinite(Number(row.numericAnswer)))
+      return false
+  } else {
+    if (
+      !Array.isArray(options) ||
+      options.length < 2 ||
+      options.length > 6 ||
+      !Array.isArray(images) ||
+      typeof answer !== 'number' ||
+      !Number.isInteger(answer) ||
+      answer < 0 ||
+      answer >= options.length ||
+      options.some((o, i) => typeof o !== 'string' || (!o.trim() && !images[i]))
+    )
+      return false
+    const choices = options.map((o, i) =>
+      JSON.stringify([o.trim().normalize('NFC').replace(/\s+/g, ' '), images[i] || null]),
+    )
+    if (new Set(choices).size !== choices.length) return false
+  }
+  if (!validBlocks(row.contentBlocks) || !validBlocks(row.solutionBlocks)) return false
+  if (row.optionBlocks !== undefined) {
+    if (!Array.isArray(row.optionBlocks) || row.optionBlocks.length > 6) return false
+    if (
+      row.optionBlocks.some(
+        (ob) => !ob || typeof ob !== 'object' || !validBlocks((ob as Row).content),
+      )
+    )
+      return false
+  }
   if (row.marks !== undefined && (typeof row.marks !== 'number' || row.marks <= 0)) return false
   if (
     row.negativeMarks !== undefined &&

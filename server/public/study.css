@@ -2805,7 +2805,22 @@ html.theme-dark .po-bd-hero {
 
 /* Shared paper typography, including image-only imports. */
 .paper-stem,.review-steps li { white-space:pre-line; overflow-wrap:anywhere; }
-.paper-stem { font-size:18px; line-height:1.62; font-weight:600; }
+.paper-stem { font-size:var(--po-exam-font, 18px); line-height:1.68; font-weight:600; }
+.po-blocks { white-space:normal; }
+.po-blocks .po-block-text { white-space:pre-line; }
+.po-math-inline .katex { font-size:1.06em; }
+.po-math-display { margin:10px 0; overflow-x:auto; overflow-y:hidden; padding:4px 0; max-width:100%; -webkit-overflow-scrolling:touch; }
+.po-math-display .katex-display { margin:0; text-align:left; }
+.po-math-fallback { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:0.95em; }
+.po-passage { margin-bottom:14px; padding:12px 14px; border-left:3px solid var(--accent); background:var(--recessed); font-size:calc(var(--po-exam-font, 17px) - 2px); line-height:1.6; }
+.po-passage strong { display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px; color:var(--text-2); }
+.po-table-wrap { overflow-x:auto; margin:12px 0; }
+.po-content-table { width:100%; border-collapse:collapse; font-size:14px; }
+.po-content-table th,.po-content-table td { border:1px solid var(--divider); padding:8px 10px; text-align:left; }
+.po-content-table th { background:var(--recessed); font-weight:700; }
+.po-sol-blocks { display:grid; gap:10px; font-size:var(--po-exam-font, 16px); line-height:1.65; }
+.exam-option .opt-label { font-size:calc(var(--po-exam-font, 17px) - 1px); }
+html.theme-dark .katex { color:inherit; }
 .paper-scan,.paper-figure { display:block; max-width:100%; margin:18px 0; text-align:left; cursor:zoom-in; }
 .paper-scan img { display:block; width:auto; max-width:100%; height:auto; }
 .paper-figure span { display:block; max-width:100%; overflow:hidden; position:relative; }

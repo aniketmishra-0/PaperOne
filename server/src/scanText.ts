@@ -7,10 +7,13 @@ type Reading = { question: string; options: string[]; solution: string }
 // Keep provider outages out of the batch loop. Cache hits never consume quota.
 class UnexpectedModel extends Error {}
 const cooling = new Map<string, {until: number; strikes: number}>()
-export function retryDelay(header: string | null, now: number, strikes: number) {
+export function retryDelay(header: string | null, now: number, strikes: number, jitterRatio = 0) {
   const deadline = header && !/^\d+(?:\.\d+)?$/.test(header)
     ? Date.parse(header) - now : Number(header) * 1000
-  return Math.max(Number.isFinite(deadline) ? deadline : 0, Math.min(900000, 60000 * 2 ** strikes))
+  const base = Math.max(Number.isFinite(deadline) ? deadline : 0, Math.min(900000, 60000 * 2 ** strikes))
+  // Add bounded positive jitter (0..jitterRatio) when retrying live traffic so concurrent workers don't thunder.
+  const jitter = jitterRatio > 0 ? Math.floor(Math.random() * base * jitterRatio) : 0
+  return base + jitter
 }
 
 function pause(model: string, header: string | null = null, daily = false) {
@@ -18,7 +21,7 @@ function pause(model: string, header: string | null = null, daily = false) {
   const prior = cooling.get(model)
   const strikes = prior?.strikes ?? 0
   const tomorrow = new Date(now).setUTCHours(24, 0, 0, 0)
-  const until = Math.max(prior?.until || 0, now + retryDelay(header, now, strikes), daily ? tomorrow : 0)
+  const until = Math.max(prior?.until || 0, now + retryDelay(header, now, strikes, 0.18), daily ? tomorrow : 0)
   cooling.set(model, {until, strikes: Math.min(strikes + 1, 5)})
 }
 const nextScanAt = new Map<string, number>()

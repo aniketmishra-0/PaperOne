@@ -6,7 +6,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 1000 bun
 RUN pip install --no-cache-dir --only-binary=:all: rapidocr-onnxruntime==1.4.4 \
-      numpy==1.26.4 onnxruntime==1.19.2 opencv-python==4.10.0.84
+      rapid-latex-ocr==0.0.9 "tokenizers==0.22.2" "requests>=2.31" numpy==1.26.4 onnxruntime==1.19.2 opencv-python==4.10.0.84 \
+      sympy==1.14.0
+# Pre-warm ONNX LaTeX-OCR weights as root and make readable to the non-root bun user.
+RUN python3 -c "from rapid_latex_ocr import LaTeXOCR; import pathlib, rapid_latex_ocr; LaTeXOCR(); m = pathlib.Path(rapid_latex_ocr.__file__).parent / 'models'; assert (m / 'decoder.onnx').exists()" \
+    && python3 -c "import pathlib, rapid_latex_ocr, os; m = pathlib.Path(rapid_latex_ocr.__file__).parent / 'models'; [os.chmod(p, 0o644) for p in m.rglob('*') if p.is_file()]" || true
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
