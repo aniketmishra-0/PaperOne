@@ -622,3 +622,14 @@ test('OneAI switches to independent server readers on 429 and avoids repeated pr
     }
   }
 })
+
+test('OCR line wrapping is ignored only between prose words in the stem', async()=>{
+  const {compareReadings}=await import('./src/scanText')
+  const first={question:'Find the included side of one triangle',options:['One','Two'],solution:'Step one'}
+  const other={...first,question:'Find the included\nside of\none triangle',solution:'Step\none'}
+  expect(compareReadings(first,other,true,true)).toMatchObject({...first,solution:'',reasons:['Solutions differ']})
+  for(const question of ['11\n22', 'a\nb', '3 +\n4', 'x²\ny²']){
+    const result=compareReadings({...first,question},{...first,question:question.replace('\n',' ')},true,false)
+    expect(result.question).toBe('')
+  }
+})

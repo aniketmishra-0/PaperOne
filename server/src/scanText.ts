@@ -76,6 +76,11 @@ function normalize(s: string) {
     // OCR often omits spaces around arithmetic operators. Never join separate numbers.
     .replace(/(\d) *([+−=×÷]) *(?=\d)/g, '$1$2')
 }
+// OCR preserves printed line wraps, while a vision model may reflow the same sentence.
+// Limit this to prose inside the stem. Never join numbers, equations, choices or solution steps.
+function stemText(s: string) {
+  return normalize(s).replace(/([a-z]{2}) *\n *(?=[a-z]{2})/g, '$1 ')
+}
 function identity(model: string) {
   return model
     .trim()
@@ -191,7 +196,7 @@ export function compareReadings(a: Reading, b: Reading, question: boolean, solut
   if (question) {
     if (!a.question || !b.question) reasons.push('Question unclear, visual or incomplete')
     else {
-      if (normalize(a.question) !== normalize(b.question)) reasons.push('Question text differs')
+      if (stemText(a.question) !== stemText(b.question)) reasons.push('Question text differs')
       const changed = a.options.flatMap((v, i) =>
         normalize(v) === normalize(b.options[i]) ? [] : ['ABCDEF'[i]],
       )
