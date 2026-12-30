@@ -15,6 +15,8 @@ export type Paper = {
   description?: string
   desc?: string
   exam: string
+  subExam?: string
+  tier?: string
   cat: string
   seriesTitle: string
   unlockAt: string

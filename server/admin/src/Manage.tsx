@@ -387,7 +387,15 @@ const typeTabs = [
   { id: 'scheduled', label: 'Scheduled' },
 ]
 
-export function Library({ initialFilter, initialQuery }: { initialFilter: number; initialQuery: string }) {
+export function Library({
+  initialFilter,
+  initialQuery,
+  cohortLock,
+}: {
+  initialFilter: number
+  initialQuery: string
+  cohortLock?: string
+}) {
   const {
     data: { tests, taxonomy, role },
     patch,
@@ -397,9 +405,21 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
     busy,
     go,
     notify,
+    activeCohort,
+    setCohort,
   } = useStudio()
+  const lockedCohort = cohortLock ?? activeCohort
+  const cohortTests = useMemo(
+    () => (lockedCohort ? tests.filter((t) => t.exam === lockedCohort) : tests),
+    [tests, lockedCohort],
+  )
+  const cohortExam = useMemo(
+    () => taxonomy.find((t) => t.id === lockedCohort),
+    [taxonomy, lockedCohort],
+  )
   const [typeTab, setTypeTab] = useState(() => (initialFilter === 2 ? 'scheduled' : 'all'))
   const [examFilter, setExamFilter] = useState('all')
+  const [subExamFilter, setSubExamFilter] = useState('all')
   const [sectionFilter, setSectionFilter] = useState('all')
   const [q, setQ] = useState(initialQuery)
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table')
@@ -412,6 +432,12 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
+    setSubExamFilter('all')
+    setSectionFilter('all')
+    setPageNum(0)
+  }, [lockedCohort])
+
+  useEffect(() => {
     if (!openMenuId) return
     const close = () => setOpenMenuId(null)
     window.addEventListener('click', close)
@@ -421,7 +447,7 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
   const sectionEntries = useMemo(() => {
     const counts = new Map<string, number>()
     let otherCount = 0
-    for (const t of tests) {
+    for (const t of cohortTests) {
       const s = (t.categorySection || t.seriesTitle || '').trim()
       if (s) counts.set(s, (counts.get(s) || 0) + 1)
       else otherCount++
@@ -429,21 +455,22 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
     const list = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
     if (otherCount && list.length) list.push(['Other Tests', otherCount])
     return list
-  }, [tests])
+  }, [cohortTests])
 
   const filtered = useMemo(() => {
     const query = q.toLowerCase().trim()
-    return tests
+    return cohortTests
       .filter((t) => {
         if (typeTab === 'scheduled' && !scheduled(t)) return false
         if (typeTab !== 'all' && typeTab !== 'scheduled' && t.cat !== typeTab) return false
-        if (examFilter !== 'all' && t.exam !== examFilter) return false
+        if (!lockedCohort && examFilter !== 'all' && t.exam !== examFilter) return false
+        if (subExamFilter !== 'all' && (t.subExam || '').toLowerCase() !== subExamFilter.toLowerCase()) return false
         if (sectionFilter !== 'all') {
           const sec = (t.categorySection || t.seriesTitle || '').trim() || 'Other Tests'
           if (sec !== sectionFilter) return false
         }
         if (query) {
-          const haystack = [t.id, t.title, t.exam, t.description, t.seriesTitle, t.categorySection, t.desc, t.template]
+          const haystack = [t.id, t.title, t.exam, t.subExam, t.description, t.seriesTitle, t.categorySection, t.desc, t.template]
             .join(' ')
             .toLowerCase()
           if (!haystack.includes(query)) return false
@@ -451,7 +478,7 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
         return true
       })
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
-  }, [tests, typeTab, examFilter, sectionFilter, q])
+  }, [cohortTests, lockedCohort, typeTab, examFilter, subExamFilter, sectionFilter, q])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(pageNum, totalPages - 1)
@@ -537,19 +564,59 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
               {tab.label}
               <span className="text-[11px] opacity-70">
                 {tab.id === 'all'
-                  ? tests.length
+                  ? cohortTests.length
                   : tab.id === 'scheduled'
-                    ? tests.filter(scheduled).length
-                    : tests.filter((t) => t.cat === tab.id).length}
+                    ? cohortTests.filter(scheduled).length
+                    : cohortTests.filter((t) => t.cat === tab.id).length}
               </span>
             </button>
           ))}
         </div>
-        <Button onClick={() => go('create')} className="rounded-full">
-          <Plus size={16} />
-          Create test
-        </Button>
+        <div className="rowline !gap-2">
+          {lockedCohort && !cohortLock && (
+            <Button size="sm" variant="outline" className="rounded-full" onClick={() => setCohort('')}>
+              Show all cohorts
+            </Button>
+          )}
+          <Button onClick={() => go('create')} className="rounded-full">
+            <Plus size={16} />
+            {cohortExam ? `Create ${cohortExam.short} test` : 'Create test'}
+          </Button>
+        </div>
       </div>
+
+      {/* Sub-exam Filter Strip (when scoped to a single cohort) */}
+      {cohortExam && cohortExam.subExams.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="eyebrow mr-1 shrink-0">{cohortExam.short} sub-exam</span>
+          <button
+            className="section-pill"
+            aria-pressed={subExamFilter === 'all'}
+            onClick={() => {
+              setSubExamFilter('all')
+              setPageNum(0)
+            }}
+          >
+            All <span className="text-[11px] opacity-65 tabular-nums">{cohortTests.length}</span>
+          </button>
+          {cohortExam.subExams.map((sub) => {
+            const subCount = cohortTests.filter((t) => (t.subExam || '').toLowerCase() === sub.toLowerCase()).length
+            return (
+              <button
+                key={sub}
+                className="section-pill"
+                aria-pressed={subExamFilter === sub}
+                onClick={() => {
+                  setSubExamFilter(sub)
+                  setPageNum(0)
+                }}
+              >
+                {sub} {subCount > 0 && <span className="text-[11px] opacity-65 tabular-nums">{subCount}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {/* Category Section Pills Strip */}
       {sectionEntries.length > 0 && (
@@ -562,7 +629,7 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
               setPageNum(0)
             }}
           >
-            All sections <span className="text-[11px] opacity-65 tabular-nums">{tests.length}</span>
+            All sections <span className="text-[11px] opacity-65 tabular-nums">{cohortTests.length}</span>
           </button>
           {sectionEntries.map(([name, n]) => (
             <button
@@ -598,20 +665,22 @@ export function Library({ initialFilter, initialQuery }: { initialFilter: number
                 }}
               />
             </div>
-            <select
-              aria-label="Filter by exam"
-              className="w-auto min-w-[140px] h-10"
-              value={examFilter}
-              onChange={(e) => {
-                setExamFilter(e.target.value)
-                setPageNum(0)
-              }}
-            >
-              <option value="all">All exams</option>
-              {taxonomy.map((ex) => (
-                <option key={ex.id} value={ex.id}>{ex.short}</option>
-              ))}
-            </select>
+            {!lockedCohort && (
+              <select
+                aria-label="Filter by exam"
+                className="w-auto min-w-[140px] h-10"
+                value={examFilter}
+                onChange={(e) => {
+                  setExamFilter(e.target.value)
+                  setPageNum(0)
+                }}
+              >
+                <option value="all">All cohorts</option>
+                {taxonomy.map((ex) => (
+                  <option key={ex.id} value={ex.id}>{ex.short}</option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="rowline !gap-2 flex-wrap">
             <select
@@ -1090,21 +1159,28 @@ export function Rules() {
 }
 export function Reports() {
   const {
-    data: { announcement, flags, role },
+    data: { announcement, flags, role, tests, taxonomy },
     patch,
     run,
     busy,
     api,
     notify,
     confirm,
+    activeCohort,
   } = useStudio()
   const [draft, write] = useState<string | null>(null)
+  const visibleFlags = useMemo(() => {
+    if (!activeCohort) return flags
+    const titles = new Set(tests.filter((t) => t.exam === activeCohort).map((t) => t.title.toLowerCase()))
+    return flags.filter((f) => titles.has(f.test.toLowerCase()))
+  }, [flags, tests, activeCohort])
+  const cohortLabel = taxonomy.find((t) => t.id === activeCohort)?.short
   function exportCSV() {
     download(
       Papa.unparse(
         {
           fields: ['Student', 'Email', 'Test', 'Violation', 'Time'],
-          data: flags.map((f) => [f.name, f.email, f.test, f.reason, f.time]),
+          data: visibleFlags.map((f) => [f.name, f.email, f.test, f.reason, f.time]),
         },
         { escapeFormulae: true },
       ),
@@ -1146,13 +1222,13 @@ export function Reports() {
       )}
       <section className="surface stack">
         <div className="pair">
-          <h2>Flagged attempts · {flags.length}</h2>
-          <Button variant="outline" onClick={exportCSV} disabled={!flags.length}>
+          <h2>Flagged attempts{cohortLabel ? ` · ${cohortLabel}` : ''} · {visibleFlags.length}</h2>
+          <Button variant="outline" onClick={exportCSV} disabled={!visibleFlags.length}>
             <Download />
             Export CSV
           </Button>
         </div>
-        {flags.map((f, i) => (
+        {visibleFlags.map((f, i) => (
           <div key={i} className="grid sm:grid-cols-3 items-center border-t pt-4 gap-2">
             <div>
               <b>{f.name}</b>
@@ -1165,7 +1241,7 @@ export function Reports() {
             <p>{f.time}</p>
           </div>
         ))}
-        {!flags.length && <Empty title="No flagged attempts" />}
+        {!visibleFlags.length && <Empty title={cohortLabel ? `No flagged attempts in ${cohortLabel}` : 'No flagged attempts'} />}
       </section>
     </div>
   )

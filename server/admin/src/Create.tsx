@@ -64,6 +64,7 @@ export function Create({ testId }: { testId: string }) {
     busy,
     confirm,
     api,
+    activeCohort,
   } = useStudio()
   const [autoRead, setAutoRead] = useState(() => localStorage.getItem('paperadmin.readScans') !== '0')
   const [ocrMode, setOcrMode] = useState<OcrMode>(() => {
@@ -100,10 +101,19 @@ export function Create({ testId }: { testId: string }) {
   const pauseRef = useRef(false)
   const isClone = testId.startsWith('clone:')
   const sourceId = isClone ? testId.slice(6) : testId
-  const exam = taxonomy.find((t) => t.id === 'ssc')?.id || taxonomy[0]?.id
+  const exam =
+    (activeCohort && taxonomy.find((t) => t.id === activeCohort)?.id) ||
+    taxonomy.find((t) => t.id === 'ssc')?.id ||
+    taxonomy[0]?.id
   const [original] = useState(() => (!isClone && sourceId ? tests.find((t) => t.id === sourceId) : undefined))
   const [cloneSource] = useState(() => (isClone ? tests.find((t) => t.id === sourceId) : undefined))
-  const key = isClone ? 'clone:' + sourceId : testId ? 'edit:' + testId : 'current'
+  const key = isClone
+    ? 'clone:' + sourceId
+    : testId
+      ? 'edit:' + testId
+      : activeCohort
+        ? 'current:' + activeCohort
+        : 'current'
   const [problem, showProblem] = useState('')
   const [draft, set] = useState<Draft>(),
     [saved, status] = useState(''),
@@ -414,6 +424,11 @@ export function Create({ testId }: { testId: string }) {
                     <h2>Test identity</h2>
                     <p className="text-xs mt-0.5">Name, exam target, and student instructions.</p>
                   </div>
+                  {!original && !isClone && activeCohort && (
+                    <span className="chip text-xs font-semibold">
+                      Cohort: {taxonomy.find((t) => t.id === activeCohort)?.short || activeCohort.toUpperCase()}
+                    </span>
+                  )}
                   {m.clonedFrom && (
                     <span className="chip text-xs">
                       <GitFork size={12} /> Cloned from: {m.clonedFrom}

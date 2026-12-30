@@ -1,10 +1,24 @@
 import { useState, useEffect, useRef } from 'react'
 import { FileUp, RefreshCw, LockKeyhole, Copy } from 'lucide-react'
-import { type Catalog, errorText } from './api'
+import { type Catalog, type Exam, errorText } from './api'
 import { Button, TextField, Field, Pick, Spinner, Empty, Modal, useStudio } from './ui'
 type Buyer = { id: string; email: string; reference: string; gateway?: string }
-export function Materials() {
-  const { api, busy, run, notify, confirm, data } = useStudio()
+const BATCH_COHORT_MAP: Record<string, string> = {
+  'lakshya-jee': 'jee',
+  'sprint-free': 'jee',
+  'arjuna-neet': 'neet',
+  'ssc-master': 'ssc',
+  'upsc-parakram': 'upsc',
+}
+export function batchCohort(batchId: string, title = '', taxonomy: Exam[] = []): string {
+  if (BATCH_COHORT_MAP[batchId]) return BATCH_COHORT_MAP[batchId]
+  const hay = `${batchId} ${title}`.toLowerCase()
+  return taxonomy.find((t) => hay.includes(t.id.toLowerCase()) || hay.includes(t.short.toLowerCase()))?.id || ''
+}
+export function Materials({ cohortLock }: { cohortLock?: string } = {}) {
+  const { api, busy, run, notify, confirm, data, activeCohort } = useStudio()
+  const scopeCohort = cohortLock ?? activeCohort
+  const [showAllBatches, setShowAllBatches] = useState(false)
   const [rename, selectPDF] = useState<{ id: string; original: string; title: string }>()
   const [catalog, set] = useState<Catalog>(),
     [error, fail] = useState(''),
@@ -21,25 +35,51 @@ export function Materials() {
       .then((d) => {
         if (active) {
           set(d)
-          choose((b) => b || d.batches[0]?.id)
-          pick((s) => s || d.batches[0]?.subjects[0])
+          const visible = scopeCohort && !showAllBatches
+            ? d.batches.filter((b) => batchCohort(b.id, b.title, data.taxonomy) === scopeCohort)
+            : d.batches
+          const list = visible.length ? visible : d.batches
+          choose((b) => (list.some((x) => x.id === b) ? b : list[0]?.id || ''))
+          pick((s) => (list[0]?.subjects.includes(s) ? s : list[0]?.subjects[0] || ''))
         }
       })
       .catch((e) => active && fail(errorText(e)))
     return () => {
       active = false
     }
-  }, [api, revision])
+  }, [api, revision, scopeCohort, showAllBatches])
   const refresh = () => reload((n) => n + 1)
-  const course = catalog?.batches.find((b) => b.id === batch)
-  const items = catalog?.materials.filter((m) => m.batchId === batch && m.subject === subject) ?? []
+  const scopedBatches = catalog
+    ? scopeCohort && !showAllBatches
+      ? catalog.batches.filter((b) => batchCohort(b.id, b.title, data.taxonomy) === scopeCohort)
+      : catalog.batches
+    : []
+  const course = scopedBatches.find((b) => b.id === batch) || scopedBatches[0]
+  const items = catalog && course
+    ? catalog.materials.filter((m) => m.batchId === course.id && m.subject === subject)
+    : []
   if (error)
     return (
       <div className="notice">
         {error} <Button onClick={refresh}>Retry</Button>
       </div>
     )
-  if (!catalog || !course) return <Spinner />
+  if (!catalog) return <Spinner />
+  if (!course) {
+    const cohortName = data.taxonomy.find((t) => t.id === scopeCohort)?.short || scopeCohort
+    return (
+      <section className="surface stack">
+        <Empty title={`No paid batch linked to ${cohortName} yet`}>
+          <p className="text-xs max-w-md">
+            Paid batches are currently configured for JEE, NEET, SSC and UPSC. Click below to view all batches.
+          </p>
+          <Button variant="outline" onClick={() => setShowAllBatches(true)}>
+            Show all batches ({catalog.batches.length})
+          </Button>
+        </Empty>
+      </section>
+    )
+  }
   function reset() {
     upload(undefined)
     write('')
@@ -47,15 +87,30 @@ export function Materials() {
   }
   return (
     <div className="stack">
-      <div className="surface duo">
+      <div className="surface stack !gap-3">
+        {scopeCohort && (
+          <div className="pair text-xs">
+            <span className="chip">
+              Cohort: {data.taxonomy.find((t) => t.id === scopeCohort)?.short || scopeCohort.toUpperCase()}
+            </span>
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground underline underline-offset-2"
+              onClick={() => setShowAllBatches((v) => !v)}
+            >
+              {showAllBatches ? 'Filter to active cohort' : 'Show all batches'}
+            </button>
+          </div>
+        )}
+        <div className="duo">
         <Pick
           label="Batch"
-          options={Object.fromEntries(catalog.batches.map((b) => [b.id, b.title]))}
-          value={batch}
+          options={Object.fromEntries(scopedBatches.map((b) => [b.id, b.title]))}
+          value={course.id}
           disabled={busy}
           change={(id) => {
             choose(id)
-            pick(catalog.batches.find((b) => b.id === id)!.subjects[0])
+            pick(scopedBatches.find((b) => b.id === id)!.subjects[0])
             reset()
           }}
         />
@@ -69,6 +124,7 @@ export function Materials() {
             reset()
           }}
         />
+        </div>
       </div>
       <div className="twopane">
         <section className="surface stack">

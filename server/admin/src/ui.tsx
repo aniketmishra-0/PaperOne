@@ -15,12 +15,14 @@ import {
 } from '@/components/ui/dialog'
 export { Button, Input, Textarea, Switch, Label }
 export type Page =
-  'overview' | 'website' | 'create' | 'library' | 'layout' | 'materials' | 'rules' | 'reports' | 'exams'
+  'overview' | 'cohorts' | 'website' | 'create' | 'library' | 'layout' | 'materials' | 'rules' | 'reports' | 'exams'
 type Studio = {
   data: Data
   api: Api
   patch: (data: Partial<Data>) => void
   go: (page: Page, filter?: number, query?: string) => void
+  activeCohort: string
+  setCohort: (examId: string) => void
   notify: (m: string) => void
   confirm: (title: string, detail: string, action: string) => Promise<boolean>
   run: (fn: () => Promise<void>) => Promise<void>

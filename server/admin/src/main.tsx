@@ -11,6 +11,7 @@ import {
   FilePlus2,
   FileText,
   GraduationCap,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -43,6 +44,7 @@ import {
 } from './ui'
 import { client, errorText, load, scheduled, count, type Data, type Api } from './api'
 import { Library, Rules, Reports, Exams } from './Manage'
+import { Cohorts } from './Cohorts'
 import { Materials } from './Materials'
 import { Create } from './Create'
 import { Website } from './Website'
@@ -50,6 +52,7 @@ import { Builder } from './Builder'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './components/ui/dialog'
 const nav = {
   overview: ['Overview', LayoutDashboard],
+  cohorts: ['Programs / Cohorts', Layers],
   create: ['Create test', FilePlus2],
   library: ['Test library', BookOpen],
   materials: ['Batch PDFs', FileText],
@@ -201,12 +204,22 @@ function Login({ start }: { start: (s: Session) => void }) {
   )
 }
 function Overview() {
-  const { data, go } = useStudio()
-  const upcoming = data.tests.filter(scheduled)
+  const { data, go, activeCohort } = useStudio()
+  const cohortInfo = data.taxonomy.find((t) => t.id === activeCohort)
+  const scopedTests = activeCohort ? data.tests.filter((t) => t.exam === activeCohort) : data.tests
+  const upcoming = scopedTests.filter(scheduled)
+  const scopedFlags = activeCohort
+    ? data.flags.filter((f) => scopedTests.some((t) => t.title.toLowerCase() === f.test.toLowerCase()))
+    : data.flags
   return (
     <div className="stack !gap-6">
       <div className="pair">
-        <h1>Overview</h1>
+        <div className="rowline !gap-3 flex-wrap">
+          <h1>{cohortInfo ? `${cohortInfo.short} Overview` : 'Overview'}</h1>
+          {cohortInfo && (
+            <span className="chip text-xs">{cohortInfo.name}</span>
+          )}
+        </div>
         <p className="rowline text-xs">
           <CalendarDays size={15} />
           {new Intl.DateTimeFormat('en-IN', {
@@ -220,9 +233,9 @@ function Overview() {
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {(
           [
-            ['Published tests', data.tests.length - upcoming.length, BookOpen, 'library'],
+            ['Published tests', scopedTests.length - upcoming.length, BookOpen, 'library'],
             ['Scheduled', upcoming.length, CalendarDays, 'library'],
-            ['Flagged attempts', data.flags.length, TriangleAlert, 'reports'],
+            ['Flagged attempts', scopedFlags.length, TriangleAlert, 'reports'],
           ] as const
         ).map(([title, n, Icon, id]) => (
           <button
@@ -248,13 +261,20 @@ function Overview() {
             <Artwork />
           </div>
           <div className="text-xs font-medium tracking-[.14em] text-white/65">TEST STUDIO</div>
-          <h2 className="text-3xl leading-tight">Create a test</h2>
+          <h2 className="text-3xl leading-tight">
+            {cohortInfo ? `Create a ${cohortInfo.short} test` : 'Create a test'}
+          </h2>
           <p className="text-white/75 max-w-[57%] sm:max-w-[55%]">
             Import an Excel sheet and ZIP together or write questions one at a time.
           </p>
-          <Button className="bg-white hover:bg-white/90 text-black mt-2" onClick={() => go('create')}>
-            Open test studio <ArrowRight />
-          </Button>
+          <div className="rowline !gap-2 mt-2 flex-wrap">
+            <Button className="bg-white hover:bg-white/90 text-black" onClick={() => go('create')}>
+              Open test studio <ArrowRight />
+            </Button>
+            <Button variant="outline" className="border-white/25 bg-white/10 text-white hover:bg-white/20" onClick={() => go('cohorts')}>
+              <Layers size={15} /> {cohortInfo ? 'Open cohort workspace' : 'Browse cohorts'}
+            </Button>
+          </div>
         </div>
         <section className="surface !p-5">
           <h2 className="mb-2 px-2">Quick actions</h2>
@@ -291,8 +311,8 @@ function Overview() {
             View library <ArrowRight />
           </Button>
         </div>
-        {data.tests.length ? (
-          data.tests.slice(0, 5).map((t) => (
+        {scopedTests.length ? (
+          scopedTests.slice(0, 5).map((t) => (
             <button
               onClick={() => go('library', 0, t.title)}
               className="rowline text-left w-full py-4 border-t hover:bg-muted"
@@ -376,10 +396,27 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
   const theme = useTheme()
   const [data, setData] = useState(initial),
     [page, setPage] = useState<Page>(initial.role==='Super Admin'&&new URLSearchParams(location.search).has('edit')?'website':pagesFor(initial.role)[0]),
+    [activeCohort, setActiveCohort] = useState(() => {
+      try {
+        const saved = localStorage.getItem('paperadmin.activeCohort') || ''
+        return initial.taxonomy.some((t) => t.id === saved) ? saved : ''
+      } catch {
+        return ''
+      }
+    }),
     [mobile, menu] = useState(false),
     [message, notify] = useState(''),
     [busy, setBusy] = useState(false),
     [question, ask] = useState<Confirmation | null>(null)
+  const setCohort = (id: string) => {
+    const valid = id && data.taxonomy.some((t) => t.id === id) ? id : ''
+    setActiveCohort(valid)
+    try {
+      if (valid) localStorage.setItem('paperadmin.activeCohort', valid)
+      else localStorage.removeItem('paperadmin.activeCohort')
+    } catch {}
+  }
+  const activeExam = data.taxonomy.find((t) => t.id === activeCohort)
   const [initialFilter, setFilter] = useState(0),
     [initialQuery, setQuery] = useState('')
   const [finder, find] = useState(false)
@@ -453,13 +490,36 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
             <div className="text-[11px] text-white/60 truncate">PaperOne Workspace</div>
           </div>
         </div>
+        {data.role !== 'Faculty' && (
+          <div className="pt-1">
+            <div className="text-[10px] font-semibold uppercase tracking-[.15em] text-white/45 px-1 mb-1.5">
+              Active Cohort
+            </div>
+            <select
+              aria-label="Active cohort"
+              value={activeCohort}
+              onChange={(e) => {
+                setCohort(e.target.value)
+                menu(false)
+              }}
+              className="!h-9 !rounded-lg !bg-white/[0.08] !border-white/15 !text-white !text-[12.5px] !px-2.5 font-medium [&>option]:text-black"
+            >
+              <option value="">All cohorts ({data.taxonomy.length})</option>
+              {data.taxonomy.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.short} — {ex.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
       <nav className="mt-5 flex-1">
         {pagesFor(data.role).map((id, i) => {
           const [name, Icon] = nav[id]
           return (
             <div key={id}>
-              {(i === 0 || i === 4) && (
+              {(i === 0 || i === 5) && (
                 <div className="eyebrow ml-3 mt-7 mb-3">{i ? 'Manage' : 'Workspace'}</div>
               )}
               <button
@@ -487,7 +547,7 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
     </>
   )
   return (
-    <Context.Provider value={{ api, data, patch, go, notify, confirm, run, busy }}>
+    <Context.Provider value={{ api, data, patch, go, activeCohort, setCohort, notify, confirm, run, busy }}>
       <aside className="sidebar" inert={page==='website'}>{links}</aside>
       <Dialog open={mobile} onOpenChange={menu}>
         <DialogContent
@@ -520,6 +580,18 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
                 PaperOne
               </button>
               <ChevronRight size={14} />
+              {activeExam && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => go('cohorts')}
+                    className="hover:text-foreground transition-colors font-medium text-foreground/80"
+                  >
+                    {activeExam.short}
+                  </button>
+                  <ChevronRight size={14} />
+                </>
+              )}
               {page === 'create' && (
                 <>
                   <button
@@ -584,11 +656,13 @@ function Workspace({ session: { api, initial }, logout }: { session: Session; lo
           )}
           {page === 'overview' ? (
             <Overview />
+          ) : page === 'cohorts' ? (
+            <Cohorts />
           ) : page === 'create' ? (
-            <Create key={initialQuery} testId={initialQuery} />
+            <Create key={initialQuery + ':' + activeCohort} testId={initialQuery} />
           ) : page === 'library' ? (
             <Library
-              key={initialFilter + initialQuery}
+              key={initialFilter + initialQuery + ':' + activeCohort}
               initialFilter={initialFilter}
               initialQuery={initialQuery}
             />
