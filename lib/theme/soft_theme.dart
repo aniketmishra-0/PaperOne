@@ -275,9 +275,60 @@ ThemeData buildSoftTheme(SoftPalette p) {
       elevation: 6,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      backgroundColor: p.surfaceElevated,
+      surfaceTintColor: Colors.transparent,
+      elevation: 10,
+      shadowColor: Colors.black.withValues(alpha: p.isDark ? 0.55 : 0.16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(
+          color: p.cardBorder,
+          width: p.isDark ? 0.8 : 1.0,
+        ),
+      ),
+      titleTextStyle: TextStyle(
+        fontSize: 19,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.45,
+        height: 1.22,
+        color: p.textPrimary,
+      ),
+      contentTextStyle: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        height: 1.44,
+        letterSpacing: -0.1,
+        color: p.textSecondary,
+      ),
+    ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: p.surfaceElevated,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(
+          color: p.cardBorder,
+          width: p.isDark ? 0.8 : 1.0,
+        ),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: p.surfaceElevated,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: p.cardBorder,
+          width: p.isDark ? 0.8 : 1.0,
+        ),
+      ),
     ),
   );
 }
