@@ -199,6 +199,11 @@ void main() {
       tester.element(find.text('Subject Breakdown & Cutoffs')),
     ).pop();
     await tester.pumpAndSettle();
+    final expandNav = find.bySemanticsLabel(RegExp(r'^Expand navigation'));
+    if (expandNav.evaluate().isNotEmpty) {
+      await tester.tap(expandNav);
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('Practice'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Doubts'));

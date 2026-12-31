@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import '../models/student_layout.dart';
 import '../widgets/paperone_mark.dart';
@@ -14,8 +15,18 @@ import 'practice_screen.dart';
 import 'profile_screen.dart';
 import 'tests_screen.dart';
 
-class MainShell extends StatelessWidget {
+class MainShell extends StatefulWidget {
   const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  bool _dockMinimized = false;
+  double _downAcc = 0;
+  double _upAcc = 0;
+  int? _lastTab;
 
   List<Widget> _screens(String exam) => [
     const HomeScreen(),
@@ -32,6 +43,49 @@ class MainShell extends StatelessWidget {
     (icon: Icons.bolt_rounded, label: 'Practice'),
     (icon: Icons.person_rounded, label: 'Profile'),
   ];
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    // Only respond to top-level vertical feed scrolling.
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final pixels = notification.metrics.pixels;
+    if (pixels <= 20) {
+      _downAcc = 0;
+      _upAcc = 0;
+      if (_dockMinimized) setState(() => _dockMinimized = false);
+      return false;
+    }
+    if (notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta ?? 0;
+      if (delta.abs() < 1.2) return false;
+      if (delta > 0 && pixels > 48) {
+        _upAcc = 0;
+        _downAcc += delta;
+        if (_downAcc > 34 &&
+            notification.metrics.maxScrollExtent > 120 &&
+            !_dockMinimized) {
+          setState(() => _dockMinimized = true);
+        }
+      } else if (delta < 0) {
+        _downAcc = 0;
+        _upAcc += -delta;
+        if (_upAcc > 18 && _dockMinimized) {
+          setState(() => _dockMinimized = false);
+        }
+      }
+    }
+    return false;
+  }
+
+  void _expandDock() {
+    if (!_dockMinimized) return;
+    HapticFeedback.selectionClick();
+    _downAcc = 0;
+    _upAcc = 0;
+    setState(() => _dockMinimized = false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +113,18 @@ class MainShell extends StatelessWidget {
         key: 'label',
       );
     }
+
+    if (_lastTab != null && _lastTab != app.tabIndex && _dockMinimized) {
+      _downAcc = 0;
+      _upAcc = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _dockMinimized) {
+          setState(() => _dockMinimized = false);
+        }
+      });
+    }
+    _lastTab = app.tabIndex;
+
     return Scaffold(
       backgroundColor: p.background,
       extendBody: true,
@@ -70,6 +136,7 @@ class MainShell extends StatelessWidget {
         builder: (context, constraints) {
           final desktop = constraints.maxWidth >= 980;
           final insets = MediaQuery.paddingOf(context);
+          final safeDockMaxW = math.min(constraints.maxWidth - 24, 548.0);
           return Row(
             children: [
               if (desktop)
@@ -92,9 +159,14 @@ class MainShell extends StatelessWidget {
                             maxWidth: desktop ? 1180 : 680,
                           ),
                           child: RepaintBoundary(
-                            child: IndexedStack(
-                              index: app.tabIndex,
-                              children: _screens(app.selectedExamId),
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: desktop
+                                  ? (_) => false
+                                  : _onScrollNotification,
+                              child: IndexedStack(
+                                index: app.tabIndex,
+                                children: _screens(app.selectedExamId),
+                              ),
                             ),
                           ),
                         ),
@@ -130,17 +202,21 @@ class MainShell extends StatelessWidget {
                         right: 0,
                         height: insets.bottom + 98,
                         child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: const [0.0, 0.42, 1.0],
-                                colors: [
-                                  p.background.withValues(alpha: 0.0),
-                                  p.background.withValues(alpha: 0.82),
-                                  p.background.withValues(alpha: 0.96),
-                                ],
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 240),
+                            opacity: _dockMinimized ? 0.35 : 1.0,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  stops: const [0.0, 0.42, 1.0],
+                                  colors: [
+                                    p.background.withValues(alpha: 0.0),
+                                    p.background.withValues(alpha: 0.82),
+                                    p.background.withValues(alpha: 0.96),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -160,10 +236,17 @@ class MainShell extends StatelessWidget {
                               constraints: const BoxConstraints(maxWidth: 548),
                               child: MediaQuery.withClampedTextScaling(
                                 maxScaleFactor: 1.12,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: _LiquidGlassNavBar(
+                                child: SizedBox(
+                                  width: safeDockMaxW,
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      _LiquidGlassNavBar(
+                                        expandedWidth: safeDockMaxW -
+                                            (app.showFloatingAi ? 68.0 : 0.0),
+                                        minimized: _dockMinimized,
+                                        onExpand: _expandDock,
                                         items: [
                                           for (final i in order) _navItems[i],
                                         ],
@@ -180,12 +263,10 @@ class MainShell extends StatelessWidget {
                                           }
                                         },
                                       ),
-                                    ),
-                                    if (app.showFloatingAi) ...[
-                                      const SizedBox(width: 10),
-                                      const OneAiShortcut(),
+                                      if (app.showFloatingAi)
+                                        const OneAiShortcut(),
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -213,17 +294,23 @@ class MainShell extends StatelessWidget {
   }
 }
 
-/// Apple Liquid Glass style draggable floating bottom navigation pill.
-/// Supports both single-tap selection and press-and-slide scrubbing across tabs
-/// with rubber-band edge resistance, lens bloom, and per-slot haptic feedback.
+/// Draggable floating Liquid Glass nav pill that keeps PaperOne's signature
+/// pressed/recessed (`SoftRecessed`) active well AND smoothly collapses inward
+/// into a compact circular icon button on downward scroll (X / iOS 26 style).
 class _LiquidGlassNavBar extends StatefulWidget {
   const _LiquidGlassNavBar({
+    required this.expandedWidth,
+    required this.minimized,
+    required this.onExpand,
     required this.items,
     required this.labels,
     required this.selectedIndex,
     required this.onSelect,
   });
 
+  final double expandedWidth;
+  final bool minimized;
+  final VoidCallback onExpand;
   final List<({IconData icon, String label})> items;
   final List<String> labels;
   final int selectedIndex;
@@ -235,7 +322,7 @@ class _LiquidGlassNavBar extends StatefulWidget {
 
 class _LiquidGlassNavBarState extends State<_LiquidGlassNavBar> {
   bool _dragging = false;
-  double? _dragPos; // continuous 0..(count - 1), may slightly overshoot
+  double? _dragPos;
   int? _hoverSlot;
 
   int get _count => widget.items.length;
@@ -244,15 +331,15 @@ class _LiquidGlassNavBarState extends State<_LiquidGlassNavBar> {
     final slotW = trackWidth / _count;
     final raw = (x - slotW / 2) / slotW;
     final maxIdx = (_count - 1).toDouble();
-    // Subtle Apple-style rubber-band resistance at the outer ends.
-    if (raw < 0) return raw * 0.22;
-    if (raw > maxIdx) return maxIdx + (raw - maxIdx) * 0.22;
+    if (raw < 0) return raw * 0.20;
+    if (raw > maxIdx) return maxIdx + (raw - maxIdx) * 0.20;
     return raw;
   }
 
   int _slotFromPos(double pos) => pos.round().clamp(0, _count - 1);
 
   void _updateDrag(double localX, double trackWidth) {
+    if (widget.minimized) return;
     final pos = _posFromLocalX(localX, trackWidth);
     final slot = _slotFromPos(pos);
     final crossed = _hoverSlot != null && _hoverSlot != slot;
@@ -281,180 +368,218 @@ class _LiquidGlassNavBarState extends State<_LiquidGlassNavBar> {
   @override
   Widget build(BuildContext context) {
     final p = SoftPalette.of(context);
+    final minimized = widget.minimized;
     final activeIdx = _hoverSlot ?? widget.selectedIndex;
     final lensPos = _dragPos ?? widget.selectedIndex.toDouble();
+    final targetW = minimized ? 58.0 : math.max(220.0, widget.expandedWidth);
+    final targetH = minimized ? 58.0 : 68.0;
+    final expandedTrackW = math.max(210.0, widget.expandedWidth - 10.0);
+    const expandedTrackH = 58.0;
+    final slotW = expandedTrackW / _count;
 
     return AnimatedScale(
-      scale: _dragging ? 1.022 : 1.0,
-      duration: Duration(milliseconds: _dragging ? 120 : 220),
+      scale: _dragging ? 1.018 : 1.0,
+      duration: Duration(milliseconds: _dragging ? 110 : 220),
       curve: Curves.easeOutCubic,
-      child: SoftGlass(
-        height: 68,
-        borderRadius: 34,
-        crystal: true,
-        forceBlur: true,
-        blurSigma: 18,
-        elevation: _dragging ? 1.12 : 0.88,
-        padding: const EdgeInsets.all(5),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final trackW = constraints.maxWidth;
-            final trackH = constraints.maxHeight;
-            final slotW = trackW / _count;
-            final lensLeft = lensPos * slotW;
-
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: (d) {
-                HapticFeedback.selectionClick();
-                _updateDrag(d.localPosition.dx, trackW);
-              },
-              onHorizontalDragUpdate: (d) =>
-                  _updateDrag(d.localPosition.dx, trackW),
-              onHorizontalDragEnd: (_) => _endDrag(),
-              onHorizontalDragCancel: _endDrag,
-              onLongPressStart: (d) {
-                HapticFeedback.lightImpact();
-                _updateDrag(d.localPosition.dx, trackW);
-              },
-              onLongPressMoveUpdate: (d) =>
-                  _updateDrag(d.localPosition.dx, trackW),
-              onLongPressEnd: (_) => _endDrag(),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // Sliding refractive Liquid Glass droplet capsule
-                  AnimatedPositioned(
-                    duration: _dragging
-                        ? Duration.zero
-                        : const Duration(milliseconds: 280),
-                    curve: Curves.easeOutBack,
-                    left: lensLeft + (_dragging ? -4 : 0),
-                    top: _dragging ? -3 : 0,
-                    width: slotW + (_dragging ? 8 : 0),
-                    height: trackH + (_dragging ? 6 : 0),
-                    child: IgnorePointer(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            _dragging ? 32 : 28,
-                          ),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: p.isDark
-                                ? [
-                                    Color(_dragging ? 0x52FFFFFF : 0x36FFFFFF),
-                                    Color(_dragging ? 0x1EFFFFFF : 0x14FFFFFF),
-                                  ]
-                                : [
-                                    Color(_dragging ? 0xF5FFFFFF : 0xE6FFFFFF),
-                                    Color(_dragging ? 0xB8F2F3F6 : 0x9EEAEBEF),
-                                  ],
-                          ),
-                          border: Border.all(
-                            color: p.isDark
-                                ? Color(_dragging ? 0x6EFFFFFF : 0x42FFFFFF)
-                                : Color(_dragging ? 0xFFFFFFFF : 0xE8FFFFFF),
-                            width: _dragging ? 1.4 : 1.15,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: p.isDark
-                                    ? (_dragging ? 0.44 : 0.28)
-                                    : (_dragging ? 0.16 : 0.08),
-                              ),
-                              blurRadius: _dragging ? 16 : 9,
-                              offset: Offset(0, _dragging ? 5 : 2),
-                            ),
-                            if (!p.isDark)
-                              BoxShadow(
-                                color: Colors.white.withValues(
-                                  alpha: _dragging ? 0.72 : 0.45,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: minimized ? widget.onExpand : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          width: targetW,
+          height: targetH,
+          child: SoftGlass(
+            height: targetH,
+            borderRadius: targetH / 2,
+            crystal: true,
+            forceBlur: true,
+            blurSigma: 18,
+            elevation: _dragging ? 1.08 : 0.88,
+            padding: const EdgeInsets.all(5),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Expanded draggable 5-tab bar with signature pressed SoftRecessed well
+                IgnorePointer(
+                  ignoring: minimized,
+                  child: AnimatedOpacity(
+                    duration: Duration(milliseconds: minimized ? 120 : 240),
+                    opacity: minimized ? 0.0 : 1.0,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.centerLeft,
+                        minWidth: expandedTrackW,
+                        maxWidth: expandedTrackW,
+                        minHeight: expandedTrackH,
+                        maxHeight: expandedTrackH,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onHorizontalDragStart: (d) {
+                            HapticFeedback.selectionClick();
+                            _updateDrag(d.localPosition.dx, expandedTrackW);
+                          },
+                          onHorizontalDragUpdate: (d) =>
+                              _updateDrag(d.localPosition.dx, expandedTrackW),
+                          onHorizontalDragEnd: (_) => _endDrag(),
+                          onHorizontalDragCancel: _endDrag,
+                          onLongPressStart: (d) {
+                            HapticFeedback.lightImpact();
+                            _updateDrag(d.localPosition.dx, expandedTrackW);
+                          },
+                          onLongPressMoveUpdate: (d) =>
+                              _updateDrag(d.localPosition.dx, expandedTrackW),
+                          onLongPressEnd: (_) => _endDrag(),
+                          child: Stack(
+                            children: [
+                              // Sliding signature pressed-in SoftRecessed active well
+                              AnimatedPositioned(
+                                duration: _dragging
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 260),
+                                curve: Curves.easeOutCubic,
+                                left: (lensPos * slotW) + 2,
+                                top: 0,
+                                width: math.max(20.0, slotW - 4),
+                                height: expandedTrackH,
+                                child: IgnorePointer(
+                                  child: SoftRecessed(
+                                    borderRadius: 27,
+                                    depth: _dragging ? 0.82 : 0.56,
+                                    color: p.recessed,
+                                    child: const SizedBox.expand(),
+                                  ),
                                 ),
-                                blurRadius: 4,
-                                offset: const Offset(0, -1),
                               ),
-                          ],
+                              // Tab icons & labels sitting crisply above the recessed pill
+                              Positioned.fill(
+                                child: Row(
+                                  children: List.generate(_count, (pos) {
+                                    final active = pos == activeIdx;
+                                    final proximity = (1.0 -
+                                            (lensPos - pos).abs())
+                                        .clamp(0.0, 1.0);
+                                    final item = widget.items[pos];
+                                    final baseColor = p.textPrimary.withValues(
+                                      alpha: 0.65,
+                                    );
+                                    final fg = Color.lerp(
+                                          baseColor,
+                                          p.accent,
+                                          proximity,
+                                        ) ??
+                                        (active ? p.accent : baseColor);
+
+                                    return Expanded(
+                                      child: Semantics(
+                                        selected: active,
+                                        button: true,
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            if (pos != widget.selectedIndex) {
+                                              HapticFeedback.selectionClick();
+                                            }
+                                            widget.onSelect(pos);
+                                          },
+                                          child: Center(
+                                            child: AnimatedScale(
+                                              scale: _dragging && active
+                                                  ? 0.94
+                                                  : (proximity > 0.5
+                                                      ? 0.98
+                                                      : 1.0),
+                                              duration: const Duration(
+                                                milliseconds: 110,
+                                              ),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 2,
+                                                  vertical: 4,
+                                                ),
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      item.icon,
+                                                      size: 20.5,
+                                                      color: fg,
+                                                    ),
+                                                    const SizedBox(height: 2.5),
+                                                    FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        widget.labels[pos],
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 10.5,
+                                                          height: 1.1,
+                                                          fontWeight:
+                                                              proximity > 0.5
+                                                                  ? FontWeight
+                                                                      .w800
+                                                                  : FontWeight
+                                                                      .w600,
+                                                          color: fg,
+                                                          letterSpacing: -0.1,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  // Tab icons & labels sitting crisply over the gliding glass pill
-                  Positioned.fill(
-                    child: Row(
-                      children: List.generate(_count, (pos) {
-                        final active = pos == activeIdx;
-                        final proximity =
-                            (1.0 - (lensPos - pos).abs()).clamp(0.0, 1.0);
-                        final item = widget.items[pos];
-                        final baseColor = p.textPrimary.withValues(alpha: 0.62);
-                        final fg = Color.lerp(baseColor, p.accent, proximity) ??
-                            (active ? p.accent : baseColor);
-
-                        return Expanded(
-                          child: Semantics(
-                            selected: active,
-                            button: true,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                if (pos != widget.selectedIndex) {
-                                  HapticFeedback.selectionClick();
-                                }
-                                widget.onSelect(pos);
-                              },
-                              child: Center(
-                                child: Transform.scale(
-                                  scale: 1.0 +
-                                      (proximity * (_dragging ? 0.09 : 0.03)),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 2,
-                                      vertical: 4,
-                                    ),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(item.icon, size: 20.5, color: fg),
-                                        const SizedBox(height: 2.5),
-                                        FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            widget.labels[pos],
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              height: 1.1,
-                                              fontWeight: proximity > 0.5
-                                                  ? FontWeight.w800
-                                                  : FontWeight.w600,
-                                              color: fg,
-                                              letterSpacing: -0.1,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                ),
+                // Compact circular active-tab icon shown when collapsed (X style)
+                IgnorePointer(
+                  child: AnimatedOpacity(
+                    duration: Duration(milliseconds: minimized ? 240 : 90),
+                    opacity: minimized ? 1.0 : 0.0,
+                    child: AnimatedScale(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      scale: minimized ? 1.0 : 0.6,
+                      child: Semantics(
+                        label:
+                            'Expand navigation (${widget.labels[activeIdx]})',
+                        child: SoftRecessed(
+                          width: 44,
+                          height: 44,
+                          isCircle: true,
+                          depth: 0.55,
+                          color: p.recessed,
+                          child: Icon(
+                            widget.items[activeIdx].icon,
+                            size: 22,
+                            color: p.accent,
                           ),
-                        );
-                      }),
+                        ),
+                      ),
                     ),
                   ),
-                ],
-              ),
-            );
-          },
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
