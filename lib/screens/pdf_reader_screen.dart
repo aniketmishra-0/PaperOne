@@ -77,36 +77,55 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
     with SingleTickerProviderStateMixin {
   pdf.PdfDocument? _document;
   SharedPreferences? _prefs;
-  final ScrollController _scrollCtrl = ScrollController();
-  final TransformationController _zoomCtrl = TransformationController();
+  final ScrollController _vCtrl = ScrollController();
+  final ScrollController _hCtrl = ScrollController();
+
+  // Direct pointer tracking bypasses the gesture arena so pinch zoom NEVER
+  // fights with ListView vertical scrolling or gets cancelled mid-gesture.
+  final Map<int, Offset> _pointers = {};
+  bool _isPinching = false;
+  double _zoomScale = 1.0;
+  double _pinchStartScale = 1.0;
+  double _pinchStartSpan = 1.0;
+  double _pinchAnchorX = 0.0;
+  double _pinchAnchorY = 0.0;
+
+  // Smooth animated zoom (used for double-tap & +/- / Reset buttons).
   late final AnimationController _zoomAnimCtrl;
-  Animation<Matrix4>? _zoomAnim;
+  double _animStartScale = 1.0;
+  double _animEndScale = 1.0;
+  double _animAnchorX = 0.0;
+  double _animAnchorY = 0.0;
+  double _animTapX = 0.0;
+  double _animTapY = 0.0;
   Offset _doubleTapPos = Offset.zero;
 
   // Serialized page render pipeline prevents native PDFKit/PdfRenderer races.
   Future<void> _renderQueue = Future.value();
-  final LinkedHashMap<int, Uint8List> _pageCache = LinkedHashMap();
+  final LinkedHashMap<int, ({Uint8List bytes, int width})> _pageCache =
+      LinkedHashMap();
   final Set<int> _inFlight = {};
   final Map<int, double> _pageAspects = {};
-  final Map<int, GlobalKey> _pageKeys = {};
   static const int _maxCachedPages = 16;
 
   bool _failed = false;
   bool _loading = true;
   bool? _night;
   bool _chromeVisible = true;
-  bool _isZoomed = false;
-  double _zoomScale = 1.0;
   int _page = 1;
   int _count = 0;
   double _viewportWidth = 390;
-  double _lastScrollRatio = 0.0;
+  double _viewportHeight = 800;
+  double _topPad = 0;
+  double _bottomPad = 0;
   double? _scrubValue;
   late String _key;
   late final String _profile;
   bool _started = false;
   BatchPdfs? _access;
   bool _locked = false;
+
+  bool get _isZoomed => _zoomScale > 1.03;
 
   void _checkAccess() {
     final batch = widget.batchPdf;
@@ -121,13 +140,13 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
     _zoomAnimCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 220),
-    )..addListener(() {
-        if (_zoomAnim != null) {
-          _zoomCtrl.value = _zoomAnim!.value;
-        }
-      });
-    _zoomCtrl.addListener(_onZoomChanged);
-    _scrollCtrl.addListener(_onScroll);
+    )..addListener(_tickZoomAnimation);
+    _zoomAnimCtrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _refreshSharpVisiblePages();
+      }
+    });
+    _vCtrl.addListener(_onScroll);
   }
 
   @override
@@ -144,62 +163,135 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
     _open();
   }
 
-  void _onZoomChanged() {
-    final scale = _zoomCtrl.value.getMaxScaleOnAxis();
-    final zoomed = scale > 1.04;
-    if (zoomed != _isZoomed || (scale - _zoomScale).abs() > 0.04) {
-      if (mounted) {
-        setState(() {
-          _isZoomed = zoomed;
-          _zoomScale = scale;
-        });
-      }
+  double get _scaledContentWidth => _viewportWidth * _zoomScale;
+
+  double _pageDisplayWidth(double scale) =>
+      math.max(200.0, (_viewportWidth * scale) - 20.0);
+
+  double _estimatedItemExtent(int index, {double? scale}) {
+    final s = scale ?? _zoomScale;
+    final pageNum = index + 1;
+    final aspect = _pageAspects[pageNum] ?? (1 / 1.414);
+    final pageW = _pageDisplayWidth(s);
+    return (pageW / aspect) + 14.0;
+  }
+
+  double _offsetForPage(int pageNumber, {double? scale}) {
+    var offset = 0.0;
+    for (var i = 0; i < pageNumber - 1; i++) {
+      offset += _estimatedItemExtent(i, scale: scale);
     }
+    return offset;
   }
 
-  void _resetZoom() {
-    _animateMatrix(Matrix4.identity());
+  void _applyZoomAndScroll(double nextScale, double targetX, double targetY) {
+    final clampedScale = nextScale.clamp(1.0, 4.0);
+    setState(() => _zoomScale = clampedScale);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_hCtrl.hasClients) {
+        final maxH = _hCtrl.position.maxScrollExtent;
+        final x = clampedScale <= 1.03 ? 0.0 : targetX.clamp(0.0, maxH);
+        if ((_hCtrl.offset - x).abs() > 0.5) _hCtrl.jumpTo(x);
+      }
+      if (_vCtrl.hasClients) {
+        final maxV = _vCtrl.position.maxScrollExtent;
+        final y = targetY.clamp(0.0, maxV);
+        if ((_vCtrl.offset - y).abs() > 0.5) _vCtrl.jumpTo(y);
+      }
+    });
   }
 
-  void _animateMatrix(Matrix4 target) {
-    _zoomAnim = Matrix4Tween(begin: _zoomCtrl.value, end: target).animate(
-      CurvedAnimation(parent: _zoomAnimCtrl, curve: Curves.easeOutCubic),
-    );
+  void _tickZoomAnimation() {
+    final t = Curves.easeOutCubic.transform(_zoomAnimCtrl.value);
+    final nextScale = _animStartScale + (_animEndScale - _animStartScale) * t;
+    final ratio = nextScale / _animStartScale;
+    final targetX = nextScale <= 1.03
+        ? 0.0
+        : (_animAnchorX * ratio) - _animTapX;
+    final targetY = (_animAnchorY * ratio) - _animTapY;
+    _applyZoomAndScroll(nextScale, targetX, targetY);
+  }
+
+  void _animateZoomTo(double targetScale, {Offset? focalPoint}) {
+    final clamped = targetScale.clamp(1.0, 4.0);
+    final focal = focalPoint ?? Offset(_viewportWidth / 2, _viewportHeight / 2);
+    final curV = _vCtrl.hasClients ? _vCtrl.offset : 0.0;
+    final curH = _hCtrl.hasClients ? _hCtrl.offset : 0.0;
+    final topPad = _topPad + 74;
+    _animStartScale = _zoomScale;
+    _animEndScale = clamped;
+    _animTapX = focal.dx;
+    _animTapY = focal.dy - topPad;
+    _animAnchorX = curH + _animTapX;
+    _animAnchorY = curV + _animTapY;
     _zoomAnimCtrl.forward(from: 0);
   }
 
   void _handleDoubleTap() {
     if (_isZoomed) {
-      _resetZoom();
-      return;
+      _animateZoomTo(1.0, focalPoint: _doubleTapPos);
+    } else {
+      _animateZoomTo(2.25, focalPoint: _doubleTapPos);
     }
-    const targetScale = 2.3;
-    final x = -_doubleTapPos.dx * (targetScale - 1);
-    final y = -_doubleTapPos.dy * (targetScale - 1);
-    final target = Matrix4.identity()
-      ..translateByDouble(x, y, 0.0, 1.0)
-      ..scaleByDouble(targetScale, targetScale, 1.0, 1.0);
-    _animateMatrix(target);
   }
 
-  double _estimatedItemExtent(int index) {
-    final pageNum = index + 1;
-    final aspect = _pageAspects[pageNum] ?? (1 / 1.414);
-    final pageW = math.max(200.0, _viewportWidth - 20.0);
-    return (pageW / aspect) + 14.0;
+  void _onPointerDown(PointerDownEvent e) {
+    _zoomAnimCtrl.stop();
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length == 2) {
+      final pts = _pointers.values.toList();
+      final mid = (pts[0] + pts[1]) / 2;
+      final curV = _vCtrl.hasClients ? _vCtrl.offset : 0.0;
+      final curH = _hCtrl.hasClients ? _hCtrl.offset : 0.0;
+      final topPad = _topPad + 74;
+      _pinchStartScale = _zoomScale;
+      _pinchStartSpan = math.max(12.0, (pts[1] - pts[0]).distance);
+      _pinchAnchorX = curH + mid.dx;
+      _pinchAnchorY = curV + (mid.dy - topPad);
+      setState(() => _isPinching = true);
+    }
   }
 
-  double _offsetForPage(int pageNumber) {
-    var offset = 0.0;
-    for (var i = 0; i < pageNumber - 1; i++) {
-      offset += _estimatedItemExtent(i);
+  void _onPointerMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length >= 2 && _isPinching) {
+      final pts = _pointers.values.toList();
+      final span = math.max(12.0, (pts[1] - pts[0]).distance);
+      final mid = (pts[0] + pts[1]) / 2;
+      final topPad = _topPad + 74;
+      final nextScale =
+          (_pinchStartScale * (span / _pinchStartSpan)).clamp(1.0, 4.0);
+      final ratio = nextScale / _pinchStartScale;
+      final targetX = (_pinchAnchorX * ratio) - mid.dx;
+      final targetY = (_pinchAnchorY * ratio) - (mid.dy - topPad);
+      _applyZoomAndScroll(nextScale, targetX, targetY);
     }
-    return offset;
+  }
+
+  void _onPointerEnd(PointerEvent e) {
+    _pointers.remove(e.pointer);
+    if (_pointers.length < 2 && _isPinching) {
+      setState(() => _isPinching = false);
+      if (_zoomScale < 1.07) {
+        _animateZoomTo(1.0);
+      } else {
+        _refreshSharpVisiblePages();
+      }
+    }
+  }
+
+  void _refreshSharpVisiblePages() {
+    if (_count <= 0) return;
+    _requestPage(_page, forceSharp: true);
+    if (_page < _count) _requestPage(_page + 1, forceSharp: true);
+    if (_page > 1) _requestPage(_page - 1, forceSharp: true);
   }
 
   void _onScroll() {
-    if (!_scrollCtrl.hasClients || _count <= 0) return;
-    final pos = _scrollCtrl.position;
+    if (!_vCtrl.hasClients || _count <= 0) return;
+    final pos = _vCtrl.position;
     final probe = pos.pixels + (pos.viewportDimension * 0.35);
     var acc = 0.0;
     var active = 1;
@@ -212,16 +304,10 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
       acc += ext;
       active = _count;
     }
-    final ratio = pos.maxScrollExtent <= 0
-        ? 0.0
-        : (pos.pixels / pos.maxScrollExtent).clamp(0.0, 1.0);
-    if (active != _page || (ratio - _lastScrollRatio).abs() > 0.02) {
-      _lastScrollRatio = ratio;
-      if (active != _page) {
-        _page = active;
-        _prefs?.setInt(_key, active);
-        if (mounted) setState(() {});
-      }
+    if (active != _page) {
+      _page = active;
+      _prefs?.setInt(_key, active);
+      if (mounted) setState(() {});
     }
   }
 
@@ -270,10 +356,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
       _pageCache.clear();
       _inFlight.clear();
       _pageAspects.clear();
-      _pageKeys.clear();
-      for (var i = 1; i <= _count; i++) {
-        _pageKeys[i] = GlobalKey();
-      }
+      _zoomScale = 1.0;
       _page = (_prefs?.getInt(_key) ?? 1).clamp(1, _count);
       if (mounted) {
         setState(() => _loading = false);
@@ -281,10 +364,10 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
         if (_page < _count) _requestPage(_page + 1);
         if (_page > 1) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !_scrollCtrl.hasClients) return;
+            if (!mounted || !_vCtrl.hasClients) return;
             final target = _offsetForPage(_page)
-                .clamp(0.0, _scrollCtrl.position.maxScrollExtent);
-            _scrollCtrl.jumpTo(target);
+                .clamp(0.0, _vCtrl.position.maxScrollExtent);
+            _vCtrl.jumpTo(target);
           });
         }
       }
@@ -298,18 +381,25 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
     }
   }
 
-  void _requestPage(int pageNumber) {
+  int _desiredRenderWidth() {
+    final raw = _viewportWidth * math.min(_zoomScale, 2.2) * 1.9;
+    return raw.clamp(960.0, 2200.0).round();
+  }
+
+  void _requestPage(int pageNumber, {bool forceSharp = false}) {
     final doc = _document;
     if (doc == null || pageNumber < 1 || pageNumber > _count) return;
-    if (_pageCache.containsKey(pageNumber)) {
-      // Touch LRU entry.
-      final existing = _pageCache.remove(pageNumber)!;
-      _pageCache[pageNumber] = existing;
-      return;
+    final desiredW = _desiredRenderWidth();
+    final existing = _pageCache[pageNumber];
+    if (existing != null) {
+      if (!forceSharp || existing.width >= desiredW - 180) {
+        _pageCache.remove(pageNumber);
+        _pageCache[pageNumber] = existing;
+        return;
+      }
     }
     if (!_inFlight.add(pageNumber)) return;
 
-    final targetWidth = (_viewportWidth * 2.4).clamp(960.0, 1800.0);
     _renderQueue = _renderQueue.then((_) async {
       if (!mounted || _document != doc) {
         _inFlight.remove(pageNumber);
@@ -322,8 +412,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
         final h = page.height <= 0 ? 842.0 : page.height;
         final aspect = w / h;
         final img = await page.render(
-          width: targetWidth,
-          height: (targetWidth / aspect).roundToDouble(),
+          width: desiredW.toDouble(),
+          height: (desiredW / aspect).roundToDouble(),
           format: pdf.PdfPageImageFormat.jpeg,
           backgroundColor: '#FFFFFF',
           quality: 90,
@@ -331,14 +421,15 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
         if (!mounted || _document != doc) return;
         _pageAspects[pageNumber] = aspect;
         if (img != null && img.bytes.isNotEmpty) {
-          _pageCache[pageNumber] = img.bytes;
+          _pageCache.remove(pageNumber);
+          _pageCache[pageNumber] = (bytes: img.bytes, width: desiredW);
           while (_pageCache.length > _maxCachedPages) {
             _pageCache.remove(_pageCache.keys.first);
           }
           setState(() {});
         }
       } catch (_) {
-        // Leave placeholder cleanly if a single page fails to render.
+        // Leave clean placeholder if a single page fails to render.
       } finally {
         _inFlight.remove(pageNumber);
         try {
@@ -352,8 +443,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   void dispose() {
     _access?.removeListener(_checkAccess);
     _zoomAnimCtrl.dispose();
-    _zoomCtrl.dispose();
-    _scrollCtrl.dispose();
+    _vCtrl.dispose();
+    _hCtrl.dispose();
     final doc = _document;
     _document = null;
     _renderQueue = _renderQueue.then((_) async {
@@ -367,22 +458,21 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   void _go(int pageNumber, {bool animate = true}) {
     if (_count <= 0) return;
     final targetPage = pageNumber.clamp(1, _count);
-    if (_isZoomed) _resetZoom();
     setState(() => _page = targetPage);
     _prefs?.setInt(_key, targetPage);
     _requestPage(targetPage);
     if (targetPage < _count) _requestPage(targetPage + 1);
-    if (!_scrollCtrl.hasClients) return;
+    if (!_vCtrl.hasClients) return;
     final offset = _offsetForPage(targetPage)
-        .clamp(0.0, _scrollCtrl.position.maxScrollExtent);
+        .clamp(0.0, _vCtrl.position.maxScrollExtent);
     if (animate) {
-      _scrollCtrl.animateTo(
+      _vCtrl.animateTo(
         offset,
-        duration: const Duration(milliseconds: 280),
+        duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
       );
     } else {
-      _scrollCtrl.jumpTo(offset);
+      _vCtrl.jumpTo(offset);
     }
   }
 
@@ -505,17 +595,25 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
       );
     }
     final night = _night ?? p.isDark;
-    final canvasColor = night ? const Color(0xFF101216) : const Color(0xFFEAECEF);
+    final canvasColor =
+        night ? const Color(0xFF101216) : const Color(0xFFEAECEF);
     final insets = MediaQuery.paddingOf(context);
+    _topPad = insets.top;
+    _bottomPad = insets.bottom;
 
     return Scaffold(
       backgroundColor: canvasColor,
       body: LayoutBuilder(
         builder: (context, constraints) {
-          _viewportWidth = constraints.maxWidth.clamp(280.0, 960.0);
+          _viewportWidth = constraints.maxWidth.clamp(280.0, 1100.0);
+          _viewportHeight = constraints.maxHeight;
+          final contentW = _scaledContentWidth;
+          final pageW = _pageDisplayWidth(_zoomScale);
           return Stack(
             children: [
-              // Continuous 120Hz scrolling + pinch/double-tap zoom PDF canvas
+              // True full-document 2D scrollable + pinch/double-tap zoom PDF canvas.
+              // Zooming widens every page smoothly so you can scroll ALL pages
+              // vertically AND pan horizontally without ever getting stuck.
               Positioned.fill(
                 child: _failed
                     ? Center(
@@ -560,108 +658,124 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
                               ],
                             ),
                           )
-                        : GestureDetector(
-                            onTap: () =>
-                                setState(() => _chromeVisible = !_chromeVisible),
-                            onDoubleTapDown: (d) =>
-                                _doubleTapPos = d.localPosition,
-                            onDoubleTap: _handleDoubleTap,
-                            child: InteractiveViewer(
-                              transformationController: _zoomCtrl,
-                              minScale: 1.0,
-                              maxScale: 4.5,
-                              panEnabled: _isZoomed,
-                              scaleEnabled: true,
-                              boundaryMargin: const EdgeInsets.all(64),
-                              child: ListView.builder(
-                                controller: _scrollCtrl,
-                                physics: _isZoomed
-                                    ? const NeverScrollableScrollPhysics()
-                                    : null,
-                                scrollCacheExtent:
-                                    const ScrollCacheExtent.pixels(1200),
-                                padding: EdgeInsets.fromLTRB(
-                                  10,
-                                  insets.top + 74,
-                                  10,
-                                  insets.bottom + 104,
-                                ),
-                                itemCount: _count,
-                                itemBuilder: (context, index) {
-                                  final pageNum = index + 1;
-                                  final bytes = _pageCache[pageNum];
-                                  if (bytes == null) _requestPage(pageNum);
-                                  final aspect =
-                                      _pageAspects[pageNum] ?? (1 / 1.414);
-                                  return Padding(
-                                    key: _pageKeys[pageNum],
-                                    padding: const EdgeInsets.only(bottom: 14),
-                                    child: Center(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 920,
-                                        ),
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            color: night
-                                                ? const Color(0xFF181B20)
-                                                : Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(
-                                                  alpha: night ? 0.35 : 0.08,
-                                                ),
-                                                blurRadius: 12,
-                                                offset: const Offset(0, 4),
+                        : Listener(
+                            behavior: HitTestBehavior.translucent,
+                            onPointerDown: _onPointerDown,
+                            onPointerMove: _onPointerMove,
+                            onPointerUp: _onPointerEnd,
+                            onPointerCancel: _onPointerEnd,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onTap: () => setState(
+                                () => _chromeVisible = !_chromeVisible,
+                              ),
+                              onDoubleTapDown: (d) =>
+                                  _doubleTapPos = d.localPosition,
+                              onDoubleTap: _handleDoubleTap,
+                              child: SingleChildScrollView(
+                                controller: _hCtrl,
+                                scrollDirection: Axis.horizontal,
+                                physics: _isZoomed && !_isPinching
+                                    ? null
+                                    : const NeverScrollableScrollPhysics(),
+                                child: SizedBox(
+                                  width: contentW,
+                                  height: _viewportHeight,
+                                  child: ListView.builder(
+                                    controller: _vCtrl,
+                                    physics: _isPinching
+                                        ? const NeverScrollableScrollPhysics()
+                                        : null,
+                                    scrollCacheExtent:
+                                        const ScrollCacheExtent.pixels(1200),
+                                    padding: EdgeInsets.fromLTRB(
+                                      10,
+                                      _topPad + 74,
+                                      10,
+                                      _bottomPad + 104,
+                                    ),
+                                    itemCount: _count,
+                                    itemBuilder: (context, index) {
+                                      final pageNum = index + 1;
+                                      final entry = _pageCache[pageNum];
+                                      if (entry == null) _requestPage(pageNum);
+                                      final aspect =
+                                          _pageAspects[pageNum] ?? (1 / 1.414);
+                                      return Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 14),
+                                        child: Center(
+                                          child: SizedBox(
+                                            width: pageW,
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: night
+                                                    ? const Color(0xFF181B20)
+                                                    : Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                      alpha:
+                                                          night ? 0.35 : 0.08,
+                                                    ),
+                                                    blurRadius: 12,
+                                                    offset: const Offset(0, 4),
+                                                  ),
+                                                ],
                                               ),
-                                            ],
-                                          ),
-                                          child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            child: AspectRatio(
-                                              aspectRatio: aspect,
-                                              child: bytes == null
-                                                  ? Container(
-                                                      color: night
-                                                          ? const Color(
-                                                              0xFF1A1D23,
-                                                            )
-                                                          : Colors.white,
-                                                      child: Center(
-                                                        child: Text(
-                                                          '$pageNum',
-                                                          style: TextStyle(
-                                                            fontSize: 18,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            color: p.textMuted
-                                                                .withValues(
-                                                              alpha: 0.45,
+                                              child: ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                child: AspectRatio(
+                                                  aspectRatio: aspect,
+                                                  child: entry == null
+                                                      ? Container(
+                                                          color: night
+                                                              ? const Color(
+                                                                  0xFF1A1D23,
+                                                                )
+                                                              : Colors.white,
+                                                          child: Center(
+                                                            child: Text(
+                                                              '$pageNum',
+                                                              style: TextStyle(
+                                                                fontSize: 18,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: p
+                                                                    .textMuted
+                                                                    .withValues(
+                                                                  alpha: 0.45,
+                                                                ),
+                                                              ),
                                                             ),
                                                           ),
+                                                        )
+                                                      : ReadingSurface(
+                                                          night: night,
+                                                          child: Image.memory(
+                                                            entry.bytes,
+                                                            fit: BoxFit.contain,
+                                                            gaplessPlayback:
+                                                                true,
+                                                            filterQuality:
+                                                                FilterQuality
+                                                                    .medium,
+                                                          ),
                                                         ),
-                                                      ),
-                                                    )
-                                                  : ReadingSurface(
-                                                      night: night,
-                                                      child: Image.memory(
-                                                        bytes,
-                                                        fit: BoxFit.contain,
-                                                        gaplessPlayback: true,
-                                                        filterQuality:
-                                                            FilterQuality.medium,
-                                                      ),
-                                                    ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
-                                  );
-                                },
+                                      );
+                                    },
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -677,202 +791,263 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
                   child: AnimatedSlide(
                     duration: const Duration(milliseconds: 220),
                     curve: Curves.easeOutCubic,
-                    offset: _chromeVisible ? Offset.zero : const Offset(0, -1.2),
+                    offset:
+                        _chromeVisible ? Offset.zero : const Offset(0, -1.2),
                     child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 180),
-                    opacity: _chromeVisible ? 1 : 0,
-                    child: Container(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        insets.top + 8,
-                        12,
-                        10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.background.withValues(alpha: 0.94),
-                        border: Border(
-                          bottom: BorderSide(
-                            color: p.divider.withValues(alpha: 0.65),
+                      duration: const Duration(milliseconds: 180),
+                      opacity: _chromeVisible ? 1 : 0,
+                      child: Container(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          insets.top + 8,
+                          12,
+                          10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.background.withValues(alpha: 0.94),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: p.divider.withValues(alpha: 0.65),
+                            ),
                           ),
                         ),
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: hi ? 'वापस' : 'Back',
-                            onPressed: () => Navigator.pop(context),
-                            icon: Icon(
-                              Icons.arrow_back_rounded,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  batch?.title ??
-                                      note?.title ??
-                                      widget.file!.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                                if (_count > 0)
-                                  Text(
-                                    '${hi ? "पेज" : "Page"} $_page / $_count${batch != null && app.pdfs.has(batch) ? (hi ? " · ऑफ़लाइन सेव" : " · Saved offline") : ""}',
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.textSecondary,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: night
-                                ? (hi ? 'मूल पेज' : 'Original pages')
-                                : (hi ? 'डार्क पेज' : 'Dark pages'),
-                            onPressed: () => setState(() => _night = !night),
-                            icon: Icon(
-                              night
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          if (batch != null)
-                            ListenableBuilder(
-                              listenable: app.pdfs,
-                              builder: (context, _) {
-                                final available = app.pdfs.has(batch);
-                                final busy = app.pdfs.busy.contains(batch.id);
-                                return Padding(
-                                  padding: const EdgeInsets.only(left: 2),
-                                  child: busy
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(12),
-                                          child: SizedBox.square(
-                                            dimension: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          ),
-                                        )
-                                      : FilledButton.tonalIcon(
-                                          style: FilledButton.styleFrom(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 8,
-                                            ),
-                                            minimumSize: const Size(0, 36),
-                                            backgroundColor: available
-                                                ? p.success.withValues(
-                                                    alpha: 0.16,
-                                                  )
-                                                : p.accent,
-                                            foregroundColor: available
-                                                ? p.success
-                                                : p.onAccent,
-                                          ),
-                                          onPressed: () => _handleBatchDownload(
-                                            context,
-                                            app,
-                                            batch,
-                                            available,
-                                            hi,
-                                          ),
-                                          icon: Icon(
-                                            available
-                                                ? Icons.offline_pin_rounded
-                                                : Icons.download_rounded,
-                                            size: 17,
-                                          ),
-                                          label: Text(
-                                            available
-                                                ? (hi ? 'सेव्ड' : 'Saved')
-                                                : (hi ? 'डाउनलोड' : 'Save'),
-                                            style: const TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                );
-                              },
-                            ),
-                          if (note != null)
+                        child: Row(
+                          children: [
                             IconButton(
-                              tooltip: savedNote
-                                  ? (hi ? 'बुकमार्क हटाएँ' : 'Remove bookmark')
-                                  : (hi ? 'ऑफ़लाइन सेव करें' : 'Save offline'),
+                              tooltip: hi ? 'वापस' : 'Back',
+                              onPressed: () => Navigator.pop(context),
                               icon: Icon(
-                                savedNote
-                                    ? Icons.bookmark_rounded
-                                    : Icons.download_rounded,
-                                color: savedNote ? p.accent : p.textPrimary,
+                                Icons.arrow_back_rounded,
+                                color: p.textPrimary,
                               ),
-                              onPressed: () {
-                                app.toggleNoteSaved(note.id);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      savedNote
-                                          ? (hi
-                                              ? 'बुकमार्क हटाया गया'
-                                              : 'Removed from saved PDFs')
-                                          : (hi
-                                              ? 'ऑफ़लाइन सेव हो गया'
-                                              : 'Saved offline'),
-                                    ),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                              },
                             ),
-                        ],
+                            const SizedBox(width: 2),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    batch?.title ??
+                                        note?.title ??
+                                        widget.file!.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  if (_count > 0)
+                                    Text(
+                                      '${hi ? "पेज" : "Page"} $_page / $_count${batch != null && app.pdfs.has(batch) ? (hi ? " · ऑफ़लाइन सेव" : " · Saved offline") : ""}',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: night
+                                  ? (hi ? 'मूल पेज' : 'Original pages')
+                                  : (hi ? 'डार्क पेज' : 'Dark pages'),
+                              onPressed: () => setState(() => _night = !night),
+                              icon: Icon(
+                                night
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            if (batch != null)
+                              ListenableBuilder(
+                                listenable: app.pdfs,
+                                builder: (context, _) {
+                                  final available = app.pdfs.has(batch);
+                                  final busy =
+                                      app.pdfs.busy.contains(batch.id);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(left: 2),
+                                    child: busy
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: SizedBox.square(
+                                              dimension: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            ),
+                                          )
+                                        : FilledButton.tonalIcon(
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 8,
+                                              ),
+                                              minimumSize: const Size(0, 36),
+                                              backgroundColor: available
+                                                  ? p.success.withValues(
+                                                      alpha: 0.16,
+                                                    )
+                                                  : p.accent,
+                                              foregroundColor: available
+                                                  ? p.success
+                                                  : p.onAccent,
+                                            ),
+                                            onPressed: () =>
+                                                _handleBatchDownload(
+                                              context,
+                                              app,
+                                              batch,
+                                              available,
+                                              hi,
+                                            ),
+                                            icon: Icon(
+                                              available
+                                                  ? Icons.offline_pin_rounded
+                                                  : Icons.download_rounded,
+                                              size: 17,
+                                            ),
+                                            label: Text(
+                                              available
+                                                  ? (hi ? 'सेव्ड' : 'Saved')
+                                                  : (hi ? 'डाउनलोड' : 'Save'),
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                  );
+                                },
+                              ),
+                            if (note != null)
+                              IconButton(
+                                tooltip: savedNote
+                                    ? (hi
+                                        ? 'बुकमार्क हटाएँ'
+                                        : 'Remove bookmark')
+                                    : (hi
+                                        ? 'ऑफ़लाइन सेव करें'
+                                        : 'Save offline'),
+                                icon: Icon(
+                                  savedNote
+                                      ? Icons.bookmark_rounded
+                                      : Icons.download_rounded,
+                                  color: savedNote ? p.accent : p.textPrimary,
+                                ),
+                                onPressed: () {
+                                  app.toggleNoteSaved(note.id);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        savedNote
+                                            ? (hi
+                                                ? 'बुकमार्क हटाया गया'
+                                                : 'Removed from saved PDFs')
+                                            : (hi
+                                                ? 'ऑफ़लाइन सेव हो गया'
+                                                : 'Saved offline'),
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-                ),
               ),
 
-              // Floating zoom reset chip when zoomed in
+              // Floating zoom controls chip when zoomed in (-  225%  +  Reset)
               if (_isZoomed)
                 Positioned(
                   top: insets.top + (_chromeVisible ? 76 : 16),
-                  right: 16,
-                  child: SoftTap(
+                  right: 14,
+                  child: SoftGlass(
                     borderRadius: 99,
-                    elevation: 0.7,
+                    crystal: true,
+                    forceBlur: true,
+                    blurSigma: 14,
+                    elevation: 0.72,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
+                      horizontal: 6,
+                      vertical: 3,
                     ),
-                    onTap: _resetZoom,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.zoom_out_map_rounded,
-                          size: 15,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '${(_zoomScale * 100).round()}% · Reset',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          tooltip: 'Zoom out',
+                          onPressed: () => _animateZoomTo(_zoomScale - 0.5),
+                          icon: Icon(
+                            Icons.remove_rounded,
+                            size: 17,
                             color: p.textPrimary,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            '${(_zoomScale * 100).round()}%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          tooltip: 'Zoom in',
+                          onPressed: _zoomScale < 4.0
+                              ? () => _animateZoomTo(_zoomScale + 0.5)
+                              : null,
+                          icon: Icon(
+                            Icons.add_rounded,
+                            size: 17,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: 18,
+                          color: p.divider,
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            minimumSize: const Size(0, 30),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _animateZoomTo(1.0),
+                          child: Text(
+                            'Reset',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: p.accent,
+                            ),
                           ),
                         ),
                       ],
@@ -891,108 +1066,114 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
                     child: AnimatedSlide(
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
-                      offset:
-                          _chromeVisible ? Offset.zero : const Offset(0, 1.35),
+                      offset: _chromeVisible
+                          ? Offset.zero
+                          : const Offset(0, 1.35),
                       child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 180),
-                      opacity: _chromeVisible ? 1 : 0,
-                      child: SafeArea(
-                        top: false,
-                        minimum: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                        child: Center(
-                          heightFactor: 1.0,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 520),
-                            child: SoftGlass(
-                              borderRadius: 28,
-                              crystal: true,
-                              forceBlur: true,
-                              blurSigma: 16,
-                              elevation: 0.8,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 5,
-                              ),
-                              child: Row(
-                                children: [
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: hi ? 'पिछला पेज' : 'Previous page',
-                                    onPressed:
-                                        _page > 1 ? () => _go(_page - 1) : null,
-                                    icon: const Icon(
-                                      Icons.chevron_left_rounded,
-                                    ),
-                                  ),
-                                  if (_count > 1)
-                                    Expanded(
-                                      child: SliderTheme(
-                                        data: SliderTheme.of(context).copyWith(
-                                          trackHeight: 3,
-                                          thumbShape:
-                                              const RoundSliderThumbShape(
-                                            enabledThumbRadius: 7,
-                                          ),
-                                          overlayShape:
-                                              const RoundSliderOverlayShape(
-                                            overlayRadius: 14,
-                                          ),
-                                        ),
-                                        child: Slider(
-                                          min: 1,
-                                          max: _count.toDouble(),
-                                          divisions: _count - 1,
-                                          value: (_scrubValue ??
-                                                  _page.toDouble())
-                                              .clamp(1, _count.toDouble()),
-                                          activeColor: p.accent,
-                                          onChanged: (v) =>
-                                              setState(() => _scrubValue = v),
-                                          onChangeEnd: (v) {
-                                            setState(() => _scrubValue = null);
-                                            _go(v.round(), animate: false);
-                                          },
-                                        ),
-                                      ),
-                                    )
-                                  else
-                                    const Spacer(),
-                                  SoftTap(
-                                    elevation: .35,
-                                    borderRadius: 16,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    onTap: () => _jump(hi),
-                                    child: Text(
-                                      '${(_scrubValue ?? _page.toDouble()).round()} / $_count',
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: p.textPrimary,
+                        duration: const Duration(milliseconds: 180),
+                        opacity: _chromeVisible ? 1 : 0,
+                        child: SafeArea(
+                          top: false,
+                          minimum: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: Center(
+                            heightFactor: 1.0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 520),
+                              child: SoftGlass(
+                                borderRadius: 28,
+                                crystal: true,
+                                forceBlur: true,
+                                blurSigma: 16,
+                                elevation: 0.8,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 5,
+                                ),
+                                child: Row(
+                                  children: [
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip:
+                                          hi ? 'पिछला पेज' : 'Previous page',
+                                      onPressed: _page > 1
+                                          ? () => _go(_page - 1)
+                                          : null,
+                                      icon: const Icon(
+                                        Icons.chevron_left_rounded,
                                       ),
                                     ),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: hi ? 'अगला पेज' : 'Next page',
-                                    onPressed: _page < _count
-                                        ? () => _go(_page + 1)
-                                        : null,
-                                    icon: const Icon(
-                                      Icons.chevron_right_rounded,
+                                    if (_count > 1)
+                                      Expanded(
+                                        child: SliderTheme(
+                                          data: SliderTheme.of(context)
+                                              .copyWith(
+                                            trackHeight: 3,
+                                            thumbShape:
+                                                const RoundSliderThumbShape(
+                                              enabledThumbRadius: 7,
+                                            ),
+                                            overlayShape:
+                                                const RoundSliderOverlayShape(
+                                              overlayRadius: 14,
+                                            ),
+                                          ),
+                                          child: Slider(
+                                            min: 1,
+                                            max: _count.toDouble(),
+                                            divisions: _count - 1,
+                                            value: (_scrubValue ??
+                                                    _page.toDouble())
+                                                .clamp(1, _count.toDouble()),
+                                            activeColor: p.accent,
+                                            onChanged: (v) =>
+                                                setState(() => _scrubValue = v),
+                                            onChangeEnd: (v) {
+                                              setState(
+                                                () => _scrubValue = null,
+                                              );
+                                              _go(v.round(), animate: false);
+                                            },
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      const Spacer(),
+                                    SoftTap(
+                                      elevation: .35,
+                                      borderRadius: 16,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
+                                      onTap: () => _jump(hi),
+                                      child: Text(
+                                        '${(_scrubValue ?? _page.toDouble()).round()} / $_count',
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: hi ? 'अगला पेज' : 'Next page',
+                                      onPressed: _page < _count
+                                          ? () => _go(_page + 1)
+                                          : null,
+                                      icon: const Icon(
+                                        Icons.chevron_right_rounded,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
                   ),
                 ),
             ],
