@@ -19,49 +19,18 @@ class BatchPdfTile extends StatelessWidget {
     final saved = store.has(pdf);
     final busy = store.busy.contains(pdf.id);
 
-    Future<void> act(bool open) async {
+    Future<void> openPreview() async {
       if (store.busy.contains(pdf.id)) return;
       try {
-        if (!open && saved) {
-          final remove = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: Text(hi ? 'डाउनलोड हटाएँ?' : 'Remove download?'),
-              content: Text(pdf.title),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: Text(hi ? 'रद्द करें' : 'Cancel'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(hi ? 'हटाएँ' : 'Remove'),
-                ),
-              ],
-            ),
-          );
-          if (remove == true) await store.remove(pdf);
-          return;
-        }
-        final bytes = await store.obtain(pdf, save: !open);
+        final bytes = await store.obtain(pdf, save: false);
         if (!context.mounted) return;
-        if (open) {
-          await Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  PdfReaderScreen.batch(bytes: bytes, batchPdf: pdf),
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                hi ? 'ऑफ़लाइन सेव हो गया' : 'Saved to Offline Downloads',
-              ),
-            ),
-          );
-        }
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                PdfReaderScreen.batch(bytes: bytes, batchPdf: pdf),
+          ),
+        );
       } catch (_) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -71,6 +40,7 @@ class BatchPdfTile extends StatelessWidget {
                     ? 'PDF उपलब्ध नहीं है। कनेक्शन और स्टोरेज जाँचें।'
                     : 'PDF unavailable. Check your connection and free space.',
               ),
+              behavior: SnackBarBehavior.floating,
             ),
           );
         }
@@ -79,8 +49,8 @@ class BatchPdfTile extends StatelessWidget {
 
     return SoftTap(
       key: ValueKey('batch-pdf-${pdf.id}'),
-      onTap: () => act(true),
-      padding: const EdgeInsets.fromLTRB(13, 13, 6, 13),
+      onTap: openPreview,
+      padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
       borderRadius: 21,
       elevation: .6,
       child: Row(
@@ -113,29 +83,39 @@ class BatchPdfTile extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                 ),
                 Text(
-                  '${pdf.details}${saved ? "  ·  Offline" : ""}',
-                  style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                  '${pdf.details}${saved ? (hi ? "  ·  ऑफ़लाइन सेव" : "  ·  Saved offline") : ""}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: saved ? p.success : p.textMuted,
+                    fontWeight: saved ? FontWeight.w600 : FontWeight.w400,
+                  ),
                 ),
               ],
             ),
           ),
           if (busy)
             const Padding(
-              padding: EdgeInsets.all(14),
+              padding: EdgeInsets.all(12),
               child: SizedBox.square(
                 dimension: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
           else
-            IconButton(
-              tooltip: saved
-                  ? (hi ? 'डाउनलोड हटाएँ' : 'Remove download')
-                  : (hi ? 'ऑफ़लाइन सेव करें' : 'Save offline'),
-              onPressed: () => act(false),
-              icon: Icon(
-                saved ? Icons.offline_pin_rounded : Icons.download_rounded,
-                color: p.accent,
+            Semantics(
+              button: true,
+              label: hi ? 'PDF देखें' : 'Preview PDF',
+              child: SoftTap(
+                width: 40,
+                height: 40,
+                isCircle: true,
+                elevation: 0.42,
+                onTap: openPreview,
+                child: Icon(
+                  Icons.visibility_rounded,
+                  size: 19,
+                  color: p.accent,
+                ),
               ),
             ),
         ],

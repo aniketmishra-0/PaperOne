@@ -417,36 +417,29 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
-                                          '${note.subject} · ${note.pages} pages · ${note.sizeLabel}',
-                                          style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                                          '${note.subject} · ${note.pages} pages · ${note.sizeLabel}${saved ? (hi ? " · सेव्ड" : " · Saved") : ""}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: saved ? p.success : p.textSecondary,
+                                          ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                  SoftTap(
-                                    width: 38,
-                                    height: 38,
-                                    isCircle: true,
-                                    elevation: 0.4,
-                                    onTap: () {
-                                      app.toggleNoteSaved(note.id);
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            saved
-                                                ? 'Removed from saved PDFs'
-                                                : 'Saved "${note.title}" offline',
-                                          ),
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
-                                    },
-                                    child: Icon(
-                                      saved
-                                          ? Icons.bookmark_rounded
-                                          : Icons.bookmark_outline_rounded,
-                                      size: 18,
-                                      color: saved ? p.accent : p.textMuted,
+                                  Semantics(
+                                    button: true,
+                                    label: hi ? 'PDF देखें' : 'Preview PDF',
+                                    child: SoftTap(
+                                      width: 40,
+                                      height: 40,
+                                      isCircle: true,
+                                      elevation: 0.42,
+                                      onTap: () => openStudyPdf(context, note),
+                                      child: Icon(
+                                        Icons.visibility_rounded,
+                                        size: 19,
+                                        color: p.accent,
+                                      ),
                                     ),
                                   ),
                                 ],
