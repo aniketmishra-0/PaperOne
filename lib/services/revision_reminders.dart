@@ -5,25 +5,44 @@ import '../models/edtech_models.dart';
 
 class RevisionReminders {
   static final _plugin = FlutterLocalNotificationsPlugin();
+  static FlutterLocalNotificationsPlugin get plugin => _plugin;
   static Future<void>? _init;
   static Future<void> _queue = Future.value();
+  static void Function(String? payload)? _onTap;
   static const _start = 42000;
   static const _limit = 48;
+
+  static void setTapHandler(void Function(String? payload)? handler) {
+    _onTap = handler;
+  }
 
   static Future<void> _initialize() async {
     await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('@drawable/ic_launcher_monochrome'),
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
           requestBadgePermission: false,
           requestSoundPermission: false,
         ),
       ),
+      onDidReceiveNotificationResponse: (response) {
+        _onTap?.call(response.payload);
+      },
     );
   }
 
+  static Future<void> ensureInitialized() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    try {
+      await (_init ??= _initialize());
+    } catch (_) {
+      _init = null;
+    }
+  }
+
   static Future<bool> enable() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return false;
     try {
       await (_init ??= _initialize());
       if (Platform.isIOS) {
@@ -31,7 +50,7 @@ class RevisionReminders {
                 .resolvePlatformSpecificImplementation<
                   IOSFlutterLocalNotificationsPlugin
                 >()
-                ?.requestPermissions(alert: true, sound: true, badge: false) ??
+                ?.requestPermissions(alert: true, sound: true, badge: true) ??
             false;
       }
       if (Platform.isAndroid) {

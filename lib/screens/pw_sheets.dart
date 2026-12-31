@@ -164,9 +164,10 @@ class _NotificationsSheet extends StatefulWidget {
 
 class _NotificationsSheetState extends State<_NotificationsSheet> {
   String _filter = 'All';
-  static const _filters = ['All', 'Upcoming', 'Tests', 'DPP', 'Batch'];
+  static const _filters = ['All', 'Announcement', 'Batch', 'Tests', 'Upcoming', 'DPP'];
 
   IconData _iconFor(String cat) => switch (cat) {
+        'Announcement' => Icons.campaign_rounded,
         'Upcoming' => Icons.schedule_rounded,
         'Tests' => Icons.assignment_outlined,
         'DPP' => Icons.bolt_rounded,

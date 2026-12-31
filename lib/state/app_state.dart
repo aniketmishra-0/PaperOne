@@ -3,6 +3,7 @@ import '../services/student_session.dart';
 import '../models/student_layout.dart';
 import '../services/batch_pdfs.dart';
 import 'package:crypto/crypto.dart' show sha256;
+import '../services/live_notifications.dart';
 import '../services/revision_reminders.dart';
 import '../services/paper_media.dart';
 import '../services/ranking_account.dart';
@@ -33,6 +34,7 @@ class AppState extends ChangeNotifier {
       _userEmail = session!.email;
       _userName = session!.name;
     }
+    RevisionReminders.setTapHandler(_handleNotificationPayload);
     ready = _restoreLocalState().then((_) async {
       if (_disposed) return;
       await syncFromServer();
@@ -204,6 +206,30 @@ class AppState extends ChangeNotifier {
             ..clear()
             ..addAll(dismissed);
           _notifications.removeWhere((n) => dismissed.contains(n.id));
+        }
+        if (m['askedNotificationPermission'] is bool) {
+          _askedNotificationPermission = m['askedNotificationPermission'] as bool;
+        }
+        if (m['seenBatchAnnIds'] is List) {
+          _seenBatchAnnIds
+            ..clear()
+            ..addAll((m['seenBatchAnnIds'] as List).whereType<String>());
+        }
+        if (m['seenRemoteTestIds'] is List) {
+          _seenRemoteTestIds
+            ..clear()
+            ..addAll((m['seenRemoteTestIds'] as List).whereType<String>());
+        }
+        if (m['seenRemoteBatchIds'] is List) {
+          _seenRemoteBatchIds
+            ..clear()
+            ..addAll((m['seenRemoteBatchIds'] as List).whereType<String>());
+        }
+        if (m['lastNotifiedAnnouncement'] is String) {
+          _lastNotifiedAnnouncement = m['lastNotifiedAnnouncement'] as String;
+        }
+        if (m['lastServerVersion'] is num) {
+          _lastServerVersion = (m['lastServerVersion'] as num).toInt();
         }
         if (m['downloads'] is List) {
           _downloads.addAll(
@@ -471,6 +497,12 @@ class AppState extends ChangeNotifier {
           .map((n) => n.id)
           .toList(),
       'dismissedNotificationIds': _dismissedNotificationIds.toList(),
+      'askedNotificationPermission': _askedNotificationPermission,
+      'seenBatchAnnIds': _seenBatchAnnIds.take(200).toList(),
+      'seenRemoteTestIds': _seenRemoteTestIds.take(200).toList(),
+      'seenRemoteBatchIds': _seenRemoteBatchIds.take(100).toList(),
+      'lastNotifiedAnnouncement': _lastNotifiedAnnouncement,
+      'lastServerVersion': _lastServerVersion,
       'planDate': _planDate,
       'planChecks': _planChecks.map(
         (exam, checks) => MapEntry(exam, checks.toList()),
@@ -591,6 +623,7 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _syncTimer?.cancel();
     _liveReconnectTimer?.cancel();
+    _liveVersionTimer?.cancel();
     _liveSub?.cancel();
     pdfs.dispose();
     super.dispose();
@@ -601,14 +634,69 @@ class AppState extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   bool _liveConnected = false;
   bool get liveConnected => _liveConnected;
+  bool _askedNotificationPermission = false;
+  bool get askedNotificationPermission => _askedNotificationPermission;
+  final Set<String> _seenBatchAnnIds = {};
+  final Set<String> _seenRemoteTestIds = {};
+  final Set<String> _seenRemoteBatchIds = {};
+  String _lastNotifiedAnnouncement = '';
+  int _lastServerVersion = 0;
   StreamSubscription<Map<String, dynamic>>? _liveSub;
   Timer? _liveReconnectTimer;
+  Timer? _liveVersionTimer;
   String? _liveAnnouncementBanner;
   String? get liveAnnouncementBanner => _liveAnnouncementBanner;
   void dismissLiveAnnouncementBanner() {
     if (_liveAnnouncementBanner == null) return;
     _liveAnnouncementBanner = null;
     notifyListeners();
+  }
+
+  void _handleNotificationPayload(String? payload) {
+    if (_disposed || payload == null) return;
+    final match = RegExp(r'^tab:([0-4])$').firstMatch(payload.trim());
+    if (match != null) {
+      setTab(int.parse(match.group(1)!));
+    }
+  }
+
+  Future<void> requestLiveNotificationPermissionOnce() async {
+    if (_disposed || _askedNotificationPermission) return;
+    _askedNotificationPermission = true;
+    _persistSoon();
+    await LiveNotifications.requestPermission();
+  }
+
+  void resumeLiveWatch() {
+    if (_disposed) return;
+    unawaited(syncFromServer());
+    ensureLiveStream();
+    _startLiveVersionWatcher();
+  }
+
+  void pauseLiveWatch() {
+    _liveVersionTimer?.cancel();
+    _liveVersionTimer = null;
+  }
+
+  void _startLiveVersionWatcher() {
+    if (_disposed || _liveVersionTimer != null || !_serverOnline) return;
+    _liveVersionTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (_disposed || !_serverOnline) return;
+      unawaited(_checkLiveVersion());
+    });
+  }
+
+  Future<void> _checkLiveVersion() async {
+    final origin = serverUrl;
+    final res = await _api.getJson('/api/version');
+    if (_disposed || origin != serverUrl || res == null) return;
+    final ver = (res['version'] as num?)?.toInt() ?? 0;
+    if (ver > 0 && _lastServerVersion > 0 && ver != _lastServerVersion) {
+      await syncFromServer();
+    } else if (ver > 0 && _lastServerVersion == 0) {
+      _lastServerVersion = ver;
+    }
   }
 
   final List<BatchCourse> _remoteBatches = [];
@@ -1133,28 +1221,60 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  void _pushInAppAndSystemAlert({
+    required String id,
+    required String title,
+    required String body,
+    required String category,
+    required int targetTab,
+    required bool notifySystem,
+  }) {
+    if (!_dismissedNotificationIds.contains(id) &&
+        !_notifications.any((n) => n.id == id)) {
+      _notifications.insert(
+        0,
+        AppNotification(
+          id: id,
+          title: title,
+          body: body,
+          category: category,
+          timeAgo: isHindi ? 'अभी' : 'Just now',
+          targetTab: targetTab,
+          isRead: false,
+        ),
+      );
+    }
+    if (notifySystem) {
+      unawaited(
+        LiveNotifications.show(
+          key: id,
+          title: title,
+          body: body,
+          payload: 'tab:$targetTab',
+        ),
+      );
+    }
+  }
+
   void _applyLiveAnnouncement(String text, {bool pushBanner = true}) {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return;
-    final changed = cleaned != _announcement;
+    final changed = cleaned != _announcement || cleaned != _lastNotifiedAnnouncement;
     _announcement = cleaned;
     if (changed && pushBanner) {
+      _lastNotifiedAnnouncement = cleaned;
       _liveAnnouncementBanner = cleaned;
       final nid = 'ann-${sha256.convert(utf8.encode(cleaned)).toString().substring(0, 10)}';
-      if (!_dismissedNotificationIds.contains(nid) && !_notifications.any((n) => n.id == nid)) {
-        _notifications.insert(
-          0,
-          AppNotification(
-            id: nid,
-            title: isHindi ? 'नई घोषणा' : 'New Announcement',
-            body: cleaned,
-            category: 'Announcement',
-            timeAgo: isHindi ? 'अभी' : 'Just now',
-            targetTab: 0,
-            isRead: false,
-          ),
-        );
-      }
+      _pushInAppAndSystemAlert(
+        id: nid,
+        title: isHindi ? 'PaperOne घोषणा' : 'PaperOne Announcement',
+        body: cleaned,
+        category: 'Announcement',
+        targetTab: 0,
+        notifySystem: true,
+      );
+    } else if (_lastNotifiedAnnouncement.isEmpty) {
+      _lastNotifiedAnnouncement = cleaned;
     }
   }
 
@@ -1258,16 +1378,63 @@ class AppState extends ChangeNotifier {
             ..addAll(parsedTax);
         }
       }
+      final rawVersion = (boot['version'] as num?)?.toInt() ?? 0;
+      if (rawVersion > 0) _lastServerVersion = rawVersion;
+      final isFirstSnapshot =
+          _seenRemoteBatchIds.isEmpty &&
+          _seenRemoteTestIds.isEmpty &&
+          _seenBatchAnnIds.isEmpty;
       final rawBatches = boot['batches'];
       if (rawBatches is List) {
         final parsedBatches = rawBatches.map(_parseRemoteBatch).whereType<BatchCourse>().toList();
+        if (isFirstSnapshot) {
+          for (final b in parsedBatches) {
+            _seenRemoteBatchIds.add(b.id);
+            for (final a in b.announcements) {
+              final aid = '${b.id}:${a['id'] ?? a['title'] ?? ''}';
+              if (aid.isNotEmpty) _seenBatchAnnIds.add(aid);
+            }
+          }
+        } else {
+          for (final b in parsedBatches) {
+            if (_seenRemoteBatchIds.add(b.id)) {
+              _pushInAppAndSystemAlert(
+                id: 'batch-new-${b.id}',
+                title: isHindi ? 'नया बैच शुरू!' : 'New Batch Launched',
+                body: '${b.title} · ${b.isFree ? (isHindi ? "मुफ़्त" : "Free") : "₹${b.price}"}',
+                category: 'Batch',
+                targetTab: 1,
+                notifySystem: true,
+              );
+            }
+            for (final a in b.announcements) {
+              final aid = '${b.id}:${a['id'] ?? a['title'] ?? ''}';
+              if (aid.isEmpty || !_seenBatchAnnIds.add(aid)) continue;
+              final aTitle = a['title']?.toString().trim() ?? '';
+              final aBody = a['body']?.toString().trim() ?? '';
+              final combined = aTitle.isNotEmpty && aBody.isNotEmpty
+                  ? '$aTitle — $aBody'
+                  : (aTitle.isNotEmpty ? aTitle : aBody);
+              if (combined.isNotEmpty) {
+                _pushInAppAndSystemAlert(
+                  id: 'bann-${sha256.convert(utf8.encode(aid)).toString().substring(0, 10)}',
+                  title: b.title,
+                  body: combined,
+                  category: 'Batch',
+                  targetTab: 1,
+                  notifySystem: true,
+                );
+              }
+            }
+          }
+        }
         _remoteBatches
           ..clear()
           ..addAll(parsedBatches);
       }
       final ann = boot['announcement'];
       if (ann is String && ann.trim().isNotEmpty) {
-        _applyLiveAnnouncement(ann, pushBanner: _lastCatalogSync != null);
+        _applyLiveAnnouncement(ann, pushBanner: !isFirstSnapshot || _lastCatalogSync != null);
       }
       final rawTests = boot['tests'];
       if (rawTests is List) {
@@ -1275,6 +1442,24 @@ class AppState extends ChangeNotifier {
             .map(_parseRemoteTest)
             .whereType<MockTest>()
             .toList();
+        if (isFirstSnapshot) {
+          for (final t in parsedTests) {
+            _seenRemoteTestIds.add(t.id);
+          }
+        } else {
+          for (final t in parsedTests) {
+            if (_seenRemoteTestIds.add(t.id)) {
+              _pushInAppAndSystemAlert(
+                id: 'test-new-${t.id}',
+                title: isHindi ? 'नया मॉक टेस्ट लाइव!' : 'New Mock Test Live',
+                body: '${t.title} · ${t.durationMinutes} min',
+                category: 'Tests',
+                targetTab: 2,
+                notifySystem: true,
+              );
+            }
+          }
+        }
         _publishedPaperIds = parsedTests.map((test) => test.id).toSet();
         _remoteTests
           ..clear()
@@ -1282,6 +1467,7 @@ class AppState extends ChangeNotifier {
       }
       _lastCatalogSync = DateTime.now();
       ensureLiveStream();
+      _startLiveVersionWatcher();
       notifyListeners();
       final doubtsRes = await _api.getJson('/api/doubts');
       if (_disposed || origin != serverUrl) return false;

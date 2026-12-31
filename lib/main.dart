@@ -49,17 +49,24 @@ class _PaperOneAppState extends State<PaperOneApp> with WidgetsBindingObserver {
     super.initState();
     _state = AppState(session: widget.session, onSession: _switchAccount);
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_state.isAuthenticated) {
+        _state.requestLiveNotificationPermissionOnce();
+      }
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _state.syncFromServer();
-      _state.ensureLiveStream();
+      _state.resumeLiveWatch();
       if (_state.isAuthenticated) {
         _state.syncProgress();
         if (!_state.pdfs.loading) _state.pdfs.refresh();
       }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _state.pauseLiveWatch();
     }
   }
 
@@ -85,6 +92,13 @@ class _PaperOneAppState extends State<PaperOneApp> with WidgetsBindingObserver {
       child: ListenableBuilder(
         listenable: _state,
         builder: (context, _) {
+          if (_state.isAuthenticated && !_state.askedNotificationPermission) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _state.isAuthenticated) {
+                _state.requestLiveNotificationPermissionOnce();
+              }
+            });
+          }
           final isDark = _state.isDark;
           final palette = isDark ? SoftPalette.dark : SoftPalette.light;
           return AnnotatedRegion<SystemUiOverlayStyle>(
