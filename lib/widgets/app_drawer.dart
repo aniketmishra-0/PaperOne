@@ -14,102 +14,6 @@ import 'neumorphic.dart';
 class PaperOneDrawer extends StatelessWidget {
   const PaperOneDrawer({super.key});
 
-  void _editServerUrlDialog(BuildContext context, AppState app) {
-    final p = SoftPalette.of(context);
-    final ctrl = TextEditingController(text: app.serverUrl);
-    final lastSync = app.lastCatalogSync?.toLocal();
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: p.isDark ? 0.56 : 0.30),
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: SoftGlass(
-            borderRadius: 28,
-            blurSigma: 20,
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Server URL', style: Theme.of(ctx).textTheme.titleLarge),
-                const SizedBox(height: 4),
-                Text(
-                  lastSync == null
-                      ? 'Connects OneAI, test series and live doubts'
-                      : 'Tests last synced on ${MaterialLocalizations.of(ctx).formatShortDate(lastSync)} at ${TimeOfDay.fromDateTime(lastSync).format(ctx)}',
-                  style: TextStyle(fontSize: 12, color: p.textMuted),
-                ),
-                const SizedBox(height: 14),
-                SoftPillInput(
-                  label: 'API Endpoint',
-                  icon: Icons.dns_outlined,
-                  controller: ctrl,
-                  keyboardType: TextInputType.url,
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SoftTap(
-                        borderRadius: 99,
-                        elevation: 0.45,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        onTap: () {
-                          ctrl.dispose();
-                          Navigator.pop(ctx);
-                        },
-                        child: Center(
-                          child: Text(
-                            'Cancel',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          final url = ctrl.text.trim();
-                          ctrl.dispose();
-                          Navigator.pop(ctx);
-                          if (url.isNotEmpty) app.setServerUrl(url);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          decoration: BoxDecoration(
-                            color: p.accent,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Save & Sync',
-                              style: TextStyle(
-                                color: p.onAccent,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _confirmSignOut(BuildContext context, AppState app) {
     final p = SoftPalette.of(context);
     showDialog<void>(
@@ -604,12 +508,28 @@ class PaperOneDrawer extends StatelessWidget {
                       child: Column(
                         children: [
                           _DrawerActionRow(
-                            icon: Icons.cloud_sync_rounded,
-                            label: 'Server Sync',
-                            subtitle: app.serverUrl,
-                            trailingText: app.serverOnline ? 'Live' : 'Set',
+                            icon: Icons.cloud_done_outlined,
+                            label: app.isHindi ? 'क्लाउड सिंक' : 'Cloud Sync',
+                            subtitle: app.serverOnline
+                                ? (app.isHindi ? 'लाइव अपडेट चालू' : 'Live updates active')
+                                : (app.isHindi ? 'ऑफ़लाइन — सेव डेटा उपलब्ध' : 'Offline — saved data ready'),
+                            trailingText: app.serverOnline ? 'Live' : 'Offline',
                             accentTrailing: app.serverOnline,
-                            onTap: () => closeAndRun((ctx) => _editServerUrlDialog(ctx, app)),
+                            onTap: () => closeAndRun((ctx) async {
+                              final ok = await app.syncFromServer();
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      ok
+                                          ? (app.isHindi ? 'सब अपडेटेड है' : 'Everything is up to date')
+                                          : (app.isHindi ? 'इंटरनेट जाँचें' : 'Offline — showing saved data'),
+                                    ),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              }
+                            }),
                           ),
                           _hairline(p),
                           _DrawerActionRow(

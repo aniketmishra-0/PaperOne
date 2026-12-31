@@ -63,7 +63,7 @@ class ApiService {
       return (
         status: 0,
         data: null,
-        error: 'Cannot reach PaperOne server at $baseUrl. Check your internet connection and try again.',
+        error: 'Cannot reach PaperOne right now. Check your internet connection and try again.',
       );
     } catch (e) {
       return (status: 0, data: null, error: 'Connection error: $e');
@@ -124,15 +124,15 @@ class ApiService {
 
   /// Streams SSE token chunks from `POST /api/ai/stream`.
   Stream<String> streamPostChat(Map<String, dynamic> payload) async* {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final req = await client
           .postUrl(uri('/api/ai/stream'))
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 7));
       req.headers.contentType = ContentType.json;
       req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
       req.write(jsonEncode(payload));
-      final res = await req.close().timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(const Duration(seconds: 8));
       if (res.statusCode < 200 || res.statusCode >= 300) {
         return;
       }

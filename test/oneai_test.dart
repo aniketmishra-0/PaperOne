@@ -8,11 +8,12 @@ import 'package:softprep/theme/soft_theme.dart';
 
 void main() {
   testWidgets(
-    'Small screen chat keeps saved replies and confirmation controls usable',
+    'OneAI starts fresh on launch, stays in memory, and keeps controls usable on small screens',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 568);
       addTearDown(tester.view.reset);
+      // Old persisted chats on disk must NOT be restored on a fresh app launch.
       SharedPreferences.setMockInitialValues({
         'softprep_state_v1': jsonEncode({
           'aiMessages': [
@@ -35,14 +36,23 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(state.aiMessages, isEmpty);
       await tester.tap(find.byKey(const ValueKey('oneai-shortcut')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Copy answer'), findsOneWidget);
+      expect(find.text('What are we studying?'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Explain mass.');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send message'));
+      await tester.pumpAndSettle();
+      expect(state.aiMessages, isNotEmpty);
+
       await tester.tap(find.byTooltip('Clear chat'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(state.aiMessages, hasLength(2));
+      expect(state.aiMessages, isNotEmpty);
+
       await tester.enterText(
         find.byType(TextField),
         'Can you give me an example?',

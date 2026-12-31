@@ -438,7 +438,7 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
     return ListView.builder(
       controller: _scrollCtrl,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
       itemCount: messages.length + (thinking ? 1 : 0),
       itemBuilder: (context, i) {
         final isLast = i == messages.length - 1;
@@ -480,12 +480,15 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
                     vertical: 13,
                     horizontal: 17,
                   ),
-                  child: SelectableText(
-                    message.content,
-                    style: TextStyle(
-                      color: p.onAccent,
-                      fontSize: 15,
-                      height: 1.45,
+                  child: GestureDetector(
+                    onLongPress: () => _copyText(message.content),
+                    child: Text(
+                      message.content,
+                      style: TextStyle(
+                        color: p.onAccent,
+                        fontSize: 15,
+                        height: 1.45,
+                      ),
                     ),
                   ),
                 ),
@@ -524,7 +527,10 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
                 ],
               ),
               const SizedBox(height: 6),
-              SelectableText.rich(_buildFormattedSpan(message.content, p)),
+              GestureDetector(
+                onLongPress: () => _copyText(message.content),
+                child: Text.rich(_buildFormattedSpan(message.content, p)),
+              ),
             ],
           ),
         );
@@ -634,7 +640,7 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
               child: SafeArea(
                 top: false,
                 child: ListenableBuilder(
-                  listenable: widget.app,
+                  listenable: widget.app.oneAiRevision,
                   builder: (context, _) {
                     final messages = widget.app.aiMessages;
                     final length = messages.isEmpty

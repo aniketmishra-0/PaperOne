@@ -356,20 +356,7 @@ class AppState extends ChangeNotifier {
               if (task is Map && task['done'] == true) i,
           };
         }
-        if (m['aiMessages'] is List) {
-          _aiMessages.clear();
-          for (final item in m['aiMessages'] as List) {
-            if (item is Map &&
-                item['role'] is String &&
-                item['content'] is String &&
-                (item['content'] as String).trim().isNotEmpty) {
-              _aiMessages.add((
-                role: item['role'] as String,
-                content: item['content'] as String,
-              ));
-            }
-          }
-        }
+        // OneAI chats are intentionally ephemeral per app launch (kept in memory while minimized).
         if (m['attempts'] is List) {
           final loaded = <TestAttempt>[];
           for (final item in m['attempts'] as List) {
@@ -507,11 +494,7 @@ class AppState extends ChangeNotifier {
       'planChecks': _planChecks.map(
         (exam, checks) => MapEntry(exam, checks.toList()),
       ),
-      // Save the LATEST 30 messages (not the oldest 30).
-      'aiMessages': _aiMessages
-          .skip(_aiMessages.length > 30 ? _aiMessages.length - 30 : 0)
-          .map((m) => {'role': m.role, 'content': m.content})
-          .toList(),
+      // OneAI chat history is never persisted to disk across app closes.
       'downloads': _downloads.map(_paperMap).toList(),
       'customTests': _customTests.take(25).map(_paperMap).toList(),
       if (_sessionPaper != null) 'sessionPaper': _paperMap(_sessionPaper!),
@@ -625,6 +608,8 @@ class AppState extends ChangeNotifier {
     _liveReconnectTimer?.cancel();
     _liveVersionTimer?.cancel();
     _liveSub?.cancel();
+    _aiStreamTick?.cancel();
+    oneAiRevision.dispose();
     pdfs.dispose();
     super.dispose();
   }
@@ -1549,11 +1534,18 @@ class AppState extends ChangeNotifier {
   String? _oneAiError;
   String? get oneAiError => _oneAiError;
 
+  final ValueNotifier<int> oneAiRevision = ValueNotifier<int>(0);
+  Timer? _aiStreamTick;
+  void _bumpAiUi() {
+    if (!_disposed) oneAiRevision.value++;
+  }
+
   void clearAiChat() {
     if (_oneAiBusy) return;
     _oneAiError = null;
     triggerHaptic('light');
     _aiMessages.clear();
+    _bumpAiUi();
     notifyListeners();
   }
 
@@ -1670,7 +1662,10 @@ class AppState extends ChangeNotifier {
       }
       _oneAiError = 'OneAI is unavailable. Please try again.';
     } finally {
+      _aiStreamTick?.cancel();
+      _aiStreamTick = null;
       _oneAiBusy = false;
+      _bumpAiUi();
       notifyListeners();
     }
     return _oneAiError;
@@ -1683,31 +1678,61 @@ class AppState extends ChangeNotifier {
         _aiMessages.last.role == 'user' &&
         _aiMessages.last.content == clean;
     if (!alreadyQueued) _aiMessages.add((role: 'user', content: clean));
+    // Send only the last 6 messages for faster Time-To-First-Token.
+    final recentStart = _aiMessages.length > 6 ? _aiMessages.length - 6 : 0;
     final historyPayload = {
       'exam': selectedExam.shortName,
       'messages': _aiMessages
+          .skip(recentStart)
           .map((m) => {'role': m.role, 'content': m.content})
           .toList(),
     };
     final assistantIdx = _aiMessages.length;
     _aiMessages.add((role: 'assistant', content: ''));
-    notifyListeners();
+    _bumpAiUi();
 
     var streamedAny = false;
+    final buffer = StringBuffer();
+    void flushChunk() {
+      if (buffer.isEmpty ||
+          assistantIdx >= _aiMessages.length ||
+          _aiMessages[assistantIdx].role != 'assistant') {
+        return;
+      }
+      final cur = _aiMessages[assistantIdx].content;
+      _aiMessages[assistantIdx] = (
+        role: 'assistant',
+        content: cur + buffer.toString(),
+      );
+      buffer.clear();
+      _bumpAiUi();
+    }
+
     try {
       await for (final delta in _api.streamPostChat(historyPayload)) {
         if (assistantIdx >= _aiMessages.length ||
             _aiMessages[assistantIdx].role != 'assistant') {
+          _aiStreamTick?.cancel();
+          _aiStreamTick = null;
           return null;
         }
         streamedAny = true;
         _serverOnline = true;
-        final cur = _aiMessages[assistantIdx].content;
-        _aiMessages[assistantIdx] = (role: 'assistant', content: cur + delta);
-        super.notifyListeners();
+        buffer.write(delta);
+        if (_aiStreamTick == null) {
+          flushChunk();
+          _aiStreamTick = Timer(const Duration(milliseconds: 36), () {
+            _aiStreamTick = null;
+            flushChunk();
+          });
+        }
       }
     } catch (_) {
       // Fallback below
+    } finally {
+      _aiStreamTick?.cancel();
+      _aiStreamTick = null;
+      flushChunk();
     }
 
     if (assistantIdx >= _aiMessages.length ||
@@ -1716,23 +1741,26 @@ class AppState extends ChangeNotifier {
     }
 
     if (streamedAny && _aiMessages[assistantIdx].content.trim().isNotEmpty) {
-      notifyListeners();
       return null;
     }
 
     // Fallback to standard JSON endpoint if SSE stream is unavailable
     _aiMessages.removeAt(assistantIdx);
-    final res = await _api.postJson('/api/ai/chat', historyPayload);
+    final res = await _api.postJson(
+      '/api/ai/chat',
+      historyPayload,
+      timeout: const Duration(seconds: 12),
+    );
     if (res.data?['reply'] is String) {
       _serverOnline = true;
       _aiMessages.add((
         role: 'assistant',
         content: res.data!['reply'] as String,
       ));
-      notifyListeners();
+      _bumpAiUi();
       return null;
     }
-    notifyListeners();
+    _bumpAiUi();
     return res.error ?? 'Could not get OneAI response.';
   }
 

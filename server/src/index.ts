@@ -1096,20 +1096,20 @@ app.post('/api/ai/chat', async (c) => {
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
   const modelAttempts: { model: string; noReasoning: boolean; timeoutMs: number }[] = images.length?
     [{model:process.env.OPENROUTER_VISION_MODEL?.trim()||'openrouter/free', noReasoning:false,timeoutMs:22000}]:[
-    { model: primaryModel, noReasoning: true, timeoutMs: 8500 },
-    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: false, timeoutMs: 9000 },
-    { model: '~recursive/flint-latest:free', noReasoning: false, timeoutMs: 12000 },
+    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: false, timeoutMs: 6500 },
+    { model: primaryModel, noReasoning: true, timeoutMs: 7500 },
+    { model: 'openrouter/free', noReasoning: false, timeoutMs: 11000 },
   ].filter((v, idx, arr) => arr.findIndex((x) => x.model === v.model) === idx);
 
-  const systemPrompt = `You are OneAI, the study assistant in PaperOne for Indian competitive exams (${exam}). Give clear, fast, concise step-by-step answers with exact formulas. Use short bullet points.`;
+  const systemPrompt = `You are OneAI in PaperOne (${exam}). Be fast, concise, and clear with exact formulas and short bullets.`;
 
   let lastStatus = 502;
   for (const attempt of modelAttempts) {
     try {
       const payload: Record<string, unknown> = {
         model: attempt.model,
-        temperature: 0.35,
-        max_tokens: 480,
+        temperature: 0.3,
+        max_tokens: 420,
         messages: [{ role: 'system', content: systemPrompt }, ...input],
       };
       if (attempt.noReasoning) {
@@ -1180,49 +1180,62 @@ app.post('/api/ai/stream', async (c) => {
         typeof (m as Record<string, unknown>).role === 'string' &&
         typeof (m as Record<string, unknown>).content === 'string',
     )
-    .slice(-12)
+    .slice(-6)
     .map((m) => ({
       role: m.role === 'assistant' ? 'assistant' : 'user',
-      content: m.content.trim().slice(0, 2500),
+      content: m.content.trim().slice(0, 1800),
     }))
     .filter((m) => m.content.length > 0);
   if (messages.length === 0) return c.json({ error: 'At least one message is required.' }, 400);
 
-  const model =
-    process.env.OPENROUTER_MODEL?.trim() ||
-    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
-  const systemPrompt = `You are OneAI, the study assistant in PaperOne for Indian competitive exams (${exam}). Give clear, fast, concise step-by-step answers with exact formulas. Use short bullet points.`;
+  const configured = process.env.OPENROUTER_MODEL?.trim();
+  const attempts: { model: string; noReasoning: boolean; timeoutMs: number }[] = [
+    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: false, timeoutMs: 6000 },
+    ...(configured ? [{ model: configured, noReasoning: true, timeoutMs: 7500 }] : []),
+    { model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', noReasoning: true, timeoutMs: 8000 },
+    { model: 'openrouter/free', noReasoning: false, timeoutMs: 11000 },
+  ].filter((v, idx, arr) => arr.findIndex((x) => x.model === v.model) === idx);
 
-  const upstream = await requestAI(model, {
-    method: 'POST',
-    signal: AbortSignal.timeout(20000),
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://softprep.in',
-      'X-Title': 'PaperOne - OneAI',
-    },
-    body: JSON.stringify({
-      model,
-      stream: true,
-      temperature: 0.35,
-      max_tokens: 480,
-      reasoning: { effort: 'none' },
-      messages: [{ role: 'system', content: systemPrompt }, ...messages],
-    }),
-  });
+  const systemPrompt = `You are OneAI in PaperOne (${exam}). Be fast, concise, and clear with exact formulas and short bullets.`;
 
-  if (!upstream.ok || !upstream.body) {
-    return c.json({ error: `OneAI stream error (${upstream.status})` }, 502);
+  let lastStatus = 502;
+  for (const attempt of attempts) {
+    try {
+      const payload: Record<string, unknown> = {
+        model: attempt.model,
+        stream: true,
+        temperature: 0.3,
+        max_tokens: 420,
+        messages: [{ role: 'system', content: systemPrompt }, ...messages],
+      };
+      if (attempt.noReasoning) payload.reasoning = { effort: 'none' };
+      const upstream = await requestAI(attempt.model, {
+        method: 'POST',
+        signal: AbortSignal.timeout(attempt.timeoutMs),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://softprep.in',
+          'X-Title': 'PaperOne - OneAI',
+        },
+        body: JSON.stringify(payload),
+      });
+      if (upstream.ok && upstream.body) {
+        return new Response(upstream.body, {
+          headers: {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache, no-transform',
+            'x-accel-buffering': 'no',
+            connection: 'keep-alive',
+          },
+        });
+      }
+      lastStatus = upstream.status;
+    } catch {
+      lastStatus = 504;
+    }
   }
-
-  return new Response(upstream.body, {
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache, no-transform',
-      connection: 'keep-alive',
-    },
-  });
+  return c.json({ error: `OneAI stream error (${lastStatus})` }, 502);
 });
 
 // ---------- AI FLASHCARD GENERATOR ----------

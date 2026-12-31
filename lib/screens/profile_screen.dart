@@ -748,20 +748,35 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             children: [
               for (final item in const [
-                ('Terms of Service', 'https://punepcmc-vp.hf.space/terms', Icons.description_outlined),
-                ('Privacy Policy', 'https://punepcmc-vp.hf.space/privacy', Icons.privacy_tip_outlined),
-                ('Delete Account', 'https://punepcmc-vp.hf.space/delete-account', Icons.delete_outline_rounded),
+                (
+                  'Terms of Service',
+                  'App usage rules and student guidelines',
+                  'By using PaperOne, you agree to use study material, mock tests, and OneAI responsibly for personal learning.',
+                  Icons.description_outlined,
+                ),
+                (
+                  'Privacy Policy',
+                  'How we keep your account and progress safe',
+                  'PaperOne keeps your study progress encrypted in transit and never sells student data or displays ads.',
+                  Icons.privacy_tip_outlined,
+                ),
+                (
+                  'Delete Account',
+                  'Permanently remove your account and data',
+                  'To permanently delete your PaperOne account and synced progress, open Account Settings on the PaperOne web portal or contact support.',
+                  Icons.delete_outline_rounded,
+                ),
               ]) ...[
                 _PrefRow(
-                  icon: item.$3,
+                  icon: item.$4,
                   title: item.$1,
-                  subtitle: item.$2.replaceFirst('https://', ''),
-                  trailing: Icon(Icons.open_in_new_rounded, size: 16, color: p.textMuted),
+                  subtitle: item.$2,
+                  trailing: Icon(Icons.chevron_right_rounded, size: 18, color: p.textMuted),
                   onTap: () => showDialog<void>(
                     context: context,
                     builder: (ctx) => AlertDialog(
                       title: Text(item.$1),
-                      content: SelectableText(item.$2),
+                      content: Text(item.$3),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx),
