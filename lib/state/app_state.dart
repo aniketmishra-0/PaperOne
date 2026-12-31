@@ -1,7 +1,6 @@
 import 'dart:async';
 import '../services/student_session.dart';
 import '../models/student_layout.dart';
-import '../models/studio_vibe.dart';
 import '../services/batch_pdfs.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import '../services/live_notifications.dart';
@@ -232,14 +231,26 @@ class AppState extends ChangeNotifier {
         if (m['lastServerVersion'] is num) {
           _lastServerVersion = (m['lastServerVersion'] as num).toInt();
         }
-        if (m['studioVibeId'] is String) {
-          _studioVibeId = m['studioVibeId'] as String;
+        if (m['homeCardOrder'] is List) {
+          final parsed = (m['homeCardOrder'] as List)
+              .whereType<String>()
+              .where((id) => defaultHomeCards.contains(id))
+              .toList();
+          if (parsed.isNotEmpty) {
+            _homeCardOrder = [
+              ...parsed,
+              ...defaultHomeCards.where((id) => !parsed.contains(id)),
+            ];
+          }
         }
-        if (m['studioPatternId'] is String) {
-          _studioPatternId = m['studioPatternId'] as String;
-        }
-        if (m['studioMotto'] is String) {
-          _studioMotto = m['studioMotto'] as String;
+        if (m['hiddenHomeCards'] is List) {
+          _hiddenHomeCards
+            ..clear()
+            ..addAll(
+              (m['hiddenHomeCards'] as List)
+                  .whereType<String>()
+                  .where((id) => defaultHomeCards.contains(id)),
+            );
         }
         if (m['downloads'] is List) {
           _downloads.addAll(
@@ -500,9 +511,8 @@ class AppState extends ChangeNotifier {
       'seenRemoteBatchIds': _seenRemoteBatchIds.take(100).toList(),
       'lastNotifiedAnnouncement': _lastNotifiedAnnouncement,
       'lastServerVersion': _lastServerVersion,
-      'studioVibeId': _studioVibeId,
-      'studioPatternId': _studioPatternId,
-      'studioMotto': _studioMotto,
+      'homeCardOrder': _homeCardOrder,
+      'hiddenHomeCards': _hiddenHomeCards.toList(),
       'planDate': _planDate,
       'planChecks': _planChecks.map(
         (exam, checks) => MapEntry(exam, checks.toList()),
@@ -1987,27 +1997,48 @@ class AppState extends ChangeNotifier {
   int _streakFreezes = 2;
   int get streakFreezes => _streakFreezes;
 
-  String _studioVibeId = 'auto';
-  String get studioVibeId => _studioVibeId;
-  String _studioPatternId = 'auto';
-  String get studioPatternId => _studioPatternId;
-  String _studioMotto = '';
-  String get studioMotto => _studioMotto;
+  static const List<String> defaultHomeCards = [
+    'welcome',
+    'program',
+    'test',
+    'progress',
+    'tasks',
+  ];
+  List<String> _homeCardOrder = List.of(defaultHomeCards);
+  List<String> get homeCardOrder => List.unmodifiable(_homeCardOrder);
+  final Set<String> _hiddenHomeCards = {};
+  Set<String> get hiddenHomeCards => Set.unmodifiable(_hiddenHomeCards);
 
-  StudioVibe get studioVibe => StudioVibe.resolve(
-    seed: '$_userName|$_userEmail|$_selectedExamId',
-    chosenId: _studioVibeId,
-  );
-  StudioPattern get studioPattern => StudioVibe.resolvePattern(
-    vibe: studioVibe,
-    chosenPattern: _studioPatternId,
-  );
+  List<String> get visibleHomeCards {
+    final vis = _homeCardOrder.where((id) => !_hiddenHomeCards.contains(id)).toList();
+    return vis.isEmpty ? [defaultHomeCards.first] : vis;
+  }
 
-  void setStudioStyle({String? vibeId, String? patternId, String? motto}) {
+  void toggleHomeCardVisibility(String cardId) {
+    if (!defaultHomeCards.contains(cardId)) return;
     triggerHaptic('select');
-    if (vibeId != null) _studioVibeId = vibeId;
-    if (patternId != null) _studioPatternId = patternId;
-    if (motto != null) _studioMotto = motto.trim();
+    if (_hiddenHomeCards.contains(cardId)) {
+      _hiddenHomeCards.remove(cardId);
+    } else if (visibleHomeCards.length > 1) {
+      _hiddenHomeCards.add(cardId);
+    }
+    notifyListeners();
+  }
+
+  void moveHomeCard(String cardId, int delta) {
+    final idx = _homeCardOrder.indexOf(cardId);
+    final next = idx + delta;
+    if (idx == -1 || next < 0 || next >= _homeCardOrder.length) return;
+    triggerHaptic('select');
+    final item = _homeCardOrder.removeAt(idx);
+    _homeCardOrder.insert(next, item);
+    notifyListeners();
+  }
+
+  void resetHomeCards() {
+    triggerHaptic('select');
+    _homeCardOrder = List.of(defaultHomeCards);
+    _hiddenHomeCards.clear();
     notifyListeners();
   }
 

@@ -312,8 +312,8 @@ class HomeScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          PersonalHeroCard(
+          const SizedBox(height: 14),
+          PersonalHomeDeck(
             customGreeting: layout.text('tabs', 'home', '').trim().isEmpty
                 ? null
                 : layout.text('tabs', 'home', ''),

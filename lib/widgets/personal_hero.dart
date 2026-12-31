@@ -1,13 +1,17 @@
-import 'dart:math' as math;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import '../models/studio_vibe.dart';
+import '../data/mock_data.dart';
+import '../screens/batch_detail_screen.dart';
+import '../screens/mock_test_screen.dart';
+import '../screens/pw_sheets.dart';
+import '../screens/test_briefing_screen.dart';
 import '../state/app_state.dart';
 import '../theme/soft_theme.dart';
 import 'neumorphic.dart';
 
-/// Opens the personal dashboard customizer sheet so every student can tune
-/// their own vibe color, background art, and short study motto.
-void showStudioCustomizerSheet(BuildContext context) {
+/// Opens the Home Card Deck customizer so each student can hide/show or reorder
+/// which cards appear in their swipeable top card deck.
+void showHomeDeckEditorSheet(BuildContext context) {
   final app = AppStateScope.of(context);
   app.triggerHaptic('select');
   showModalBottomSheet<void>(
@@ -16,12 +20,60 @@ void showStudioCustomizerSheet(BuildContext context) {
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 560),
     backgroundColor: Colors.transparent,
-    builder: (_) => _StudioCustomizerSheet(app: app),
+    builder: (_) => _HomeDeckEditorSheet(app: app),
   );
 }
 
-class PersonalHeroCard extends StatelessWidget {
-  const PersonalHeroCard({
+String _cardLabel(String id, bool hi) => switch (id) {
+  'welcome' => hi ? 'मेरा डैशबोर्ड' : 'Personal Overview',
+  'program' => hi ? 'आगे का प्रोग्राम' : 'Upcoming Program',
+  'test' => hi ? 'अगला मॉक टेस्ट' : 'Next Mock Test',
+  'progress' => hi ? 'स्ट्रीक और प्रगति' : 'Streak & Progress',
+  'tasks' => hi ? 'आज की योजना' : 'Today’s Tasks',
+  _ => id,
+};
+
+String _cardHint(String id, bool hi) => switch (id) {
+  'welcome' => hi ? 'आपका नाम, लक्ष्य और स्ट्रीक' : 'Your name, exam goal & streak',
+  'program' => hi ? 'अगली क्लास या लाइव सेशन' : 'Next lecture or live session',
+  'test' => hi ? 'तैयार या अधूरा टेस्ट' : 'Ready or in-progress mock test',
+  'progress' => hi ? '7-दिन की निरंतरता और XP' : '7-day consistency & XP',
+  'tasks' => hi ? 'बाकी बचे आज के काम' : 'Remaining daily checklist',
+  _ => '',
+};
+
+IconData _cardIcon(String id) => switch (id) {
+  'welcome' => Icons.person_outline_rounded,
+  'program' => Icons.play_circle_outline_rounded,
+  'test' => Icons.assignment_outlined,
+  'progress' => Icons.bar_chart_rounded,
+  'tasks' => Icons.check_circle_outline_rounded,
+  _ => Icons.layers_outlined,
+};
+
+String _timeGreeting(bool hi, DateTime now) {
+  final h = now.hour;
+  if (h < 5) return hi ? 'देर रात पढ़ाई' : 'Late night study';
+  if (h < 12) return hi ? 'सुप्रभात' : 'Good morning';
+  if (h < 17) return hi ? 'शुभ दोपहर' : 'Good afternoon';
+  if (h < 21) return hi ? 'शुभ संध्या' : 'Good evening';
+  return hi ? 'नाइट रिवीज़न' : 'Evening revision';
+}
+
+String _displayName(String raw) {
+  final clean = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (clean.isEmpty) return 'Student';
+  if (clean.length > 22) {
+    final first = clean.split(' ').first;
+    return first.length <= 22 ? first : first.substring(0, 22);
+  }
+  return clean;
+}
+
+/// Swipeable native Soft-UI card deck sitting cleanly at the top of Home.
+/// Uses strictly PaperOne's monochrome ceramic design language — zero gimmicks.
+class PersonalHomeDeck extends StatefulWidget {
+  const PersonalHomeDeck({
     super.key,
     required this.customGreeting,
   });
@@ -29,314 +81,545 @@ class PersonalHeroCard extends StatelessWidget {
   final String? customGreeting;
 
   @override
+  State<PersonalHomeDeck> createState() => _PersonalHomeDeckState();
+}
+
+class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
+  final PageController _pageCtrl = PageController();
+  int _activeIndex = 0;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = SoftPalette.of(context);
     final app = AppStateScope.of(context);
     final hi = app.isHindi;
-    final vibe = app.studioVibe;
-    final pattern = app.studioPattern;
-    final accent = vibe.accentFor(p.isDark);
-    final displayName = StudioVibe.cleanDisplayName(app.userName);
-    final firstWord = app.userName.trim().split(RegExp(r'\s+')).first;
-    final kicker = StudioVibe.timeGreeting(hi, DateTime.now());
-    final deskTag = StudioVibe.shortWorkspaceLabel(app.userName, vibe, hi);
-    final pendingTasks = app.dailyMissions.where((m) => !m.done).length;
-    final motto = app.studioMotto.trim().isNotEmpty
-        ? app.studioMotto.trim()
-        : (hi
-            ? '${vibe.taglineHi} · $pendingTasks काम बाकी'
-            : '${vibe.tagline} · $pendingTasks ${pendingTasks == 1 ? "task" : "tasks"} left');
+    final cards = app.visibleHomeCards;
+    final safeIdx = _activeIndex.clamp(0, cards.length - 1);
 
-    // Scale font cleanly for long names (10-25 chars) with zero awkward clipping.
-    final nameLen = displayName.length;
-    final nameFontSize = nameLen <= 10
-        ? 28.0
-        : nameLen <= 15
-            ? 24.0
-            : 21.0;
+    if (safeIdx != _activeIndex && _pageCtrl.hasClients) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageCtrl.hasClients) {
+          _pageCtrl.jumpToPage(safeIdx);
+          setState(() => _activeIndex = safeIdx);
+        }
+      });
+    }
 
-    final cardGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: p.isDark
-          ? [
-              Color.alphaBlend(accent.withValues(alpha: 0.16), p.surfaceTop),
-              p.surfaceBottom,
-            ]
-          : [
-              Color.alphaBlend(accent.withValues(alpha: 0.085), p.surfaceTop),
-              p.surfaceBottom,
-            ],
-    );
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: cardGradient,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(
-            color: p.isDark
-                ? accent.withValues(alpha: 0.24)
-                : accent.withValues(alpha: 0.14),
-            width: 1.0,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 156,
+          child: PageView.builder(
+            controller: _pageCtrl,
+            itemCount: cards.length,
+            onPageChanged: (i) {
+              HapticFeedback.selectionClick();
+              setState(() => _activeIndex = i);
+            },
+            itemBuilder: (context, index) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+              child: _buildCard(context, app, p, cards[index], hi),
+            ),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: p.highlight.withValues(alpha: p.isDark ? 0.32 : 0.85),
-              offset: const Offset(-4, -4),
-              blurRadius: 12,
-            ),
-            BoxShadow(
-              color: p.shadow.withValues(alpha: p.isDark ? 0.68 : 0.48),
-              offset: const Offset(5, 5),
-              blurRadius: 14,
-            ),
-          ],
         ),
-        child: Stack(
-          children: [
-            // Signature geometric backdrop unique to each student's vibe
-            Positioned(
-              top: -12,
-              right: -18,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  size: const Size(156, 136),
-                  painter: _VibePatternPainter(
-                    pattern: pattern,
-                    color: accent.withValues(alpha: p.isDark ? 0.16 : 0.12),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              // Minimal page indicator dots
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(cards.length, (i) {
+                  final active = i == safeIdx;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    margin: const EdgeInsets.only(right: 6),
+                    width: active ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? p.textPrimary
+                          : p.textMuted.withValues(alpha: 0.42),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  );
+                }),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _cardLabel(cards[safeIdx], hi),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: p.textMuted,
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: accent,
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            Flexible(
-                              child: Text(
-                                '$kicker · $deskTag',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.2,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: hi ? 0.2 : 0.95,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ],
+              Semantics(
+                button: true,
+                label: hi ? 'कार्ड एडिट या हाइड करें' : 'Edit or hide cards',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => showHomeDeckEditorSheet(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.edit_outlined,
+                          size: 13.5,
+                          color: p.textSecondary,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Semantics(
-                        button: true,
-                        label: hi ? 'डैशबोर्ड सजाएँ' : 'Customize dashboard',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => showStudioCustomizerSheet(context),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.surfaceElevated.withValues(
-                                alpha: p.isDark ? 0.55 : 0.78,
-                              ),
-                              borderRadius: BorderRadius.circular(99),
-                              border: Border.all(
-                                color: accent.withValues(alpha: 0.22),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.palette_outlined,
-                                  size: 13.5,
-                                  color: accent,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  hi ? 'स्टाइल' : 'Style',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        const SizedBox(width: 4),
+                        Text(
+                          hi ? 'एडिट' : 'Edit',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textSecondary,
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Personal monogram badge tinted by student's unique vibe
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [
-                            BoxShadow(
-                              color: accent.withValues(alpha: 0.28),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Text(
-                            app.userInitials,
-                            style: TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              color: p.isDark && vibe.id == 'obsidian'
-                                  ? const Color(0xFF111317)
-                                  : Colors.white,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              customGreeting != null &&
-                                      customGreeting!.trim().isNotEmpty
-                                  ? customGreeting!.trim()
-                                  : (firstWord.length <= 12
-                                      ? (hi
-                                          ? 'नमस्ते, $displayName'
-                                          : 'Hey, $displayName')
-                                      : displayName),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: nameFontSize,
-                                height: 1.12,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.75,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              motto,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.2,
-                                fontWeight: FontWeight.w500,
-                                color: p.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  // Compact personal live metrics unique to this student
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      _HeroStatPill(
-                        icon: Icons.local_fire_department_rounded,
-                        label: '${app.streakDays}d ${hi ? "स्ट्रीक" : "streak"}',
-                        accent: accent,
-                        p: p,
-                      ),
-                      _HeroStatPill(
-                        icon: Icons.bolt_rounded,
-                        label: '${app.totalXp} XP',
-                        accent: accent,
-                        p: p,
-                      ),
-                      _HeroStatPill(
-                        icon: Icons.timer_outlined,
-                        label:
-                            '${app.studiedMinutesToday}/${app.dailyGoalMinutes}m',
-                        accent: accent,
-                        p: p,
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context,
+    AppState app,
+    SoftPalette p,
+    String id,
+    bool hi,
+  ) {
+    final text = Theme.of(context).textTheme;
+    return switch (id) {
+      'welcome' => _welcomeCard(context, app, p, text, hi),
+      'program' => _programCard(context, app, p, text, hi),
+      'test' => _testCard(context, app, p, text, hi),
+      'progress' => _progressCard(context, app, p, text, hi),
+      'tasks' => _tasksCard(context, app, p, text, hi),
+      _ => _welcomeCard(context, app, p, text, hi),
+    };
+  }
+
+  Widget _welcomeCard(
+    BuildContext context,
+    AppState app,
+    SoftPalette p,
+    TextTheme text,
+    bool hi,
+  ) {
+    final name = _displayName(app.userName);
+    final nameSize = name.length <= 10
+        ? 28.0
+        : name.length <= 15
+            ? 23.0
+            : 20.0;
+    final greeting = _timeGreeting(hi, DateTime.now());
+    final goalPct =
+        (app.studiedMinutesToday / app.dailyGoalMinutes).clamp(0.0, 1.0);
+    final custom = widget.customGreeting?.trim();
+
+    return SoftSurface(
+      borderRadius: 28,
+      elevation: 0.9,
+      padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '$greeting · ${app.selectedExam.shortName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  custom != null && custom.isNotEmpty ? custom : name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: nameSize,
+                    height: 1.08,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.7,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hi
+                      ? '${app.streakDays} दिन स्ट्रीक · स्वाइप करके आगे देखें →'
+                      : '${app.streakDays}d streak · Swipe for schedule →',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          SoftStatRing(
+            progress: goalPct,
+            label: '${(goalPct * 100).round()}%',
+            sublabel: hi ? 'लक्ष्य' : 'GOAL',
+            size: 76,
+            strokeWidth: 4.5,
+          ),
+        ],
       ),
     );
   }
-}
 
-class _HeroStatPill extends StatelessWidget {
-  const _HeroStatPill({
-    required this.icon,
-    required this.label,
-    required this.accent,
-    required this.p,
-  });
+  Widget _programCard(
+    BuildContext context,
+    AppState app,
+    SoftPalette p,
+    TextTheme text,
+    bool hi,
+  ) {
+    final batches = app.catalogBatches
+        .where((b) => b.examId == app.selectedExamId)
+        .toList();
+    final upcoming = MockData.liveClasses
+        .where((item) => batches.any((b) => b.id == item.batchId))
+        .firstOrNull;
+    final batch = upcoming != null
+        ? batches.where((b) => b.id == upcoming.batchId).firstOrNull
+        : batches.where((b) => app.isEnrolled(b.id)).firstOrNull ??
+            batches.firstOrNull;
+    final title = upcoming?.title ??
+        (batch?.lectures.firstOrNull?.title ??
+            (hi ? 'अपनी अगली क्लास शुरू करें' : 'Explore upcoming classes'));
+    final subtitle = upcoming != null
+        ? upcoming.faculty
+        : (batch?.title ?? app.selectedExam.name);
 
-  final IconData icon;
-  final String label;
-  final Color accent;
-  final SoftPalette p;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
-      decoration: BoxDecoration(
-        color: p.surfaceElevated.withValues(alpha: p.isDark ? 0.50 : 0.72),
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(
-          color: p.divider.withValues(alpha: 0.55),
-          width: 0.8,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13.5, color: accent),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.2,
-              fontWeight: FontWeight.w700,
-              color: p.textPrimary,
+    return SoftTap(
+      borderRadius: 28,
+      elevation: 0.9,
+      padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+      onTap: () {
+        if (batch != null) {
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => BatchDetailScreen(batch: batch),
             ),
+          );
+        } else {
+          app.setTab(1);
+        }
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(
+                hi ? 'आगे का प्रोग्राम' : 'UPCOMING PROGRAM',
+                style: text.labelSmall?.copyWith(
+                  letterSpacing: hi ? 0 : 1.1,
+                  fontWeight: FontWeight.w800,
+                  color: p.textSecondary,
+                ),
+              ),
+              const Spacer(),
+              Icon(Icons.arrow_forward_rounded, size: 18, color: p.textPrimary),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleLarge?.copyWith(fontSize: 19, height: 1.18),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _testCard(
+    BuildContext context,
+    AppState app,
+    SoftPalette p,
+    TextTheme text,
+    bool hi,
+  ) {
+    final tests = app.catalogTests.where(
+      (t) =>
+          t.examId == app.selectedExamId &&
+          !t.isLocked &&
+          (!t.isPro || app.hasPassPro) &&
+          t.questions.isNotEmpty,
+    );
+    final saved = app.savedTestSession;
+    final resume = tests.where((t) => t.id == saved?['testId']).firstOrNull;
+    final test = resume ??
+        tests.where((t) => app.latestAttemptFor(t.id) == null).firstOrNull ??
+        tests.firstOrNull;
+
+    return SoftTap(
+      borderRadius: 28,
+      elevation: 0.9,
+      padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+      onTap: () {
+        if (test == null) {
+          app.setTab(2);
+          return;
+        }
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => resume != null
+                ? MockTestScreen(test: resume, resumeSession: saved)
+                : TestBriefingScreen(test: test),
+          ),
+        );
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(
+                resume != null
+                    ? (hi ? 'अधूरा टेस्ट' : 'RESUME TEST')
+                    : (hi ? 'अगला मॉक टेस्ट' : 'NEXT MOCK TEST'),
+                style: text.labelSmall?.copyWith(
+                  letterSpacing: hi ? 0 : 1.1,
+                  fontWeight: FontWeight.w800,
+                  color: p.textSecondary,
+                ),
+              ),
+              const Spacer(),
+              Icon(Icons.arrow_forward_rounded, size: 18, color: p.textPrimary),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                test?.title ?? (hi ? 'सभी मॉक टेस्ट देखें' : 'Browse mock tests'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleLarge?.copyWith(fontSize: 19, height: 1.18),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                test != null
+                    ? '${test.questions.length} ${hi ? "प्रश्न" : "questions"} · ${test.durationMinutes} min · ${test.totalMarks} ${hi ? "अंक" : "marks"}'
+                    : app.selectedExam.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _progressCard(
+    BuildContext context,
+    AppState app,
+    SoftPalette p,
+    TextTheme text,
+    bool hi,
+  ) {
+    final days = List.generate(7, (i) {
+      final d = DateTime.now().subtract(Duration(days: 6 - i));
+      return app.hasStudyActivity(d);
+    });
+    const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final startIdx = (DateTime.now().weekday - 7) % 7;
+
+    return SoftSurface(
+      borderRadius: 28,
+      elevation: 0.9,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(
+                hi ? 'स्ट्रीक और निरंतरता' : 'WEEKLY RHYTHM',
+                style: text.labelSmall?.copyWith(
+                  letterSpacing: hi ? 0 : 1.1,
+                  fontWeight: FontWeight.w800,
+                  color: p.textSecondary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${app.totalXp} XP',
+                style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${app.streakDays} ${hi ? "दिन" : "days"}',
+                      style: text.headlineMedium?.copyWith(
+                        fontSize: 28,
+                        height: 1.0,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${app.attendancePercent}% ${hi ? "निरंतरता" : "this week"}',
+                      style: text.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                children: List.generate(7, (i) {
+                  final on = days[i];
+                  final lbl = labels[(startIdx + i + 7) % 7];
+                  return Padding(
+                    padding: const EdgeInsets.only(left: 7),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: on ? 30 : 12,
+                          decoration: BoxDecoration(
+                            color: on
+                                ? p.textPrimary
+                                : p.textMuted.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          lbl,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tasksCard(
+    BuildContext context,
+    AppState app,
+    SoftPalette p,
+    TextTheme text,
+    bool hi,
+  ) {
+    final tasks = app.dailyMissions;
+    final done = tasks.where((m) => m.done).length;
+    final pct = tasks.isEmpty ? 0.0 : done / tasks.length;
+    return SoftTap(
+      borderRadius: 28,
+      elevation: 0.9,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      onTap: () => showDailyGoalSheet(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(
+                hi ? 'आज की योजना' : 'TODAY’S FOCUS',
+                style: text.labelSmall?.copyWith(
+                  letterSpacing: hi ? 0 : 1.1,
+                  fontWeight: FontWeight.w800,
+                  color: p.textSecondary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '$done / ${tasks.length}',
+                style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                done == tasks.length && tasks.isNotEmpty
+                    ? (hi ? 'आज के सभी काम पूरे!' : 'All daily tasks complete')
+                    : (hi
+                        ? '${tasks.length - done} काम बाकी · ${app.studiedMinutesToday}/${app.dailyGoalMinutes}m'
+                        : '${tasks.length - done} left · ${app.studiedMinutesToday}/${app.dailyGoalMinutes} min studied'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleLarge?.copyWith(fontSize: 18.5),
+              ),
+              const SizedBox(height: 12),
+              SoftProgressBar(value: pct, height: 8),
+            ],
           ),
         ],
       ),
@@ -344,118 +627,25 @@ class _HeroStatPill extends StatelessWidget {
   }
 }
 
-class _VibePatternPainter extends CustomPainter {
-  const _VibePatternPainter({required this.pattern, required this.color});
-
-  final StudioPattern pattern;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.15;
-    switch (pattern) {
-      case StudioPattern.orbits:
-        canvas.save();
-        canvas.translate(size.width * 0.72, size.height * 0.42);
-        for (var i = 0; i < 14; i++) {
-          canvas.save();
-          canvas.rotate(i * math.pi / 14);
-          canvas.drawOval(
-            Rect.fromCenter(center: Offset.zero, width: 118, height: 48),
-            stroke,
-          );
-          canvas.restore();
-        }
-        canvas.restore();
-      case StudioPattern.arcs:
-        final center = Offset(size.width * 0.9, size.height * 0.12);
-        for (var r = 24.0; r <= 128.0; r += 16.0) {
-          canvas.drawCircle(center, r, stroke);
-        }
-      case StudioPattern.dots:
-        final dot = Paint()..color = color;
-        for (var y = 12.0; y < size.height; y += 16.0) {
-          for (var x = 20.0; x < size.width; x += 16.0) {
-            final fade = (x / size.width) * (1.0 - y / (size.height * 1.25));
-            if (fade <= 0.18) continue;
-            dot.color = color.withValues(alpha: (color.a * fade * 1.5).clamp(0.05, 0.35));
-            canvas.drawCircle(Offset(x, y), 2.1, dot);
-          }
-        }
-      case StudioPattern.waves:
-        for (var row = 0; row < 5; row++) {
-          final path = Path();
-          final baseY = 18.0 + row * 22.0;
-          for (var x = 0.0; x <= size.width; x += 8.0) {
-            final y = baseY + math.sin((x / size.width) * math.pi * 2.2 + row * 0.7) * 9.0;
-            if (x == 0) {
-              path.moveTo(x, y);
-            } else {
-              path.lineTo(x, y);
-            }
-          }
-          canvas.drawPath(path, stroke);
-        }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_VibePatternPainter old) =>
-      old.pattern != pattern || old.color != color;
-}
-
-class _StudioCustomizerSheet extends StatefulWidget {
-  const _StudioCustomizerSheet({required this.app});
+class _HomeDeckEditorSheet extends StatelessWidget {
+  const _HomeDeckEditorSheet({required this.app});
   final AppState app;
-
-  @override
-  State<_StudioCustomizerSheet> createState() => _StudioCustomizerSheetState();
-}
-
-class _StudioCustomizerSheetState extends State<_StudioCustomizerSheet> {
-  late final TextEditingController _mottoCtrl =
-      TextEditingController(text: widget.app.studioMotto);
-
-  static const _mottosEn = [
-    'AIR 100 Push',
-    'Quiet Focus Mode',
-    'One Chapter at a Time',
-    'Consistency Wins',
-  ];
-  static const _mottosHi = [
-    'लक्ष्य पक्का है',
-    'शांत फ़ोकस मोड',
-    'हर दिन एक कदम आगे',
-    'निरंतरता ही जीत है',
-  ];
-
-  @override
-  void dispose() {
-    _mottoCtrl.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final p = SoftPalette.of(context);
-    final app = widget.app;
     final hi = app.isHindi;
-    final mottos = hi ? _mottosHi : _mottosEn;
 
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) {
-        final chosenVibe = app.studioVibeId;
-        final chosenPattern = app.studioPatternId;
-        final activeVibe = app.studioVibe;
-        final accent = activeVibe.accentFor(p.isDark);
+        final order = app.homeCardOrder;
+        final hidden = app.hiddenHomeCards;
+        final visibleCount = app.visibleHomeCards.length;
 
         return ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
           ),
           child: Material(
             color: p.background,
@@ -464,235 +654,171 @@ class _StudioCustomizerSheetState extends State<_StudioCustomizerSheet> {
             child: SafeArea(
               top: false,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  18,
-                  10,
-                  18,
-                  16 + MediaQuery.viewInsetsOf(context).bottom,
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: p.divider,
-                            borderRadius: BorderRadius.circular(2),
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: p.divider,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                hi ? 'होम कार्ड्स एडिट करें' : 'Customize cards',
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              Text(
+                                hi
+                                    ? 'जो नहीं चाहिए उसे हाइड करें या क्रम बदलें'
+                                    : 'Hide what you don’t need or reorder your deck',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                        TextButton(
+                          onPressed: app.resetHomeCards,
+                          child: Text(hi ? 'रीसेट' : 'Reset'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: order.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final id = order[i];
+                          final isVisible = !hidden.contains(id);
+                          final lockLast = isVisible && visibleCount <= 1;
+
+                          return SoftSurface(
+                            borderRadius: 20,
+                            elevation: isVisible ? 0.55 : 0.25,
+                            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                            child: Row(
                               children: [
-                                Text(
-                                  hi ? 'अपना डैशबोर्ड सजाएँ' : 'Your Personal Studio',
-                                  style: Theme.of(context).textTheme.titleLarge,
+                                SoftRecessed(
+                                  width: 38,
+                                  height: 38,
+                                  isCircle: true,
+                                  depth: 0.5,
+                                  child: Icon(
+                                    _cardIcon(id),
+                                    size: 18,
+                                    color: isVisible
+                                        ? p.textPrimary
+                                        : p.textMuted,
+                                  ),
                                 ),
-                                Text(
-                                  hi
-                                      ? 'ये लुक सिर्फ आपके अकाउंट पर दिखेगा'
-                                      : 'Unique to your account — saved on this device',
-                                  style: Theme.of(context).textTheme.bodySmall,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _cardLabel(id, hi),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: isVisible
+                                              ? p.textPrimary
+                                              : p.textMuted,
+                                        ),
+                                      ),
+                                      Text(
+                                        _cardHint(id, hi),
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Move up',
+                                  onPressed: i > 0
+                                      ? () => app.moveHomeCard(id, -1)
+                                      : null,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_up_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Move down',
+                                  onPressed: i < order.length - 1
+                                      ? () => app.moveHomeCard(id, 1)
+                                      : null,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: isVisible
+                                      ? (hi ? 'हाइड करें' : 'Hide card')
+                                      : (hi ? 'दिखाएँ' : 'Show card'),
+                                  onPressed: lockLast
+                                      ? null
+                                      : () => app.toggleHomeCardVisibility(id),
+                                  icon: Icon(
+                                    isVisible
+                                        ? Icons.visibility_rounded
+                                        : Icons.visibility_off_outlined,
+                                    size: 20,
+                                    color: isVisible
+                                        ? p.textPrimary
+                                        : p.textMuted,
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                        ],
+                          );
+                        },
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        hi ? 'कलर वाइब' : 'COLOR VIBE',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.9,
-                          color: p.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 9,
-                        runSpacing: 9,
-                        children: [
-                          _ChoicePill(
-                            label: hi ? 'ऑटो' : 'Auto',
-                            swatch: StudioVibe.resolve(
-                              seed: '${app.userName}|${app.userEmail}',
-                            ).accentFor(p.isDark),
-                            selected: chosenVibe == 'auto',
-                            p: p,
-                            onTap: () => app.setStudioStyle(vibeId: 'auto'),
-                          ),
-                          for (final v in StudioVibe.presets)
-                            _ChoicePill(
-                              label: hi ? v.nameHi : v.name,
-                              swatch: v.accentFor(p.isDark),
-                              selected: chosenVibe == v.id,
-                              p: p,
-                              onTap: () => app.setStudioStyle(vibeId: v.id),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        hi ? 'बैकग्राउंड आर्ट' : 'BACKDROP PATTERN',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.9,
-                          color: p.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 9,
-                        runSpacing: 9,
-                        children: [
-                          for (final entry in [
-                            ('auto', hi ? 'ऑटो' : 'Auto'),
-                            ('orbits', hi ? 'ऑर्बिट्स' : 'Orbits'),
-                            ('arcs', hi ? 'आर्क्स' : 'Arcs'),
-                            ('dots', hi ? 'डॉट्स' : 'Dots'),
-                            ('waves', hi ? 'वेव्स' : 'Waves'),
-                          ])
-                            SoftChip(
-                              label: entry.$2,
-                              isActive: chosenPattern == entry.$1,
-                              accent: chosenPattern == entry.$1,
-                              onTap: () =>
-                                  app.setStudioStyle(patternId: entry.$1),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        hi ? 'मेरा स्टडी मोटो' : 'MY STUDY MOTTO',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.9,
-                          color: p.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      SoftPillInput(
-                        label: hi ? 'छोटी लाइन लिखें' : 'Custom short line',
-                        icon: Icons.edit_outlined,
-                        controller: _mottoCtrl,
-                        onChanged: (v) =>
-                            app.setStudioStyle(motto: v.length > 40 ? v.substring(0, 40) : v),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final m in mottos)
-                            SoftChip(
-                              label: m,
-                              isActive: app.studioMotto == m,
-                              onTap: () {
-                                _mottoCtrl.text = m;
-                                app.setStudioStyle(motto: m);
-                              },
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: accent,
-                            foregroundColor:
-                                p.isDark && activeVibe.id == 'obsidian'
-                                    ? const Color(0xFF111317)
-                                    : Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(99),
-                            ),
-                          ),
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(
-                            hi ? 'हो गया' : 'Looks great',
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.accent,
+                          foregroundColor: p.onAccent,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(99),
                           ),
                         ),
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(
+                          hi ? 'हो गया' : 'Done',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         );
       },
-    );
-  }
-}
-
-class _ChoicePill extends StatelessWidget {
-  const _ChoicePill({
-    required this.label,
-    required this.swatch,
-    required this.selected,
-    required this.p,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color swatch;
-  final bool selected;
-  final SoftPalette p;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? swatch.withValues(alpha: 0.14) : p.surfaceElevated,
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(
-            color: selected ? swatch : p.divider.withValues(alpha: 0.65),
-            width: selected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(color: swatch, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                color: p.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
