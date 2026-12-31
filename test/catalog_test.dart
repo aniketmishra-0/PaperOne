@@ -38,7 +38,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 4000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final state = AppState()..selectExam('jee');
-    final batch = MockData.batches.firstWhere((b) => b.id == 'lakshya-jee');
+    final batch = MockData.batches.firstWhere((b) => b.id == 'jee-core-2027');
     final papers = state.catalogTests.where((t) => t.examId == batch.examId).toList();
     final drill = MockTest(
       id: 'gen-12345',
@@ -60,7 +60,7 @@ void main() {
     await tester.ensureVisible(find.text('Physics'));
     await tester.tap(find.text('Physics'));
     await tester.pumpAndSettle();
-    expect(find.text('1/2 classes complete'), findsOneWidget);
+    expect(find.text('0/2 classes complete'), findsOneWidget);
     expect(find.text('Electrostatics'), findsOneWidget);
     final tests = find.text('Tests').last;
     await tester.ensureVisible(tests);

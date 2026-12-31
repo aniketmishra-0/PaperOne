@@ -15,23 +15,30 @@ const maxPdfBytes = 25 * 1024 * 1024;
 
 class BatchPdf {
   BatchPdf(this.json) {
+    final validId = RegExp(r'^[a-z0-9][a-z0-9_-]{1,63}$').hasMatch(batchId);
     if (!RegExp(r'^[a-f0-9-]{36}$').hasMatch(id) ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
         bytes <= 0 ||
         bytes > maxPdfBytes ||
         pages < 1 ||
         title.isEmpty ||
-        !MockData.batches.any(
-          (b) => b.id == batchId && b.subjects.contains(subject),
-        )) {
+        !validId ||
+        subject.trim().isEmpty) {
       throw const FormatException('Invalid PDF metadata');
     }
   }
   final Map<String, dynamic> json;
   String get id => json['id'] as String;
-  bool get paid => batchId != 'sprint-free';
+  bool get paid => batchId != 'revision-free';
   String get batchId => json['batchId'] as String;
-  String get batch => MockData.batches.firstWhere((b) => b.id == batchId).title;
+  String get batch {
+    final fromTitle = (json['batchTitle'] as String?)?.trim() ?? '';
+    if (fromTitle.isNotEmpty) return fromTitle;
+    for (final b in MockData.batches) {
+      if (b.id == batchId) return b.title;
+    }
+    return batchId;
+  }
   String get title => json['title'] as String;
   String get subject => json['subject'] as String;
   String get hash => json['sha256'] as String;
@@ -85,7 +92,7 @@ class BatchPdfs extends ChangeNotifier {
   }
 
   bool allowed(String batch) =>
-      batch == 'sprint-free' || (_valid && _codes.containsKey(batch));
+      batch == 'revision-free' || (_valid && _codes.containsKey(batch));
   bool readable(BatchPdf m) =>
       !m.paid || (allowed(m.batchId) && _allowedIds.contains(m.id));
   List<BatchPdf> get saved =>

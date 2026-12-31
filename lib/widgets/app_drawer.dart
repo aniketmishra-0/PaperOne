@@ -2,7 +2,7 @@ import 'paperone_mark.dart';
 import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../screens/pass_screen.dart';
-import '../screens/pw_sheets.dart';
+import '../screens/study_sheets.dart';
 import '../screens/settings_screen.dart';
 import '../screens/tests_screen.dart';
 import '../state/app_state.dart';
@@ -441,7 +441,7 @@ class PaperOneDrawer extends StatelessWidget {
                     ),
                     const SizedBox(height: 18),
 
-                    // PW Study Tools section
+                    // Study Tools section
                     _DrawerLabel(text: s.studyHub),
                     const SizedBox(height: 8),
                     SoftSurface(
@@ -475,9 +475,9 @@ class PaperOneDrawer extends StatelessWidget {
                           _hairline(p),
                           _DrawerActionRow(
                             icon: Icons.video_library_outlined,
-                            label: 'Khazana Vault',
-                            subtitle: 'Star faculty library',
-                            onTap: () => closeAndRun(showKhazanaSheet),
+                            label: 'Study Vault',
+                            subtitle: 'Recorded lecture library',
+                            onTap: () => closeAndRun(showStudyVaultSheet),
                           ),
                           _hairline(p),
                           _DrawerActionRow(
@@ -490,7 +490,7 @@ class PaperOneDrawer extends StatelessWidget {
                           _DrawerActionRow(
                             icon: Icons.download_for_offline_outlined,
                             label: 'Offline Downloads',
-                            trailingText: '${app.bookmarkedNoteIds.length}',
+                            trailingText: '${app.pdfs.saved.length}',
                             onTap: () => closeAndRun(showDownloadsSheet),
                           ),
                           _hairline(p),

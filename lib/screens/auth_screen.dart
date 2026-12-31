@@ -511,7 +511,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         label: 'Full name',
         icon: Icons.person_outline_rounded,
         controller: _nameCtrl,
-        hintText: 'Aarav Sharma',
+        hintText: 'Your full name',
         keyboardType: TextInputType.name,
         textInputAction: TextInputAction.next,
         onSubmitted: (_) => _handleNext(),

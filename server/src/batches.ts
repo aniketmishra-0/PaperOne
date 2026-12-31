@@ -111,78 +111,121 @@ export const DEFAULT_BATCH_CONFIG: BatchConfig = {
 
 // Same stable IDs as MockData.batches. A subject alone cannot identify a batch.
 export const batches = [
-  { id: 'lakshya-jee', price: 4200, title: 'Lakshya JEE 2027', subjects: ['Physics', 'Chemistry', 'Maths'] },
-  { id: 'arjuna-neet', price: 3800, title: 'Arjuna NEET 2027', subjects: ['Biology', 'Physics', 'Chemistry'] },
-  { id: 'sprint-free', price: 0, title: 'One-Shot Revision Sprint', subjects: ['Physics', 'Chemistry', 'Maths'] },
-  { id: 'ssc-master', price: 1499, title: 'SSC CGL Officer Batch', subjects: ['Quant', 'Reasoning', 'English', 'GK'] },
-  { id: 'upsc-parakram', price: 6999, title: 'Parakram UPSC Foundation', subjects: ['Polity', 'Economy', 'History', 'CSAT'] },
+  { id: 'jee-core-2027', price: 4200, title: 'JEE Main & Adv 2027', subjects: ['Physics', 'Chemistry', 'Maths'] },
+  { id: 'neet-core-2027', price: 3800, title: 'NEET UG 2027', subjects: ['Biology', 'Physics', 'Chemistry'] },
+  { id: 'revision-free', price: 0, title: 'Open Revision Sprint', subjects: ['Physics', 'Chemistry', 'Maths'] },
+  { id: 'ssc-core-2027', price: 1499, title: 'SSC CGL Complete Batch', subjects: ['Quant', 'Reasoning', 'English', 'GK'] },
+  { id: 'upsc-core-2027', price: 6999, title: 'UPSC GS Foundation', subjects: ['Polity', 'Economy', 'History', 'CSAT'] },
 ];
 
 const DEFAULT_META: Record<
   string,
   { examId: string; code: string; category: string; subName: string; subtitle: string; faculty: string; language: string; sortOrder: number; startDate: string; endDate: string }
 > = {
-  'lakshya-jee': {
+  'jee-core-2027': {
     examId: 'jee',
-    code: 'LAK2701JEE',
-    category: 'JEE Foundation',
+    code: 'JEE27CORE',
+    category: 'JEE Core',
     subName: 'Class 12 + JEE Main & Adv',
-    subtitle: 'Complete Class 12 + JEE Main & Advanced live cohort',
-    faculty: 'Alakh Verma & Team',
+    subtitle: 'Structured Class 12 + JEE Main & Advanced preparation cohort',
+    faculty: 'PaperOne Faculty',
     language: 'Hinglish',
     sortOrder: 1,
     startDate: '2026-04-01',
     endDate: '2027-03-31',
   },
-  'arjuna-neet': {
+  'neet-core-2027': {
     examId: 'neet',
-    code: 'ARJ2701NET',
-    category: 'NEET Foundation',
+    code: 'NEET27CORE',
+    category: 'NEET Core',
     subName: 'NCERT Line-by-Line',
-    subtitle: 'NCERT line-by-line NEET UG foundation batch',
-    faculty: 'Dr. Kavita Rao & Team',
+    subtitle: 'NCERT-focused NEET UG foundation and practice batch',
+    faculty: 'PaperOne Faculty',
     language: 'Hinglish',
     sortOrder: 2,
     startDate: '2026-04-15',
     endDate: '2027-05-05',
   },
-  'sprint-free': {
+  'revision-free': {
     examId: 'jee',
-    code: 'SPR2601FRE',
-    category: 'Free Revision',
-    subName: 'One-Shot Revision',
-    subtitle: 'Free high-yield revision lectures & practice notes',
+    code: 'REV26FREE',
+    category: 'Open Revision',
+    subName: 'Revision Sprint',
+    subtitle: 'Free high-yield revision classes and practice sets',
     faculty: 'PaperOne Faculty',
     language: 'Bilingual',
     sortOrder: 3,
     startDate: '2026-01-01',
     endDate: '2027-12-31',
   },
-  'ssc-master': {
+  'ssc-core-2027': {
     examId: 'ssc',
-    code: 'SSC2601CGL',
-    category: 'SSC Officer',
+    code: 'SSC27CORE',
+    category: 'SSC Core',
     subName: 'Tier 1 + Tier 2',
     subtitle: 'Tier 1 + Tier 2 Quant, Reasoning, English & GK mastery',
-    faculty: 'Rohit Sharma & Team',
+    faculty: 'PaperOne Faculty',
     language: 'Bilingual',
     sortOrder: 4,
     startDate: '2026-02-01',
     endDate: '2027-01-31',
   },
-  'upsc-parakram': {
+  'upsc-core-2027': {
     examId: 'upsc',
-    code: 'UPS2701GS1',
-    category: 'UPSC Foundation',
+    code: 'UPSC27CORE',
+    category: 'UPSC Core',
     subName: 'Prelims + CSAT + Mains',
     subtitle: 'Prelims GS, CSAT & Mains structured foundation',
-    faculty: 'Ananya Deshmukh & Team',
+    faculty: 'PaperOne Faculty',
     language: 'English',
     sortOrder: 5,
     startDate: '2026-03-01',
     endDate: '2027-06-30',
   },
 };
+
+const LEGACY_BATCH_RENAMES = [
+  {
+    oldId: 'lakshya-jee',
+    newId: 'jee-core-2027',
+    oldTitles: ['Lakshya JEE 2027'],
+    oldCodes: ['LAK2701JEE'],
+    oldFaculties: ['Alakh Verma & Team', 'Alakh Verma'],
+    oldCategories: ['JEE Foundation'],
+  },
+  {
+    oldId: 'arjuna-neet',
+    newId: 'neet-core-2027',
+    oldTitles: ['Arjuna NEET 2027'],
+    oldCodes: ['ARJ2701NET'],
+    oldFaculties: ['Dr. Kavita Rao & Team', 'Dr. Kavya Nair'],
+    oldCategories: ['NEET Foundation'],
+  },
+  {
+    oldId: 'sprint-free',
+    newId: 'revision-free',
+    oldTitles: ['One-Shot Revision Sprint'],
+    oldCodes: ['SPR2601FRE'],
+    oldFaculties: ['PaperOne Mentors'],
+    oldCategories: ['Free Revision'],
+  },
+  {
+    oldId: 'ssc-master',
+    newId: 'ssc-core-2027',
+    oldTitles: ['SSC CGL Officer Batch'],
+    oldCodes: ['SSC2601CGL'],
+    oldFaculties: ['Rohit Sharma & Team', 'Pranav Sharma'],
+    oldCategories: ['SSC Officer'],
+  },
+  {
+    oldId: 'upsc-parakram',
+    newId: 'upsc-core-2027',
+    oldTitles: ['Parakram UPSC Foundation'],
+    oldCodes: ['UPS2701GS1'],
+    oldFaculties: ['Ananya Deshmukh & Team', 'Ananya Deshmukh'],
+    oldCategories: ['UPSC Foundation'],
+  },
+];
 
 await db.exec(`
   CREATE TABLE IF NOT EXISTS managed_batches (
@@ -201,7 +244,7 @@ await db.exec(`
   );
 `);
 
-// Backward-compatible column additions for Pen & Pencil-grade batch schema.
+// Backward-compatible column additions for structured batch schema.
 {
   const cols = (await db.query('PRAGMA table_info(managed_batches)').all()) as Array<{ name: string }>;
   const names = new Set(cols.map((c) => c.name));
@@ -246,9 +289,41 @@ function defaultPlans(id: string, price: number): BatchPlan[] {
   ];
 }
 
-// Seed default 5 batches or enrich missing Pen & Pencil fields on already-seeded defaults.
+// Migrate any legacy seeded batch IDs/names/faculty & seed default PaperOne batches.
 {
   const now = new Date().toISOString();
+  const hasTable = async (name: string) =>
+    Boolean(await db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name));
+
+  for (const r of LEGACY_BATCH_RENAMES) {
+    const oldRow = await db.query('SELECT id FROM managed_batches WHERE id = ?').get(r.oldId);
+    const newRow = await db.query('SELECT id FROM managed_batches WHERE id = ?').get(r.newId);
+    if (oldRow && !newRow) {
+      await db.query('UPDATE managed_batches SET id = ?, updated_at = ? WHERE id = ?').run(r.newId, now, r.oldId);
+    }
+    for (const tbl of ['batch_pdfs', 'study_purchases', 'payment_orders']) {
+      if (await hasTable(tbl)) {
+        await db.query(`UPDATE ${tbl} SET batchId = ? WHERE batchId = ?`).run(r.newId, r.oldId);
+      }
+    }
+    const meta = DEFAULT_META[r.newId];
+    const target = batches.find((b) => b.id === r.newId);
+    if (meta && target) {
+      for (const t of r.oldTitles) {
+        await db.query('UPDATE managed_batches SET title = ?, updated_at = ? WHERE id = ? AND title = ?').run(target.title, now, r.newId, t);
+      }
+      for (const code of r.oldCodes) {
+        await db.query('UPDATE managed_batches SET batch_code = ?, updated_at = ? WHERE id = ? AND batch_code = ?').run(meta.code, now, r.newId, code);
+      }
+      for (const fac of r.oldFaculties) {
+        await db.query('UPDATE managed_batches SET faculty = ?, updated_at = ? WHERE id = ? AND faculty = ?').run(meta.faculty, now, r.newId, fac);
+      }
+      for (const cat of r.oldCategories) {
+        await db.query('UPDATE managed_batches SET category = ?, updated_at = ? WHERE id = ? AND category = ?').run(meta.category, now, r.newId, cat);
+      }
+    }
+  }
+
   const countRow = (await db.query('SELECT COUNT(*) as c FROM managed_batches').get()) as { c: number } | null;
   if (!countRow || Number(countRow.c) === 0) {
     for (const b of batches) {

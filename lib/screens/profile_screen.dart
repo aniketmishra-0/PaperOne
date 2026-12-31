@@ -7,7 +7,7 @@ import '../theme/soft_theme.dart';
 import '../widgets/neumorphic.dart';
 import '../widgets/personal_hero.dart';
 import 'pass_screen.dart';
-import 'pw_sheets.dart';
+import 'study_sheets.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -100,7 +100,14 @@ class ProfileScreen extends StatelessWidget {
                 ).textTheme.headlineMedium?.copyWith(fontSize: 21),
               ),
               const SizedBox(height: 2),
-              Text(app.userEmail.endsWith('@phone.paperone.local') ? app.session?.phone ?? 'Phone account' : app.userEmail, style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                app.userEmail.isEmpty
+                    ? 'Local student profile'
+                    : (app.userEmail.endsWith('@phone.paperone.local')
+                          ? app.session?.phone ?? 'Phone account'
+                          : app.userEmail),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               if(app.session!=null)
                 TextButton.icon(
                   icon:const Icon(Icons.sync_rounded,size:17),
@@ -356,7 +363,7 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 18),
 
-        // PW-style Lectures Attended card (from user screenshot #2)
+        // Lectures Attended card
         SoftSurface(
           borderRadius: 28,
           elevation: 0.9,
@@ -449,15 +456,15 @@ class ProfileScreen extends StatelessWidget {
         const _ScoreTrendCard(),
         const SizedBox(height: 18),
 
-        // PW-style Weekly DPP Performance Bar Chart (dynamic today bar)
+        // Weekly DPP Performance Bar Chart (dynamic today bar)
         const _WeeklyDppChartCard(),
         const SizedBox(height: 18),
 
-        // PW-style Attendance Ring & Weekly Calendar Strip (from user screenshot #3)
+        // Attendance Ring & Weekly Calendar Strip
         const _AttendanceCard(),
         const SizedBox(height: 22),
 
-        // PW-style Study Tools & Student Library (app settings moved to Drawer -> Settings)
+        // Study Tools & Student Library (app settings moved to Drawer -> Settings)
         SoftSectionHeader(title: s.studyTools),
         const SizedBox(height: 12),
         SoftSurface(
@@ -478,10 +485,10 @@ class ProfileScreen extends StatelessWidget {
               Divider(color: p.divider.withValues(alpha: 0.5), height: 1),
               _PrefRow(
                 icon: Icons.auto_awesome_rounded,
-                title: 'Khazana Vault',
-                subtitle: 'Star faculty recorded lectures',
+                title: 'Study Vault',
+                subtitle: 'Recorded lectures library',
                 trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
-                onTap: () => showKhazanaSheet(context),
+                onTap: () => showStudyVaultSheet(context),
               ),
               Divider(color: p.divider.withValues(alpha: 0.5), height: 1),
               ListenableBuilder(
@@ -490,7 +497,7 @@ class ProfileScreen extends StatelessWidget {
                   icon: Icons.download_for_offline_outlined,
                   title: 'Offline Downloads',
                   subtitle:
-                      '${app.bookmarkedNoteIds.length + app.pdfs.saved.length} saved PDFs ready offline',
+                      '${app.pdfs.saved.length} saved PDFs ready offline',
                   trailing: Icon(Icons.chevron_right_rounded, color: p.textMuted),
                   onTap: () => showDownloadsSheet(context),
                 ),

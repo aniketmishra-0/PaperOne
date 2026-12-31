@@ -208,7 +208,7 @@ export function BatchEditorModal({
                 options={{ Bilingual: 'Bilingual', Hinglish: 'Hinglish', English: 'English', Hindi: 'Hindi' }}
                 change={setLanguage}
               />
-              <TextField label="Faculty / Team" placeholder="e.g. Rohit Sharma & Team" value={faculty} change={setFaculty} />
+              <TextField label="Faculty / Team" placeholder="e.g. PaperOne Faculty" value={faculty} change={setFaculty} />
               <TextField
                 label="Base Price (₹, 0 = Free)"
                 type="number"
@@ -1337,7 +1337,7 @@ export function BatchWorkspace({
               </div>
             )}
           </section>
-          {(batch.price ?? 0) > 0 && batch.id !== 'sprint-free' && (
+          {(batch.price ?? 0) > 0 && batch.id !== 'revision-free' && (
             <form
               className="surface stack row-start-1 xl:row-auto"
               onSubmit={(e) => {

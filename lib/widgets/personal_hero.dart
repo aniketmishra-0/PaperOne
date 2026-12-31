@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/mock_data.dart';
 import '../screens/batch_detail_screen.dart';
 import '../screens/mock_test_screen.dart';
-import '../screens/pw_sheets.dart';
+import '../screens/study_sheets.dart';
 import '../screens/test_briefing_screen.dart';
 import '../state/app_state.dart';
 import '../theme/soft_theme.dart';

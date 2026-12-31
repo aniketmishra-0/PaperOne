@@ -55,12 +55,7 @@
 
     const DOUBTS = [];
 
-    const NOTES = [
-      { id:'n1', title:'Electrostatics · Sample notes', subj:'Physics', pgs:2, sz:'3.3 KB', saved:true },
-      { id:'n2', title:'Organic reactions · Sample notes', subj:'Chemistry', pgs:2, sz:'3.3 KB', saved:false },
-      { id:'n3', title:'Calculus · Sample notes', subj:'Maths', pgs:2, sz:'3.3 KB', saved:false },
-      { id:'n4', title:'Indian polity · Sample notes', subj:'Polity', pgs:2, sz:'3.4 KB', saved:false },
-    ];
+    const NOTES = [];
 
     /* ---------- SAFE STORAGE (never throws in sandboxed iframes / WebViews) ---------- */
     const _memStore = {};
@@ -221,7 +216,7 @@
       }
     }
     async function protectFile(m,bytes,reading=false){
-      if(m.batchId==='sprint-free')return bytes;
+      if(m.batchId==='revision-free')return bytes;
       if(!canReadPaid(m.batchId,m.id)||!crypto.subtle)throw Error('Verify purchase first');
       const enc=new TextEncoder();
       const raw=await crypto.subtle.digest('SHA-256',enc.encode(lease.codes[m.batchId]));
@@ -375,8 +370,8 @@
       if(lease.email && lease.email!==profileEmail())clearStudyAccess();
       const generation=++pdfSync, email=profileEmail(), codes={...lease.codes,...extra};
       const saved=await pdfStorage('list').catch(()=>[]);
-      for(const old of saved)if(old.batchId!=='sprint-free'&&!old.sealed)await pdfStorage('remove',old.id).catch(()=>{});
-      const local=new Map(saved.filter(m=>m.batchId==='sprint-free'||(m.sealed&&m.owner===email)).map(m=>[m.id,m]));
+      for(const old of saved)if(old.batchId!=='revision-free'&&!old.sealed)await pdfStorage('remove',old.id).catch(()=>{});
+      const local=new Map(saved.filter(m=>m.batchId==='revision-free'||(m.sealed&&m.owner===email)).map(m=>[m.id,m]));
       const rebuild=published=>{
         if(generation!==pdfSync||profileEmail()!==email)return;
         checkViewer();
@@ -478,10 +473,10 @@
           await pdfStorage('remove',note.id);
         }else{
           toast('Saving PDF…');
-          if(note.material.batchId!=='sprint-free'&&!crypto.subtle){toast('Use the app or HTTPS for offline access.');return;}
+          if(note.material.batchId!=='revision-free'&&!crypto.subtle){toast('Use the app or HTTPS for offline access.');return;}
           await prepareReader();
           const bytes = await downloadPdf(note.material, AbortSignal.timeout(60000));
-          const sealed=note.material.batchId!=='sprint-free';
+          const sealed=note.material.batchId!=='revision-free';
           const protectedBytes=await protectFile(note.material,bytes);
           await pdfStorage('save',note.id,{...note.material,sealed,owner:profileEmail()},protectedBytes);
         }
@@ -525,7 +520,7 @@
       if (!note) return;
       const viewer=document.createElement('dialog');
       viewer.className='paper-reader';
-      if(note.material && note.material.batchId!=='sprint-free'){
+      if(note.material && note.material.batchId!=='revision-free'){
         viewer.dataset.batch=note.material.batchId;
         viewer.dataset.pdf=id;
       }
@@ -2765,7 +2760,7 @@
             </div>`
           : batchTab === 'dpp'
           ? `<div class="po-bd-list">${b.lectures.map(l => {
-              const dpp=b.id==='lakshya-jee'?'dpp-'+(b.lectures.indexOf(l)+1):'dpp-'+l.id;
+              const dpp='dpp-'+l.id;
               const done=student.user?!!student.progress['dpp:'+dpp]:safeGet('softprep_dpp_'+l.id)==='true';
               return `<button type="button" aria-pressed="${done}" class="po-bd-dpp-row ${done?'is-done':''}"
                 onclick="safeSet('softprep_dpp_${l.id}',${!done});student.set('dpp:${dpp}',${!done});renderTab()">

@@ -18,7 +18,7 @@ export function adminPin() {
   return pin;
 }
 
-export const freeBatch = 'sprint-free';
+export const freeBatch = 'revision-free';
 export const offlineMs = 24*60*60*1000;
 await db.exec(`CREATE TABLE IF NOT EXISTS study_purchases (
   id TEXT PRIMARY KEY, batchId TEXT NOT NULL, email TEXT NOT NULL,

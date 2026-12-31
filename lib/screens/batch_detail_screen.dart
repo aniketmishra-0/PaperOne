@@ -27,13 +27,6 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
   String? _subject;
   String _chapter = '';
 
-  static const _jeePractice = <({String id, String title, String topic, int qs})>[
-    (id: 'dpp-1', title: 'DPP #01 · Electrostatics Core', topic: 'Physics · Gauss Law', qs: 10),
-    (id: 'dpp-2', title: 'DPP #02 · Electric Dipole Traps', topic: 'Physics · Potential', qs: 12),
-    (id: 'dpp-3', title: 'DPP #03 · Reaction Mechanisms', topic: 'Chemistry · Organic', qs: 10),
-    (id: 'dpp-4', title: 'DPP #04 · Definite Integrals PYQ', topic: 'Maths · Calculus', qs: 8),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final p = SoftPalette.of(context);
@@ -59,12 +52,10 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                 qs: 0,
               ),
           ]
-        : batch.id == 'lakshya-jee'
-            ? _jeePractice
-            : [
-                for (final lesson in batch.lectures.where((l) => l.hasDpp))
-                  (id: 'dpp-${lesson.id}', title: lesson.title, topic: lesson.chapter, qs: 0),
-              ];
+        : [
+            for (final lesson in batch.lectures.where((l) => l.hasDpp))
+              (id: 'dpp-${lesson.id}', title: lesson.title, topic: lesson.chapter, qs: 0),
+          ];
     final hi = app.isHindi;
 
     return Scaffold(

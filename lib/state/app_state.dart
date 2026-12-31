@@ -12,7 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mock_data.dart';
-import '../data/milestone_test_02.dart';
 import '../models/edtech_models.dart';
 import '../services/api_service.dart';
 
@@ -742,7 +741,6 @@ class AppState extends ChangeNotifier {
         if (publishedIds?.contains(test.id) ??
             (!personalIds.contains(test.id) && !generated.hasMatch(test.id)))
           test,
-      MilestoneTest02.test,
       ...MockData.mockTests,
     ];
     final seen = <String>{};
@@ -1950,10 +1948,10 @@ class AppState extends ChangeNotifier {
   bool _isAuthenticated = false;
   bool get isAuthenticated => _isAuthenticated;
 
-  String _userName = 'Aarav Sharma';
+  String _userName = 'Student';
   String get userName => _userName;
 
-  String _userEmail = 'aarav.prep@gmail.com';
+  String _userEmail = '';
   String get userEmail => _userEmail;
   String get localProfile =>
       sha256.convert(utf8.encode(userEmail.trim().toLowerCase())).toString();
@@ -1975,16 +1973,16 @@ class AppState extends ChangeNotifier {
   int _tabIndex = 0;
   int get tabIndex => _tabIndex;
 
-  final Set<String> _enrolledBatchIds = {'sprint-free'};
+  final Set<String> _enrolledBatchIds = {'revision-free'};
   Set<String> get enrolledBatchIds => {
     for (final b in MockData.batches)
       if (isEnrolled(b.id)) b.id,
   };
 
-  final Set<String> _completedLectureIds = {'lec-2', 'lec-3'};
+  final Set<String> _completedLectureIds = {};
   Set<String> get completedLectureIds => _completedLectureIds;
 
-  final Set<String> _bookmarkedNoteIds = {'n-1'};
+  final Set<String> _bookmarkedNoteIds = {};
   Set<String> get bookmarkedNoteIds => _bookmarkedNoteIds;
 
   final List<TestAttempt> _attempts = [];
@@ -2000,7 +1998,6 @@ class AppState extends ChangeNotifier {
       ..._customTests,
       ..._remoteTests,
       ..._downloads,
-      MilestoneTest02.test,
       ...MockData.mockTests,
     ]) {
       if (seen.add(t.id)) out.add(t);
@@ -2854,12 +2851,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool isEnrolled(String batchId) => batchId == 'sprint-free'
+  bool isEnrolled(String batchId) => batchId == 'revision-free'
       ? _enrolledBatchIds.contains(batchId)
       : pdfs.allowed(batchId);
 
   void toggleEnroll(String batchId) {
-    if (batchId != 'sprint-free' || _enrolledBatchIds.contains(batchId)) {
+    if (batchId != 'revision-free' || _enrolledBatchIds.contains(batchId)) {
       return;
     }
     triggerHaptic('medium');

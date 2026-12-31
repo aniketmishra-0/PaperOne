@@ -550,7 +550,7 @@ export function Library({
 
   return (
     <div className="stack">
-      {/* Mode / Type Pill Tabs (PenPencil test-categories-v3 style) */}
+      {/* Mode / Type Pill Tabs */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="pp-pill-bar">
           {typeTabs.map((tab) => (
@@ -792,7 +792,7 @@ export function Library({
           </div>
         )}
 
-        {/* Table View (Default, PenPencil style) */}
+        {/* Table View (Default) */}
         {visible.length === 0 ? (
           <div className="p-6">
             <Empty title={tests.length ? 'No matching tests' : 'No tests published yet'}>
@@ -1065,7 +1065,7 @@ export function Library({
         )}
       </section>
 
-      {/* PenPencil-style Stacked Floating Action Buttons */}
+      {/* Stacked Floating Action Buttons */}
       <div className="fab-stack">
         <button
           type="button"

@@ -974,7 +974,7 @@ app.post('/api/flags', async (c) => {
   const body = await parseJsonObject(c);
   if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
   const name = String(body.name || 'Student').trim().slice(0, 120);
-  const email = String(body.email || 'unknown@softprep.in').trim().slice(0, 180);
+  const email = String(body.email || 'unknown@paperone.app').trim().slice(0, 180);
   const testTitle = String(body.test || 'Proctored Mock').trim().slice(0, 200);
   const reason = String(body.reason || 'Tab switch violation').trim().slice(0, 300);
   const now = new Date().toISOString();
@@ -1122,7 +1122,7 @@ app.post('/api/ai/chat', async (c) => {
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://softprep.in',
+          'HTTP-Referer': 'https://paperone.app',
           'X-Title': 'PaperOne - OneAI',
         },
         body: JSON.stringify(payload),
@@ -1215,7 +1215,7 @@ app.post('/api/ai/stream', async (c) => {
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://softprep.in',
+          'HTTP-Referer': 'https://paperone.app',
           'X-Title': 'PaperOne - OneAI',
         },
         body: JSON.stringify(payload),
@@ -1263,7 +1263,7 @@ Output ONLY a raw JSON array (no markdown fences) where each item has:
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://softprep.in',
+        'HTTP-Referer': 'https://paperone.app',
         'X-Title': 'OneAI Flashcards',
       },
       body: JSON.stringify({
@@ -1352,7 +1352,7 @@ Return ONLY a valid JSON array (no markdown fences, no commentary) where each it
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://softprep.in',
+          'HTTP-Referer': 'https://paperone.app',
           'X-Title': 'OneAI Test Generator',
         },
         body: JSON.stringify(payload),
@@ -1425,13 +1425,6 @@ for (const name of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
     { headers: {'content-type':'text/javascript; charset=utf-8'} }
   ));
 }
-app.get('/notes/:name', c => {
-  const name=c.req.param('name');
-  if (!/^n-[1-4]\.pdf$/.test(name)) return c.notFound();
-  return new Response(Bun.file(join(publicDir,'notes',name)),{
-    headers:{'content-type':'application/pdf','content-disposition':'inline'}
-  });
-});
 
 app.get('/oneai.png', () => new Response(Bun.file(join(publicDir, 'oneai.png')), {
   headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },

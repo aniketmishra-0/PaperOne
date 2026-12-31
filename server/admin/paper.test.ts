@@ -73,7 +73,7 @@ test('publishing preserves mobile and web payloads and strips local fields', asy
   expect(JSON.stringify(result)).not.toContain('local-only')
 })
 
-test('cloneDraft preserves PenPencil workflow metadata and tracks origin', async () => {
+test('cloneDraft preserves workflow metadata and tracks origin', async () => {
   const source: Paper = {
     id: 'orig-1',
     title: 'Daily CA Quiz : 29 Dec',

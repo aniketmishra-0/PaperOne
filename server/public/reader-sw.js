@@ -2,10 +2,6 @@
 importScripts('/client-assets.js')
 const assets = [
   ...self.nextAssets,
-  '/notes/n-1.pdf',
-  '/notes/n-2.pdf',
-  '/notes/n-3.pdf',
-  '/notes/n-4.pdf',
   '/',
   '/study',
   '/study-engine.js',
@@ -25,7 +21,7 @@ const assets = [
   '/reader/pdf.min.mjs',
   '/reader/pdf.worker.min.mjs',
 ]
-const name = 'paperone-reader-v8'
+const name = 'paperone-reader-v9'
 self.addEventListener('install', (e) =>
   e.waitUntil(
     caches
@@ -45,6 +41,7 @@ self.addEventListener('activate', (e) =>
       caches.delete('paperone-reader-v5'),
       caches.delete('paperone-reader-v6'),
       caches.delete('paperone-reader-v7'),
+      caches.delete('paperone-reader-v8'),
     ]),
   ),
 )

@@ -582,9 +582,11 @@ class _PracticeScreenState extends State<PracticeScreen> {
           const SizedBox(height: 28),
 
           const BatchPdfShelf(),
-          const SizedBox(height:14),
-          const SoftSectionHeader(title: 'Revision PDFs & Mind Maps'),
-          const SizedBox(height: 12),
+          if (MockData.notes.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const SoftSectionHeader(title: 'Revision PDFs & Mind Maps'),
+            const SizedBox(height: 12),
+          ],
           ...MockData.notes.map((n) {
             final saved = app.isNoteSaved(n.id);
             return Padding(

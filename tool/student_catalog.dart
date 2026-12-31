@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:softprep/data/mock_data.dart';
-import 'package:softprep/data/milestone_test_02.dart';
 import 'package:softprep/models/edtech_models.dart';
 
 // Website transcriptions are keyed by stable question ID, never the shuffled position.
@@ -87,7 +86,7 @@ void main() {
         },
     ],
     'papers': [
-      for (final t in [MilestoneTest02.test, ...MockData.mockTests]) paper(t),
+      for (final t in MockData.mockTests) paper(t),
     ],
     'courses': [
       for (final b in MockData.batches)

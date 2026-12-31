@@ -785,7 +785,7 @@ export function BulkUpload({ targetTestId = '' }: { targetTestId?: string }) {
                   <span className="text-xs text-muted-foreground">
                     {sheetFile
                       ? `${fmtBytes(sheetFile.size)} · Click to replace`
-                      : 'Supports .xlsx, .csv, .tsv (Milestone / PenPencil or Standard)'}
+                      : 'Supports .xlsx, .csv, .tsv (Standard or Question/Solution sheet)'}
                   </span>
                 </label>
                 {sheetFile && (

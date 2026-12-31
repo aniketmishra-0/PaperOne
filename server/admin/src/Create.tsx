@@ -931,7 +931,7 @@ export function Create({ testId }: { testId: string }) {
                   {busy ? <Spinner /> : <UploadCloud />}
                   <strong>{busy ? 'Working…' : 'Drop Excel (.xlsx) + Images (.zip) together'}</strong>
                   <span className="text-muted-foreground text-xs">
-                    Supports PenPencil / Milestone Excel + ZIP, Standard CSV/TSV, or numbered images (q1.png, q1_sol.png)
+                    Supports Excel + ZIP, Standard CSV/TSV, or numbered images (q1.png, q1_sol.png)
                   </span>
                 </label>
                 <div className="flex flex-wrap items-center justify-between gap-2">

@@ -45,72 +45,7 @@ export const SAVED_KEY = 'paperone_saved_pdfs_v1'
 export const VOTED_KEY = 'paperone_voted_doubts_v1'
 export const DOUBT_SUBJECTS = ['Physics', 'Chemistry', 'Maths', 'Biology', 'Quant', 'Reasoning', 'Polity', 'Pedagogy']
 
-export const NOTES: NoteItem[] = [
-  {
-    id: 'n1',
-    code: 'PHY',
-    title: 'Electrostatics Formula & Flux Vault',
-    titleHi: 'स्थिरवैद्युत सूत्र और फ्लक्स नोट्स',
-    summary: "Coulomb's law, Gauss's theorem, electric dipole torque, and hollow sphere field cases.",
-    summaryHi: 'कूलॉम का नियम, गॉस प्रमेय, द्विध्रुव आघूर्ण और खोखले गोले के विद्युत क्षेत्र।',
-    subj: 'Physics',
-    exams: ['jee', 'neet', 'school'],
-    type: 'Formula Sheet',
-    lang: 'Bilingual',
-    pgs: 2,
-    sz: '3.3 KB',
-    url: '/notes/n-1.pdf',
-    updated: 'Dec 2026',
-  },
-  {
-    id: 'n2',
-    code: 'CHM',
-    title: 'Named Organic Reactions Quick Map',
-    titleHi: 'प्रमुख कार्बनिक अभिक्रियाएँ माइंड मैप',
-    summary: 'Reagents, intermediates, and selectivity traps for Aldol, Cannizzaro, and Sandmeyer.',
-    summaryHi: 'एल्डोल, कैनिज़ारो और सैंडमायर अभिक्रियाओं के अभिकर्मक व शॉर्टकट।',
-    subj: 'Chemistry',
-    exams: ['jee', 'neet', 'school'],
-    type: 'Mind Map',
-    lang: 'EN',
-    pgs: 2,
-    sz: '3.3 KB',
-    url: '/notes/n-2.pdf',
-    updated: 'Dec 2026',
-  },
-  {
-    id: 'n3',
-    code: 'MTH',
-    title: 'Calculus Integration & Limits Digest',
-    titleHi: 'कलन समाकलन और सीमा संक्षिप्त नोट्स',
-    summary: 'Standard integrals, ILATE order, King property shortcuts, and L’Hôpital triggers.',
-    summaryHi: 'मानक समाकलन, ILATE नियम और त्वरित सीमा शॉर्टकट।',
-    subj: 'Maths',
-    exams: ['jee', 'school'],
-    type: 'Short Notes',
-    lang: 'EN',
-    pgs: 2,
-    sz: '3.3 KB',
-    url: '/notes/n-3.pdf',
-    updated: 'Dec 2026',
-  },
-  {
-    id: 'n4',
-    code: 'POL',
-    title: 'Indian Polity · Articles & Writs Handbook',
-    titleHi: 'भारतीय राजव्यवस्था · अनुच्छेद व रिट हैंडबुक',
-    summary: 'Fundamental Rights (12–35), DPSP comparisons, and Supreme Court vs High Court writs.',
-    summaryHi: 'मौलिक अधिकार (12–35), नीति निदेशक तत्व और रिट अधिकार क्षेत्र।',
-    subj: 'Polity',
-    exams: ['upsc', 'ssc', 'teaching'],
-    type: 'Short Notes',
-    lang: 'Bilingual',
-    pgs: 2,
-    sz: '3.4 KB',
-    url: '/notes/n-4.pdf',
-    updated: 'Dec 2026',
-  },
-]
+export const NOTES: NoteItem[] = []
 
 export const BRIEFINGS: BriefingItem[] = [
   {

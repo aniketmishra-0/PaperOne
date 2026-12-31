@@ -13,7 +13,7 @@ import '../widgets/neumorphic.dart';
 import 'batch_detail_screen.dart';
 import 'mock_test_screen.dart';
 import 'pass_screen.dart';
-import 'pw_sheets.dart';
+import 'study_sheets.dart';
 import 'test_briefing_screen.dart';
 
 class HomeScreen extends StatelessWidget {

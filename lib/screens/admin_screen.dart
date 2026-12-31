@@ -330,56 +330,6 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
     if (remove == true && mounted) app.deleteCustomTest(test.id,adminPin:widget.pin);
   }
 
-  void _loadSampleZipDemo() {
-    setState(() {
-      _titleCtrl.text = 'Photo ZIP · Physics Optics Set';
-      _examId = 'jee';
-      _category = TestCategory.sectional;
-      _drafts
-        ..clear()
-        ..addAll([
-          _DraftQuestion(
-            subject: 'Physics',
-            text:
-                'Find the equivalent focal length of two thin lenses in contact (diagram q1.png).',
-            options: ['10 cm', '15 cm', '20 cm', '30 cm'],
-            correctIndex: 2,
-            explanation: '1/f = 1/f1 + 1/f2 = 1/30 + 1/60 = 3/60 → f = 20 cm.',
-            imageHint: 'q1.png (ZIP photo)',
-          ),
-          _DraftQuestion(
-            subject: 'Chemistry',
-            text: 'Identify the major product of the reaction shown in q2.png.',
-            options: [
-              'Option A (q2_a.png)',
-              'Option B (q2_b.png)',
-              'Option C (q2_c.png)',
-              'Option D (q2_d.png)',
-            ],
-            correctIndex: 1,
-            explanation:
-                'Anti-Markovnikov addition occurs in the presence of peroxide.',
-            imageHint: 'q2.png + q2_a..d.png',
-          ),
-          _DraftQuestion(
-            subject: 'Maths',
-            text: 'Evaluate the shaded area shown in curve diagram q3.png.',
-            options: [
-              '4/3 sq. units',
-              '8/3 sq. units',
-              '16/3 sq. units',
-              '2 sq. units',
-            ],
-            correctIndex: 1,
-            explanation:
-                'Integrating parabola y = x² from 0 to 2 gives 8/3 sq. units.',
-            imageHint: 'q3.png (ZIP photo)',
-          ),
-        ]);
-      _tab = 1;
-    });
-  }
-
   void _loadSampleCsv() {
     setState(() {
       _csvCtrl.text =
@@ -816,7 +766,7 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
                               depth: 0.55,
                               padding: const EdgeInsets.all(14),
                               child: Text(
-                                'Supported filenames:\n• q1.png / q2.jpg (question images)\n• q1_a.png .. q1_d.png (option images)\n• answers.csv / key.txt (auto-select answers)\n\nTip: Use the web preview artifact to pick real .ZIP / .XLSX / .CSV files directly from your device right now!',
+                                'Supported filenames:\n• q1.png / q2.jpg (question images)\n• q1_a.png .. q1_d.png (option images)\n• answers.csv / key.txt (auto-select answers)\n\nUpload real .ZIP / .XLSX / .CSV packages directly from PaperAdmin on web.',
                                 style: TextStyle(
                                   fontSize: 12,
                                   height: 1.45,
@@ -829,10 +779,10 @@ class _AdminStudioScreenState extends State<AdminStudioScreen> {
                               borderRadius: 99,
                               elevation: 0.6,
                               padding: const EdgeInsets.symmetric(vertical: 13),
-                              onTap: _loadSampleZipDemo,
+                              onTap: () => setState(() => _tab = 1),
                               child: Center(
                                 child: Text(
-                                  'Load Sample Photo ZIP (Demo) →',
+                                  'Open Manual Question Builder →',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,

@@ -5,10 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:softprep/data/milestone_test_02.dart';
 import 'package:softprep/data/mock_data.dart';
 import 'package:softprep/screens/mock_test_screen.dart';
-import 'package:softprep/screens/pw_sheets.dart';
+import 'package:softprep/screens/study_sheets.dart';
 import 'package:softprep/screens/pdf_reader_screen.dart';
 import 'package:softprep/state/app_state.dart';
 import 'package:softprep/theme/soft_theme.dart';
@@ -46,7 +45,7 @@ void main() {
   testWidgets('Dark exam and full colour fallback keep the same question', (
     tester,
   ) async {
-    await render(tester, const MockTestScreen(test: MilestoneTest02.test));
+    await render(tester, MockTestScreen(test: MockData.mockTests.first));
     await preview(tester, 'question');
     await tester.tap(find.byType(Image).first);
     await tester.pumpAndSettle();

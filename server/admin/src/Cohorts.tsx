@@ -15,7 +15,7 @@ import { count, scheduled, type Paper } from './api'
 import { Library } from './Manage'
 import { Materials, batchCohort } from './Materials'
 
-const KNOWN_BATCH_IDS = ['lakshya-jee', 'sprint-free', 'arjuna-neet', 'ssc-master', 'upsc-parakram']
+const KNOWN_BATCH_IDS = ['jee-core-2027', 'revision-free', 'neet-core-2027', 'ssc-core-2027', 'upsc-core-2027']
 
 function cohortStats(tests: Paper[], examId: string) {
   const mine = tests.filter((t) => t.exam === examId)

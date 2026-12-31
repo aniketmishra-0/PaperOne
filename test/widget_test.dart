@@ -103,7 +103,7 @@ void main() {
     await tester.tap(find.text('Tests'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('JEE Readiness'), findsOneWidget);
-    expect(find.text('Showing 5 tests'), findsOneWidget);
+    expect(find.text('Showing 4 tests'), findsOneWidget);
     expect(find.text('Drill'), findsOneWidget);
 
     // Open and close PaperOne Pass sheet cleanly (controller disposal check)
@@ -154,7 +154,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
     expect(find.text('JEE Readiness'), findsOneWidget);
-    expect(find.text('Showing 5 tests'), findsOneWidget);
+    expect(find.text('Showing 4 tests'), findsOneWidget);
 
     final app = AppStateScope.of(tester.element(find.text('JEE Readiness')));
     final paper = MockData.mockTests.firstWhere(
@@ -324,10 +324,11 @@ void main() {
       final state = AppState();
       expect(state.totalChaptersCount, greaterThan(0));
       expect(state.attendancePercent, 0);
-      expect(state.totalWatchMinutes, greaterThan(0));
+      expect(state.totalWatchMinutes, 0);
       final before = state.completedLecturesCount;
       state.toggleLectureCompleted('lec-1');
       expect(state.completedLecturesCount, before + 1);
+      expect(state.totalWatchMinutes, greaterThan(0));
     },
   );
 

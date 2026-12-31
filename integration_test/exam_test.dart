@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:softprep/data/milestone_test_02.dart';
+import 'package:softprep/data/mock_data.dart';
 import 'package:softprep/models/edtech_models.dart';
 import 'package:softprep/screens/mock_test_screen.dart';
 import 'package:softprep/state/app_state.dart';
@@ -17,10 +17,10 @@ void main() {
   testWidgets('Offline media and portable ranking identity', (tester) async {
     await tester.pumpWidget(const SizedBox());
     await PaperMedia.init();
-    final data = await rootBundle.load('assets/milestone_test_02/q01.png');
+    final data = await rootBundle.load('assets/brand/paperone.png');
     debugPrint('Starting offline fixture');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final url = 'http://127.0.0.1:${server.port}/q01.png';
+    final url = 'http://127.0.0.1:${server.port}/paperone.png';
     server.listen((request) async {
       request.response.headers.contentType = ContentType('image', 'png');
       request.response.add(
@@ -36,10 +36,7 @@ void main() {
     }
     expect(
       await PaperMedia.dataUri(null, url),
-      await PaperMedia.dataUri(
-        null,
-        'asset://assets/milestone_test_02/q01.png',
-      ),
+      await PaperMedia.dataUri(null, 'asset://assets/brand/paperone.png'),
     );
     debugPrint('Offline read verified');
     final a = RankingAccount('local-qa-source'),
@@ -63,7 +60,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await PaperMedia.init();
     final state = AppState();
-    const original = MilestoneTest02.test;
+    final original = MockData.mockTests.first;
     final paper = MockTest(
       id: 'gen-qa',
       title: 'Milestone Test - 02',

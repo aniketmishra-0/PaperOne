@@ -3,7 +3,7 @@ import '../screens/test_briefing_screen.dart';
 import '../screens/mock_test_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/student_layout.dart';
-import '../screens/pw_sheets.dart';
+import '../screens/study_sheets.dart';
 import '../state/app_state.dart';
 import 'neumorphic.dart';
 

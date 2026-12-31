@@ -50,15 +50,19 @@ test('Practice hint passes image content only to a mocked image provider', async
 });
 
 test('PDF publication validates admin, document, batch and subject and scopes duplicates', async () => {
-  const bytes = await Bun.file(join(import.meta.dir,'../assets/notes/n-1.pdf')).arrayBuffer();
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  doc.addPage();
+  const bytes = (await doc.save()).buffer;
   const base = 'http://localhost/api/materials';
   const headers = {'x-admin-pin':process.env.ADMIN_PIN?.trim() || '2027'};
-  const upload = (batchId='lakshya-jee',subject='Physics',body=bytes,admin=true) =>
+  const upload = (batchId='jee-core-2027',subject='Physics',body=bytes,admin=true) =>
     server.fetch(new Request(base+'?'+new URLSearchParams({batchId,subject,title:'Unit 1 · गति'}),{
       method:'POST', headers:{'Content-Type':'application/pdf',...(admin?headers:{})}, body
     }));
   expect((await upload(undefined,undefined,bytes,false)).status).toBe(401);
-  expect((await upload('lakshya-jee','Biology')).status).toBe(400);
+  expect((await upload('jee-core-2027','Biology')).status).toBe(400);
   expect((await upload('unknown')).status).toBe(400);
   expect((await upload(undefined,undefined,new TextEncoder().encode('%PDF-1.0\n%%EOF').buffer)).status).toBe(422);
   const res=await upload();
@@ -66,13 +70,13 @@ test('PDF publication validates admin, document, batch and subject and scopes du
   const {material}=await res.json() as any;
   expect(material.pages).toBe(2);
   expect((await upload()).status).toBe(409);
-  const otherBatch = await upload('arjuna-neet');
+  const otherBatch = await upload('neet-core-2027');
   expect(otherBatch.status).toBe(201);
   const otherId = (await otherBatch.json() as any).material.id;
-  const list=await server.fetch(new Request(base+'?batchId=lakshya-jee&subject=Physics',{headers}));
+  const list=await server.fetch(new Request(base+'?batchId=jee-core-2027&subject=Physics',{headers}));
   expect((await list.json() as any).materials).toEqual([material]);
   const file=base+'/'+material.id;
-  const buyer={email:'student@example.com',batchId:'lakshya-jee',confirmed:true,reference:'paid-order-1'};
+  const buyer={email:'student@example.com',batchId:'jee-core-2027',confirmed:true,reference:'paid-order-1'};
   const grant=(data=buyer,h:Record<string,string>=headers)=>server.fetch(new Request(base+'/purchases',{method:'POST',headers:h,body:JSON.stringify(data)}));
   const view=async(h:Record<string,string>={})=>(await (await server.fetch(new Request(base,{headers:h}))).json() as any).materials;
   expect((await grant(buyer,{})).status).toBe(401);
@@ -86,7 +90,7 @@ test('PDF publication validates admin, document, batch and subject and scopes du
   expect(await view({...auth,'x-study-email':'other@example.com'})).toEqual([]);
   expect(await view(auth)).toEqual([material]);
   expect((await server.fetch(new Request(base+'/'+otherId+'/file',{headers:auth}))).status).toBe(403);
-  expect((await server.fetch(new Request(base+'/purchases?batchId=lakshya-jee',{headers:auth}))).status).toBe(401);
+  expect((await server.fetch(new Request(base+'/purchases?batchId=jee-core-2027',{headers:auth}))).status).toBe(401);
   const pdf=await server.fetch(new Request(file+'/file',{headers:auth}));
   expect(pdf.headers.get('Content-Type')).toBe('application/pdf');
   expect(await pdf.arrayBuffer()).toEqual(bytes);
@@ -98,10 +102,10 @@ test('PDF publication validates admin, document, batch and subject and scopes du
   expect((await server.fetch(new Request(orderUrl,{method:'DELETE',headers}))).status).toBe(200);
   expect(await view(auth)).toEqual([]);
   expect((await server.fetch(new Request(file+'/file',{headers:auth}))).status).toBe(403);
-  const free=await (await upload('sprint-free')).json() as any;
+  const free=await (await upload('revision-free')).json() as any;
   expect(await view()).toEqual([free.material]);
   expect((await server.fetch(new Request(base+'/'+free.material.id+'/file'))).status).toBe(200);
-  const rename=(admin=true)=>server.fetch(new Request(file,{method:'PATCH',headers:admin?headers:{},body:JSON.stringify({title:'Renamed',original:material.title,batchId:'sprint-free'})}));
+  const rename=(admin=true)=>server.fetch(new Request(file,{method:'PATCH',headers:admin?headers:{},body:JSON.stringify({title:'Renamed',original:material.title,batchId:'revision-free'})}));
   expect((await rename(false)).status).toBe(401);
   expect((await rename()).status).toBe(200);
   expect((await rename()).status).toBe(409);
@@ -115,7 +119,7 @@ test('PDF publication validates admin, document, batch and subject and scopes du
 test('Razorpay validates the owner, price, capture, replay, restoration, interrupted orders and refund', async()=>{
   const original=globalThis.fetch;
   const orders=new Map<string,any>(), payments=new Map<string,any>();
-  const purchase='lakshya-jee', email='gateway@example.test';
+  const purchase='jee-core-2027', email='gateway@example.test';
   const sign=(s:string,isWebhook=false)=>createHmac('sha256',isWebhook?process.env.RAZORPAY_WEBHOOK_SECRET!:process.env.RAZORPAY_KEY_SECRET!).update(s).digest('hex');
   function gateway(path:string,data:unknown,token=''){
     return server.fetch(new Request('http://localhost/api/payments/'+path,{
@@ -151,7 +155,7 @@ test('Razorpay validates the owner, price, capture, replay, restoration, interru
     const token=await login(email);
     expect((await gateway('session',{email,password:'wrong-password',create:true})).status).toBe(401);
     const other=await login('not-buyer@example.test');
-    expect((await gateway('order',{batchId:'sprint-free'},token)).status).toBe(400);
+    expect((await gateway('order',{batchId:'revision-free'},token)).status).toBe(400);
     const order=await (await gateway('order',{batchId:purchase,amount:1,email:'someone@example.com'},token)).json() as any;
     expect(order.amount).toBe(420000);
     expect(order.currency).toBe('INR');
@@ -192,11 +196,11 @@ test('Razorpay validates the owner, price, capture, replay, restoration, interru
     p.status='captured';p.amount_refunded=0;
     await notify(p);
     expect((await library(restored)).access).toEqual([]);
-    for(const batchId of ['arjuna-neet','ssc-master']){
+    for(const batchId of ['neet-core-2027','ssc-core-2027']){
       const placed=await (await gateway('order',{batchId},restored)).json() as any;
       const payment={...p,id:'pay_test'+orders.size,order_id:placed.orderId,amount:placed.amount};
       payments.set(payment.id,payment);
-      if(batchId==='ssc-master')await gateway('status',{batchId},restored);
+      if(batchId==='ssc-core-2027')await gateway('status',{batchId},restored);
       else await notify(payment,true,'order.paid');
       expect((await library(restored)).access).toContain(batchId);
     }
@@ -294,7 +298,7 @@ test('Student discovery, study and PaperAdmin have separate entry points and mat
   const landing=await (await get('/')).text();
   expect(landing).toContain('__NEXT_DATA__');
   expect(landing).toContain('Choose your exam');
-  for(const route of ['/exams/jee','/test-series/milestone-test-02','/batches/lakshya-jee','/privacy','/study/library','/study/tests']){
+  for(const route of ['/exams/jee','/test-series/milestone-test-02','/batches/jee-core-2027','/privacy','/study/library','/study/tests']){
     const page=await get(route);
     expect(page.status).toBe(200);
     const text=await page.text();
@@ -354,7 +358,7 @@ test('Two student clients share results without sharing sessions or paid access'
   expect(phone.user.id).toBe(user.id);
   const mobile={authorization:'Bearer '+phone.token};
   const update=(changes:object,headers:Record<string,string>)=>request('sync',{changes,userId:user.id},headers);
-  expect((await update({enrolledBatchIds:['lakshya-jee']},web)).status).toBe(400);
+  expect((await update({enrolledBatchIds:['jee-core-2027']},web)).status).toBe(400);
   expect((await update({'position:lec-f1':2},mobile)).status).toBe(400);
   const result={testId:'test-1',testTitle:'Maths',completedAt:new Date().toISOString(),score:4,totalMarks:8,
     correct:1,incorrect:0,unanswered:1,timeTakenSeconds:20,violations:0,answers:{0:2},numericAnswers:{},
@@ -374,18 +378,13 @@ test('Two student clients share results without sharing sessions or paid access'
   expect((await request('sync',{},mobile)).status).toBe(200);
 });
 
-test('Reader serves the compatible worker, fonts, and all sample PDFs', async () => {
+test('Reader serves the compatible worker and fonts without bundled sample PDFs', async () => {
   for (const asset of ['pdf.min.mjs','pdf.worker.min.mjs','standard_fonts/LiberationSans-Regular.ttf','cmaps/Adobe-Japan1-0.bcmap']) {
     const result = await server.fetch(new Request('http://localhost/reader/' + asset));
     expect(result.status).toBe(200);
     expect((await result.arrayBuffer()).byteLength).toBeGreaterThan(100);
   }
-  const { PDFDocument } = await import('pdf-lib');
-  for (let i=1; i<=4; i++) {
-    const result = await server.fetch(new Request('http://localhost/notes/n-' + i + '.pdf'));
-    expect(result.headers.get('content-type')).toBe('application/pdf');
-    expect((await PDFDocument.load(await result.arrayBuffer())).getPageCount()).toBe(2);
-  }
+  expect((await server.fetch(new Request('http://localhost/notes/n-1.pdf'))).status).toBe(404);
 });
 
 test('Studio access is assigned by the server, with private flags and request tracing', async () => {

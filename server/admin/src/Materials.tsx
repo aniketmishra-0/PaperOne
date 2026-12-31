@@ -17,11 +17,11 @@ import { Button, Empty, Spinner, useStudio } from './ui'
 import { BatchEditorModal, BatchWorkspace, type BatchTab } from './BatchWorkspace'
 
 const BATCH_COHORT_MAP: Record<string, string> = {
-  'lakshya-jee': 'jee',
-  'sprint-free': 'jee',
-  'arjuna-neet': 'neet',
-  'ssc-master': 'ssc',
-  'upsc-parakram': 'upsc',
+  'jee-core-2027': 'jee',
+  'revision-free': 'jee',
+  'neet-core-2027': 'neet',
+  'ssc-core-2027': 'ssc',
+  'upsc-core-2027': 'upsc',
 }
 
 export function batchCohort(batchId: string, title = '', taxonomy: Exam[] = [], examId = ''): string {
