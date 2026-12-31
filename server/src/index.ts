@@ -1096,7 +1096,7 @@ app.post('/api/ai/chat', async (c) => {
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
   const modelAttempts: { model: string; noReasoning: boolean; timeoutMs: number }[] = images.length?
     [{model:process.env.OPENROUTER_VISION_MODEL?.trim()||'openrouter/free', noReasoning:false,timeoutMs:22000}]:[
-    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: false, timeoutMs: 6500 },
+    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: true, timeoutMs: 6500 },
     { model: primaryModel, noReasoning: true, timeoutMs: 7500 },
     { model: 'openrouter/free', noReasoning: false, timeoutMs: 11000 },
   ].filter((v, idx, arr) => arr.findIndex((x) => x.model === v.model) === idx);
@@ -1190,7 +1190,7 @@ app.post('/api/ai/stream', async (c) => {
 
   const configured = process.env.OPENROUTER_MODEL?.trim();
   const attempts: { model: string; noReasoning: boolean; timeoutMs: number }[] = [
-    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: false, timeoutMs: 6000 },
+    { model: 'nvidia/nemotron-3.5-lightning:free', noReasoning: true, timeoutMs: 6000 },
     ...(configured ? [{ model: configured, noReasoning: true, timeoutMs: 7500 }] : []),
     { model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', noReasoning: true, timeoutMs: 8000 },
     { model: 'openrouter/free', noReasoning: false, timeoutMs: 11000 },
