@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import '../models/student_layout.dart';
 import '../widgets/paperone_mark.dart';
 import 'package:material_ui/material_ui.dart';
@@ -162,111 +163,22 @@ class MainShell extends StatelessWidget {
                                 child: Row(
                                   children: [
                                     Expanded(
-                                      child: SoftGlass(
-                                        height: 68,
-                                        borderRadius: 34,
-                                        crystal: true,
-                                        forceBlur: true,
-                                        blurSigma: 16,
-                                        elevation: 0.88,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 5,
-                                        ),
-                                        child: Row(
-                                          children: List.generate(
-                                            _navItems.length,
-                                            (position) {
-                                              final i = order[position];
-                                              final active = i == app.tabIndex;
-                                              final item = _navItems[i];
-                                              final content = Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    item.icon,
-                                                    size: 20.5,
-                                                    color: active
-                                                        ? p.accent
-                                                        : p.textPrimary
-                                                              .withValues(
-                                                                alpha: 0.66,
-                                                              ),
-                                                  ),
-                                                  const SizedBox(height: 2.5),
-                                                  FittedBox(
-                                                    fit: BoxFit.scaleDown,
-                                                    child: Text(
-                                                      navLabels[i],
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 10.5,
-                                                        height: 1.1,
-                                                        fontWeight: active
-                                                            ? FontWeight.w800
-                                                            : FontWeight.w600,
-                                                        color: active
-                                                            ? p.accent
-                                                            : p.textPrimary
-                                                                  .withValues(
-                                                                    alpha: 0.66,
-                                                                  ),
-                                                        letterSpacing: -0.1,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              );
-                                              return Expanded(
-                                                child: Semantics(
-                                                  selected: active,
-                                                  button: true,
-                                                  child: GestureDetector(
-                                                    behavior:
-                                                        HitTestBehavior.opaque,
-                                                    onTap: () => app.setTab(i),
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 2,
-                                                          ),
-                                                      child: active
-                                                          ? SoftRecessed(
-                                                              borderRadius: 27,
-                                                              depth: 0.50,
-                                                              color: p.recessed,
-                                                              padding:
-                                                                  const EdgeInsets.symmetric(
-                                                                    horizontal:
-                                                                        2,
-                                                                    vertical: 4,
-                                                                  ),
-                                                              child: Center(
-                                                                child: content,
-                                                              ),
-                                                            )
-                                                          : Padding(
-                                                              padding:
-                                                                  const EdgeInsets.symmetric(
-                                                                    horizontal:
-                                                                        2,
-                                                                    vertical: 4,
-                                                                  ),
-                                                              child: Center(
-                                                                child: content,
-                                                              ),
-                                                            ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              );
-                                            },
-                                          ),
-                                        ),
+                                      child: _LiquidGlassNavBar(
+                                        items: [
+                                          for (final i in order) _navItems[i],
+                                        ],
+                                        labels: [
+                                          for (final i in order) navLabels[i],
+                                        ],
+                                        selectedIndex: order
+                                            .indexOf(app.tabIndex)
+                                            .clamp(0, order.length - 1),
+                                        onSelect: (pos) {
+                                          final next = order[pos];
+                                          if (next != app.tabIndex) {
+                                            app.setTab(next);
+                                          }
+                                        },
                                       ),
                                     ),
                                     if (app.showFloatingAi) ...[
@@ -296,6 +208,254 @@ class MainShell extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Apple Liquid Glass style draggable floating bottom navigation pill.
+/// Supports both single-tap selection and press-and-slide scrubbing across tabs
+/// with rubber-band edge resistance, lens bloom, and per-slot haptic feedback.
+class _LiquidGlassNavBar extends StatefulWidget {
+  const _LiquidGlassNavBar({
+    required this.items,
+    required this.labels,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<({IconData icon, String label})> items;
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  State<_LiquidGlassNavBar> createState() => _LiquidGlassNavBarState();
+}
+
+class _LiquidGlassNavBarState extends State<_LiquidGlassNavBar> {
+  bool _dragging = false;
+  double? _dragPos; // continuous 0..(count - 1), may slightly overshoot
+  int? _hoverSlot;
+
+  int get _count => widget.items.length;
+
+  double _posFromLocalX(double x, double trackWidth) {
+    final slotW = trackWidth / _count;
+    final raw = (x - slotW / 2) / slotW;
+    final maxIdx = (_count - 1).toDouble();
+    // Subtle Apple-style rubber-band resistance at the outer ends.
+    if (raw < 0) return raw * 0.22;
+    if (raw > maxIdx) return maxIdx + (raw - maxIdx) * 0.22;
+    return raw;
+  }
+
+  int _slotFromPos(double pos) => pos.round().clamp(0, _count - 1);
+
+  void _updateDrag(double localX, double trackWidth) {
+    final pos = _posFromLocalX(localX, trackWidth);
+    final slot = _slotFromPos(pos);
+    final crossed = _hoverSlot != null && _hoverSlot != slot;
+    if (crossed) {
+      HapticFeedback.selectionClick();
+      widget.onSelect(slot);
+    }
+    setState(() {
+      _dragging = true;
+      _dragPos = pos;
+      _hoverSlot = slot;
+    });
+  }
+
+  void _endDrag() {
+    if (!_dragging && _dragPos == null) return;
+    final finalSlot = _slotFromPos(_dragPos ?? widget.selectedIndex.toDouble());
+    setState(() {
+      _dragging = false;
+      _dragPos = null;
+      _hoverSlot = null;
+    });
+    widget.onSelect(finalSlot);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SoftPalette.of(context);
+    final activeIdx = _hoverSlot ?? widget.selectedIndex;
+    final lensPos = _dragPos ?? widget.selectedIndex.toDouble();
+
+    return AnimatedScale(
+      scale: _dragging ? 1.022 : 1.0,
+      duration: Duration(milliseconds: _dragging ? 120 : 220),
+      curve: Curves.easeOutCubic,
+      child: SoftGlass(
+        height: 68,
+        borderRadius: 34,
+        crystal: true,
+        forceBlur: true,
+        blurSigma: 18,
+        elevation: _dragging ? 1.12 : 0.88,
+        padding: const EdgeInsets.all(5),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final trackW = constraints.maxWidth;
+            final trackH = constraints.maxHeight;
+            final slotW = trackW / _count;
+            final lensLeft = lensPos * slotW;
+
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (d) {
+                HapticFeedback.selectionClick();
+                _updateDrag(d.localPosition.dx, trackW);
+              },
+              onHorizontalDragUpdate: (d) =>
+                  _updateDrag(d.localPosition.dx, trackW),
+              onHorizontalDragEnd: (_) => _endDrag(),
+              onHorizontalDragCancel: _endDrag,
+              onLongPressStart: (d) {
+                HapticFeedback.lightImpact();
+                _updateDrag(d.localPosition.dx, trackW);
+              },
+              onLongPressMoveUpdate: (d) =>
+                  _updateDrag(d.localPosition.dx, trackW),
+              onLongPressEnd: (_) => _endDrag(),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Sliding refractive Liquid Glass droplet capsule
+                  AnimatedPositioned(
+                    duration: _dragging
+                        ? Duration.zero
+                        : const Duration(milliseconds: 280),
+                    curve: Curves.easeOutBack,
+                    left: lensLeft + (_dragging ? -4 : 0),
+                    top: _dragging ? -3 : 0,
+                    width: slotW + (_dragging ? 8 : 0),
+                    height: trackH + (_dragging ? 6 : 0),
+                    child: IgnorePointer(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                            _dragging ? 32 : 28,
+                          ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: p.isDark
+                                ? [
+                                    Color(_dragging ? 0x52FFFFFF : 0x36FFFFFF),
+                                    Color(_dragging ? 0x1EFFFFFF : 0x14FFFFFF),
+                                  ]
+                                : [
+                                    Color(_dragging ? 0xF5FFFFFF : 0xE6FFFFFF),
+                                    Color(_dragging ? 0xB8F2F3F6 : 0x9EEAEBEF),
+                                  ],
+                          ),
+                          border: Border.all(
+                            color: p.isDark
+                                ? Color(_dragging ? 0x6EFFFFFF : 0x42FFFFFF)
+                                : Color(_dragging ? 0xFFFFFFFF : 0xE8FFFFFF),
+                            width: _dragging ? 1.4 : 1.15,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: p.isDark
+                                    ? (_dragging ? 0.44 : 0.28)
+                                    : (_dragging ? 0.16 : 0.08),
+                              ),
+                              blurRadius: _dragging ? 16 : 9,
+                              offset: Offset(0, _dragging ? 5 : 2),
+                            ),
+                            if (!p.isDark)
+                              BoxShadow(
+                                color: Colors.white.withValues(
+                                  alpha: _dragging ? 0.72 : 0.45,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, -1),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Tab icons & labels sitting crisply over the gliding glass pill
+                  Positioned.fill(
+                    child: Row(
+                      children: List.generate(_count, (pos) {
+                        final active = pos == activeIdx;
+                        final proximity =
+                            (1.0 - (lensPos - pos).abs()).clamp(0.0, 1.0);
+                        final item = widget.items[pos];
+                        final baseColor = p.textPrimary.withValues(alpha: 0.62);
+                        final fg = Color.lerp(baseColor, p.accent, proximity) ??
+                            (active ? p.accent : baseColor);
+
+                        return Expanded(
+                          child: Semantics(
+                            selected: active,
+                            button: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                if (pos != widget.selectedIndex) {
+                                  HapticFeedback.selectionClick();
+                                }
+                                widget.onSelect(pos);
+                              },
+                              child: Center(
+                                child: Transform.scale(
+                                  scale: 1.0 +
+                                      (proximity * (_dragging ? 0.09 : 0.03)),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                      vertical: 4,
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(item.icon, size: 20.5, color: fg),
+                                        const SizedBox(height: 2.5),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            widget.labels[pos],
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              height: 1.1,
+                                              fontWeight: proximity > 0.5
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: fg,
+                                              letterSpacing: -0.1,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
