@@ -34,48 +34,6 @@ class CatalogHeader extends StatelessWidget {
         const SizedBox(width: 10),
         Semantics(
           button: true,
-          label: app.isHindi ? 'ताज़ा करें' : 'Refresh',
-          child: SoftTap(
-            width: 44,
-            height: 44,
-            isCircle: true,
-            elevation: 0.65,
-            onTap: () async {
-              app.triggerHaptic('select');
-              final ok = await app.syncFromServer();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      ok
-                          ? (app.isHindi ? 'ताज़ा अपडेट लोड हो गए' : 'Synced live updates')
-                          : (app.isHindi ? 'ऑफ़लाइन — सेव डेटा दिख रहा है' : 'Offline — showing saved data'),
-                    ),
-                    duration: const Duration(seconds: 2),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            child: app.isSyncing
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: SoftPalette.of(context).accent,
-                    ),
-                  )
-                : Icon(
-                    Icons.refresh_rounded,
-                    size: 20,
-                    color: SoftPalette.of(context).textPrimary,
-                  ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Semantics(
-          button: true,
           label: app.isHindi ? 'सेटिंग्स' : 'Exam settings',
           child: SoftTap(
             width: 44,

@@ -291,68 +291,6 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               Semantics(
-                label: app.isHindi ? 'ताज़ा करें' : 'Refresh live updates',
-                button: true,
-                child: SoftTap(
-                  width: 44,
-                  height: 44,
-                  isCircle: true,
-                  elevation: 0.6,
-                  onTap: () async {
-                    final ok = await app.syncFromServer();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            ok
-                                ? (app.isHindi ? 'ताज़ा अपडेट लोड हो गए' : 'Synced live updates')
-                                : (app.isHindi ? 'ऑफ़लाइन — सेव डेटा दिख रहा है' : 'Offline — showing saved data'),
-                          ),
-                          duration: const Duration(seconds: 2),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  },
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      app.isSyncing
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: p.accent,
-                              ),
-                            )
-                          : Icon(
-                              Icons.refresh_rounded,
-                              size: 20,
-                              color: p.textPrimary,
-                            ),
-                      Positioned(
-                        top: 9,
-                        right: 9,
-                        child: Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: app.liveConnected
-                                ? const Color(0xFF10B981)
-                                : (app.serverOnline
-                                    ? const Color(0xFFF59E0B)
-                                    : p.textMuted),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Semantics(
                 label: 'Notifications',
                 button: true,
                 child: NotificationBellButton(
