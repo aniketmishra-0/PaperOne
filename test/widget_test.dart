@@ -106,14 +106,28 @@ void main() {
     expect(find.text('Showing 5 tests'), findsOneWidget);
     expect(find.text('Drill'), findsOneWidget);
 
-    // Open and close Pass Pro dialog cleanly (controller disposal check)
-    await tester.tap(find.text('Pass Pro ₹299'));
+    // Open and close PaperOne Pass sheet cleanly (controller disposal check)
+    await tester.tap(find.text('Pass Pro ₹199'));
     await tester.pumpAndSettle();
-    expect(find.text('PaperOne Pass Pro'), findsOneWidget);
+    expect(find.text('PaperOne Pass'), findsOneWidget);
+    expect(find.text('LEVEL 01 · FREE'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'SOFT50');
     await tester.pump();
-    expect(find.text('₹149 / year (50% OFF applied!)'), findsOneWidget);
-    await tester.tap(find.text('Activate Demo Pass →'));
+    expect(find.text('SOFT50 applied · 50% off!'), findsOneWidget);
+    final passScroll = find
+        .descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Get Pass Pro →'),
+      250,
+      scrollable: passScroll,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('LEVEL 02 · PASS PRO'), findsOneWidget);
+    await tester.tap(find.text('Get Pass Pro →'));
     await tester.pumpAndSettle();
     ScaffoldMessenger.of(
       tester.element(find.text('Pass Pro Active')),

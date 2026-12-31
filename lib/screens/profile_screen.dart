@@ -5,6 +5,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../theme/soft_theme.dart';
 import '../widgets/neumorphic.dart';
+import 'pass_screen.dart';
 import 'pw_sheets.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -21,9 +22,10 @@ class ProfileScreen extends StatelessWidget {
         : app.attempts.map((a) => a.percent).reduce((a, b) => a + b) /
               app.attempts.length;
 
+    final insets = MediaQuery.paddingOf(context);
     return ListView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(750),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
+      padding: EdgeInsets.fromLTRB(16, insets.top + 12, 16, insets.bottom + 114),
       children: [
         Row(
           children: [
@@ -181,8 +183,9 @@ class ProfileScreen extends StatelessWidget {
                   ),
                   if (app.hasPassPro)
                     SoftChip(
-                      label: '★ Pass Pro',
+                      label: app.hasPassMax ? '★ Pro Max' : '★ Pass Pro',
                       accent: true,
+                      onTap: () => showPaperOnePassSheet(context),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 11,
                         vertical: 5,
@@ -190,6 +193,75 @@ class ProfileScreen extends StatelessWidget {
                     ),
                 ],
               ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // PaperOne Pass Subscription Card (Web parity: Free / Pass Pro / Pro Max)
+        SoftTap(
+          borderRadius: 28,
+          elevation: 0.88,
+          padding: const EdgeInsets.all(18),
+          onTap: () => showPaperOnePassSheet(context),
+          child: Row(
+            children: [
+              SoftRecessed(
+                width: 48,
+                height: 48,
+                isCircle: true,
+                depth: 0.65,
+                child: Icon(
+                  Icons.workspace_premium_rounded,
+                  size: 24,
+                  color: app.hasPassPro ? p.warning : p.accent,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'PaperOne Pass',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            color: app.hasPassPro
+                                ? p.success.withValues(alpha: 0.16)
+                                : p.accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            app.passTierLabel.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                              color: app.hasPassPro ? p.success : p.accent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      app.hasPassMax
+                          ? 'OneAI Unlimited · All 7 exams unlocked'
+                          : app.hasPassPro
+                          ? 'Pro mocks unlocked · 50 OneAI/day'
+                          : 'Free · Pass Pro ₹199/mo · Pro Max ₹399/mo',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.textMuted),
             ],
           ),
         ),
@@ -665,6 +737,43 @@ class ProfileScreen extends StatelessWidget {
                   color: p.accent,
                 ),
               ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        SoftSurface(
+          borderRadius: 24,
+          elevation: 0.55,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Column(
+            children: [
+              for (final item in const [
+                ('Terms of Service', 'https://punepcmc-vp.hf.space/terms', Icons.description_outlined),
+                ('Privacy Policy', 'https://punepcmc-vp.hf.space/privacy', Icons.privacy_tip_outlined),
+                ('Delete Account', 'https://punepcmc-vp.hf.space/delete-account', Icons.delete_outline_rounded),
+              ]) ...[
+                _PrefRow(
+                  icon: item.$3,
+                  title: item.$1,
+                  subtitle: item.$2.replaceFirst('https://', ''),
+                  trailing: Icon(Icons.open_in_new_rounded, size: 16, color: p.textMuted),
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(item.$1),
+                      content: SelectableText(item.$2),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (item.$1 != 'Delete Account')
+                  Divider(color: p.divider.withValues(alpha: 0.5), height: 1),
+              ],
             ],
           ),
         ),

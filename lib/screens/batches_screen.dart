@@ -53,7 +53,9 @@ class _BatchesScreenState extends State<BatchesScreen> {
     final mine = total.where((b) => app.isEnrolled(b.id)).length;
     final text = Theme.of(context).textTheme;
     final count = items.length;
+    final insets = MediaQuery.paddingOf(context);
     return RefreshIndicator(
+      edgeOffset: insets.top,
       onRefresh: () async {
         await app.syncFromServer();
       },
@@ -61,7 +63,7 @@ class _BatchesScreenState extends State<BatchesScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       scrollCacheExtent: const ScrollCacheExtent.pixels(750),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 118),
+      padding: EdgeInsets.fromLTRB(18, insets.top + 14, 18, insets.bottom + 118),
       children: [
         CatalogHeader(
           app.layout.text('tabs','batches',AppStrings.of(hi).batchesTitle),

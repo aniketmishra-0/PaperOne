@@ -126,10 +126,11 @@ class _PracticeScreenState extends State<PracticeScreen> {
     final safeIdx = cards.isEmpty ? 0 : _cardIndex.clamp(0, cards.length - 1);
     final card = cards[safeIdx];
 
+    final insets = MediaQuery.paddingOf(context);
     return ListView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(750),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
+      padding: EdgeInsets.fromLTRB(16, insets.top + 12, 16, insets.bottom + 114),
       children: [
         Row(
           children: [

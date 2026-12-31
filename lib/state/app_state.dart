@@ -92,6 +92,13 @@ class AppState extends ChangeNotifier {
         }
         if (m['isHindi'] is bool) _isHindi = m['isHindi'] as bool;
         if (m['hasPassPro'] is bool) _hasPassPro = m['hasPassPro'] as bool;
+        if (m['passTier'] is String) {
+          final t = m['passTier'] as String;
+          _passTier = (t == 'pro' || t == 'max') ? t : 'free';
+          if (_passTier != 'free') _hasPassPro = true;
+        } else if (_hasPassPro) {
+          _passTier = 'pro';
+        }
         if (m['streakFreezes'] is int) {
           _streakFreezes = m['streakFreezes'] as int;
         }
@@ -438,6 +445,7 @@ class AppState extends ChangeNotifier {
       'showFloatingAi': _showFloatingAi,
       'isHindi': _isHindi,
       'hasPassPro': _hasPassPro,
+      'passTier': _passTier,
       'streakFreezes': _streakFreezes,
       'dailyGoalMinutes': _dailyGoalMinutes,
       'serverUrl': _api.baseUrl,
@@ -1069,8 +1077,9 @@ class AppState extends ChangeNotifier {
             .map((p) => (p['price'] as num?)?.round() ?? 0)
             .fold<int>(price, (a, b) => b > a ? b : a)
         : price;
+    final fallback = MockData.batches.where((b) => b.id == id).firstOrNull;
     final rawLectures = raw['lectures'] is List ? raw['lectures'] as List : const [];
-    final lectures = <Lecture>[
+    final parsedLectures = <Lecture>[
       for (var i = 0; i < rawLectures.length; i++)
         if (rawLectures[i] is Map && (rawLectures[i]['title']?.toString().trim().isNotEmpty ?? false))
           Lecture(
@@ -1085,6 +1094,12 @@ class AppState extends ChangeNotifier {
             summary: '',
           ),
     ];
+    final lectures = parsedLectures.isNotEmpty
+        ? parsedLectures
+        : (fallback?.lectures ?? const <Lecture>[]);
+    final resolvedDppCount = hw.isNotEmpty
+        ? hw.length
+        : (fallback?.dppCount ?? 0);
     return BatchCourse(
       id: id,
       title: title,
@@ -1100,7 +1115,7 @@ class AppState extends ChangeNotifier {
       isFree: price == 0,
       rating: 4.8,
       studentsLabel: raw['batchMode']?.toString() ?? 'ONLINE',
-      dppCount: hw.length,
+      dppCount: resolvedDppCount,
       testCount: attachedTestIds.length,
       language: raw['language']?.toString() ?? 'Bilingual',
       startDate: raw['startDate']?.toString() ?? '',
@@ -1733,6 +1748,15 @@ class AppState extends ChangeNotifier {
   bool _hasPassPro = false;
   bool get hasPassPro => _hasPassPro;
 
+  String _passTier = 'free'; // 'free' | 'pro' | 'max'
+  String get passTier => _passTier;
+  bool get hasPassMax => _passTier == 'max';
+  String get passTierLabel => switch (_passTier) {
+    'max' => 'Pro Max',
+    'pro' => 'Pass Pro',
+    _ => 'Free',
+  };
+
   int _streakFreezes = 2;
   int get streakFreezes => _streakFreezes;
 
@@ -1850,9 +1874,22 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void activatePassPro() {
+  void activatePassPro({String tier = 'pro'}) {
     triggerHaptic('medium');
+    _passTier = tier == 'max' ? 'max' : 'pro';
     _hasPassPro = true;
+    notifyListeners();
+  }
+
+  void setPassTier(String tier) {
+    triggerHaptic('select');
+    if (tier == 'free') {
+      _passTier = 'free';
+      _hasPassPro = false;
+    } else {
+      _passTier = tier == 'max' ? 'max' : 'pro';
+      _hasPassPro = true;
+    }
     notifyListeners();
   }
 

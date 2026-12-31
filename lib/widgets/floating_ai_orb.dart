@@ -29,13 +29,13 @@ class OneAiShortcut extends StatelessWidget {
       label: 'OneAI',
       child: SoftTap(
         key: const ValueKey('oneai-shortcut'),
-        width: 56,
-        height: 56,
+        width: 58,
+        height: 58,
         isCircle: true,
         elevation: .84,
         padding: const EdgeInsets.all(4),
         onTap: () => showAiTutorSheet(context),
-        child: const OneAiMark(size: 48),
+        child: const OneAiMark(size: 50),
       ),
     );
   }
@@ -320,6 +320,13 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
         hi
             ? '$exam के लिए 7 दिन का रिविज़न प्लान बनाएँ।'
             : 'Create a 7-day revision plan for $exam with practice questions and time for review.',
+      ),
+      (
+        Icons.workspace_premium_outlined,
+        hi ? 'सही बैच और पास चुनें' : 'Pick a batch & Pass plan',
+        hi
+            ? '$exam की तैयारी के लिए मेरे लिए सही बैच और PaperOne Pass (Free / Pass Pro / Pro Max) की तुलना करें।'
+            : 'Compare PaperOne Free, Pass Pro, and Pro Max and recommend the best batch for my $exam prep.',
       ),
     ];
     return LayoutBuilder(

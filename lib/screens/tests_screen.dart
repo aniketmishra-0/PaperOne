@@ -8,6 +8,7 @@ import '../theme/soft_theme.dart';
 import '../widgets/neumorphic.dart';
 import '../widgets/study_catalog.dart';
 import 'mock_test_screen.dart';
+import 'pass_screen.dart';
 import 'test_briefing_screen.dart';
 
 /// Opens the offline question-bank Custom Test builder dialog.
@@ -426,7 +427,9 @@ class _TestsScreenState extends State<TestsScreen> {
         ),
       ),
     );
+    final insets = MediaQuery.paddingOf(context);
     return RefreshIndicator(
+      edgeOffset: insets.top,
       onRefresh: () async {
         await app.syncFromServer();
       },
@@ -434,7 +437,7 @@ class _TestsScreenState extends State<TestsScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       scrollCacheExtent: const ScrollCacheExtent.pixels(750),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 118),
+      padding: EdgeInsets.fromLTRB(18, insets.top + 14, 18, insets.bottom + 118),
       children: [
         CatalogHeader(
           app.layout.text('tabs','tests',AppStrings.of(hi).testsTitle),
@@ -546,9 +549,11 @@ class _TestsScreenState extends State<TestsScreen> {
             ),
             const SizedBox(width: 12),
             tool(
-              app.hasPassPro ? 'Pass Pro Active' : 'Pass Pro ₹299',
+              app.hasPassMax
+                  ? 'Pro Max Active'
+                  : (app.hasPassPro ? 'Pass Pro Active' : 'Pass Pro ₹199'),
               Icons.workspace_premium_outlined,
-              () => _openPassProSheet(context),
+              () => showPaperOnePassSheet(context),
             ),
           ],
         ),
@@ -956,115 +961,7 @@ class ExamPaperCard extends StatelessWidget {
   }
 }
 
-void _openPassProSheet(BuildContext context) {
-  final p = SoftPalette.of(context);
-  final app = AppStateScope.of(context);
-  showDialog<void>(
-    context: context,
-    barrierColor: Colors.black.withValues(alpha: p.isDark ? 0.56 : 0.30),
-    builder: (_) => _PassProDialog(palette: p, app: app),
-  );
-}
-
-class _PassProDialog extends StatefulWidget {
-  const _PassProDialog({required this.palette, required this.app});
-  final SoftPalette palette;
-  final AppState app;
-
-  @override
-  State<_PassProDialog> createState() => _PassProDialogState();
-}
-
-class _PassProDialogState extends State<_PassProDialog> {
-  final _couponCtrl = TextEditingController();
-  bool _discount = false;
-
-  @override
-  void dispose() {
-    _couponCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    final app = widget.app;
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: SoftGlass(
-          borderRadius: 30,
-          blurSigma: 28,
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.workspace_premium_rounded, size: 38, color: p.warning),
-              const SizedBox(height: 8),
-              Text('PaperOne Pass Pro', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 4),
-              Text(
-                'Unlock 500+ All-India Mocks, PYQs, Mistake Notebook & OneAI.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 14),
-              SoftPillInput(
-                label: 'Coupon Code (Try: SOFT50)',
-                icon: Icons.confirmation_number_outlined,
-                controller: _couponCtrl,
-                onChanged: (v) => setState(() => _discount = v.trim().toUpperCase() == 'SOFT50'),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                _discount ? '₹149 / year (50% OFF applied!)' : '₹299 / year',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: _discount ? p.success : p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              GestureDetector(
-                onTap: () {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final alreadyActive = app.hasPassPro;
-                  if (!alreadyActive) {
-                    app.activatePassPro();
-                  }
-                  Navigator.pop(context);
-                  if (!alreadyActive) {
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text('PaperOne Pass Pro activated (demo)!'),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  decoration: BoxDecoration(
-                    color: app.hasPassPro ? p.success : p.accent,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Center(
-                    child: Text(
-                      app.hasPassPro ? 'Active ✓' : 'Activate Demo Pass →',
-                      style: TextStyle(color: p.onAccent, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+void _openPassProSheet(BuildContext context) => showPaperOnePassSheet(context);
 
 class _AiMockGeneratorDialog extends StatefulWidget {
   const _AiMockGeneratorDialog({required this.palette, required this.app});

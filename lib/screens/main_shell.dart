@@ -68,6 +68,7 @@ class MainShell extends StatelessWidget {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final desktop = constraints.maxWidth >= 980;
+          final insets = MediaQuery.paddingOf(context);
           return Row(
             children: [
               if (desktop)
@@ -82,7 +83,8 @@ class MainShell extends StatelessWidget {
                 child: Stack(
                   children: [
                     SafeArea(
-                      bottom: !desktop,
+                      top: false,
+                      bottom: false,
                       child: Center(
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
@@ -97,6 +99,52 @@ class MainShell extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (!desktop && insets.top > 0)
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: insets.top + 24,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const [0.0, 0.58, 1.0],
+                                colors: [
+                                  p.background,
+                                  p.background.withValues(alpha: 0.88),
+                                  p.background.withValues(alpha: 0.0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (!desktop)
+                      Positioned(
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        height: insets.bottom + 98,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const [0.0, 0.42, 1.0],
+                                colors: [
+                                  p.background.withValues(alpha: 0.0),
+                                  p.background.withValues(alpha: 0.82),
+                                  p.background.withValues(alpha: 0.96),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (!desktop)
                       Positioned(
                         bottom: 0,
@@ -104,106 +152,129 @@ class MainShell extends StatelessWidget {
                         right: 0,
                         child: SafeArea(
                           top: false,
-                          minimum: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                          minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                           child: Center(
                             heightFactor: 1.0,
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 548),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: SoftGlass(
-                                      height: 64,
-                                      borderRadius: 32,
-                                      crystal: true,
-                                      forceBlur: true,
-                                      blurSigma: 14,
-                                      elevation: 0.9,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                        vertical: 6,
-                                      ),
-                                      child: Row(
-                                        children: List.generate(
-                                          _navItems.length,
-                                          (position) {
-                                            final i = order[position];
-                                            final active = i == app.tabIndex;
-                                            final item = _navItems[i];
-                                            final content = Column(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Icon(
-                                                  item.icon,
-                                                  size: 20,
-                                                  color: active
-                                                      ? p.accent
-                                                      : p.textPrimary
-                                                            .withValues(
-                                                              alpha: 0.65,
+                              child: MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: 1.12,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: SoftGlass(
+                                        height: 68,
+                                        borderRadius: 34,
+                                        crystal: true,
+                                        forceBlur: true,
+                                        blurSigma: 16,
+                                        elevation: 0.88,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 5,
+                                        ),
+                                        child: Row(
+                                          children: List.generate(
+                                            _navItems.length,
+                                            (position) {
+                                              final i = order[position];
+                                              final active = i == app.tabIndex;
+                                              final item = _navItems[i];
+                                              final content = Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    item.icon,
+                                                    size: 20.5,
+                                                    color: active
+                                                        ? p.accent
+                                                        : p.textPrimary
+                                                              .withValues(
+                                                                alpha: 0.66,
+                                                              ),
+                                                  ),
+                                                  const SizedBox(height: 2.5),
+                                                  FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      navLabels[i],
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        height: 1.1,
+                                                        fontWeight: active
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w600,
+                                                        color: active
+                                                            ? p.accent
+                                                            : p.textPrimary
+                                                                  .withValues(
+                                                                    alpha: 0.66,
+                                                                  ),
+                                                        letterSpacing: -0.1,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                              return Expanded(
+                                                child: Semantics(
+                                                  selected: active,
+                                                  button: true,
+                                                  child: GestureDetector(
+                                                    behavior:
+                                                        HitTestBehavior.opaque,
+                                                    onTap: () => app.setTab(i),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 2,
+                                                          ),
+                                                      child: active
+                                                          ? SoftRecessed(
+                                                              borderRadius: 27,
+                                                              depth: 0.50,
+                                                              color: p.recessed,
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        2,
+                                                                    vertical: 4,
+                                                                  ),
+                                                              child: Center(
+                                                                child: content,
+                                                              ),
+                                                            )
+                                                          : Padding(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        2,
+                                                                    vertical: 4,
+                                                                  ),
+                                                              child: Center(
+                                                                child: content,
+                                                              ),
                                                             ),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(
-                                                    navLabels[i],
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 10.5,
-                                                      fontWeight: active
-                                                          ? FontWeight.w800
-                                                          : FontWeight.w600,
-                                                      color: active
-                                                          ? p.accent
-                                                          : p.textPrimary
-                                                                .withValues(
-                                                                  alpha: 0.65,
-                                                                ),
-                                                      letterSpacing: -0.1,
                                                     ),
                                                   ),
                                                 ),
-                                              ],
-                                            );
-                                            return Expanded(
-                                              child: Semantics(
-                                                selected: active,
-                                                button: true,
-                                                child: GestureDetector(
-                                                  behavior:
-                                                      HitTestBehavior.opaque,
-                                                  onTap: () => app.setTab(i),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 2,
-                                                        ),
-                                                    child: active
-                                                        ? SoftRecessed(
-                                                            borderRadius: 24,
-                                                            depth: 0.52,
-                                                            color: p.recessed,
-                                                            child: content,
-                                                          )
-                                                        : content,
-                                                  ),
-                                                ),
-                                              ),
-                                            );
-                                          },
+                                              );
+                                            },
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  if (app.showFloatingAi) ...[
-                                    const SizedBox(width: 10),
-                                    const OneAiShortcut(),
+                                    if (app.showFloatingAi) ...[
+                                      const SizedBox(width: 10),
+                                      const OneAiShortcut(),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),

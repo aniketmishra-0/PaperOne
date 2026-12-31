@@ -1,6 +1,7 @@
 import 'paperone_mark.dart';
 import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
+import '../screens/pass_screen.dart';
 import '../screens/pw_sheets.dart';
 import '../screens/tests_screen.dart';
 import '../state/app_state.dart';
@@ -326,7 +327,7 @@ class PaperOneDrawer extends StatelessWidget {
                                               borderRadius: BorderRadius.circular(99),
                                             ),
                                             child: Text(
-                                              'PRO',
+                                              app.hasPassMax ? 'MAX' : 'PRO',
                                               style: TextStyle(
                                                 fontSize: 9,
                                                 fontWeight: FontWeight.w900,
@@ -521,6 +522,15 @@ class PaperOneDrawer extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       child: Column(
                         children: [
+                          _DrawerActionRow(
+                            icon: Icons.workspace_premium_outlined,
+                            label: 'PaperOne Pass',
+                            subtitle: 'Free · Pass Pro · Pro Max',
+                            trailingText: app.passTierLabel,
+                            accentTrailing: app.hasPassPro,
+                            onTap: () => closeAndRun(showPaperOnePassSheet),
+                          ),
+                          _hairline(p),
                           _DrawerActionRow(
                             icon: Icons.auto_awesome_rounded,
                             label: 'OneAI (Live)',

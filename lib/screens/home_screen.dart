@@ -11,6 +11,7 @@ import '../theme/soft_theme.dart';
 import '../widgets/neumorphic.dart';
 import 'batch_detail_screen.dart';
 import 'mock_test_screen.dart';
+import 'pass_screen.dart';
 import 'pw_sheets.dart';
 import 'test_briefing_screen.dart';
 
@@ -224,7 +225,9 @@ class HomeScreen extends StatelessWidget {
             ),
         ],
     };
+    final insets = MediaQuery.paddingOf(context);
     return RefreshIndicator(
+      edgeOffset: insets.top,
       onRefresh: () async {
         await app.syncFromServer();
       },
@@ -232,7 +235,7 @@ class HomeScreen extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         key: ValueKey('home-${app.selectedExamId}'),
         scrollCacheExtent: const ScrollCacheExtent.pixels(500),
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 114),
+        padding: EdgeInsets.fromLTRB(18, insets.top + 14, 18, insets.bottom + 114),
         children: [
           Row(
             children: [
@@ -418,6 +421,54 @@ class HomeScreen extends StatelessWidget {
             ],
           ],
           ...layoutCards(context, app, 'home', 'end'),
+          const SizedBox(height: 18),
+          SoftTap(
+            borderRadius: 24,
+            elevation: 0.65,
+            padding: const EdgeInsets.all(16),
+            onTap: () => showPaperOnePassSheet(context),
+            child: Row(
+              children: [
+                SoftRecessed(
+                  width: 44,
+                  height: 44,
+                  isCircle: true,
+                  depth: 0.55,
+                  child: Icon(
+                    Icons.workspace_premium_rounded,
+                    size: 21,
+                    color: app.hasPassPro ? p.warning : p.accent,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        app.hasPassPro
+                            ? 'PaperOne ${app.passTierLabel}'
+                            : (hi ? 'PaperOne Pass देखें' : 'Explore PaperOne Pass'),
+                        style: text.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        app.hasPassMax
+                            ? (hi ? 'OneAI अनलिमिटेड सक्रिय' : 'OneAI Unlimited active')
+                            : app.hasPassPro
+                            ? (hi ? 'Pro मॉक टेस्ट और 50 OneAI/दिन' : 'Pro mocks & 50 OneAI/day')
+                            : (hi
+                                ? 'Free ₹0 · Pass Pro ₹199/माह · Pro Max ₹399/माह'
+                                : 'Free ₹0 · Pass Pro ₹199/mo · Pro Max ₹399/mo'),
+                        style: text.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.arrow_forward_rounded, size: 18, color: p.accent),
+              ],
+            ),
+          ),
         ],
       ),
     );
