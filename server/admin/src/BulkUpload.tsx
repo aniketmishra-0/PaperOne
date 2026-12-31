@@ -428,7 +428,7 @@ export function BulkUpload({ targetTestId = '' }: { targetTestId?: string }) {
     const label = prepared.original ? `Update "${prepared.original.title}"?` : `Publish "${prepared.draft.meta.title}"?`
     const ok = await confirm(
       label,
-      `${prepared.draft.drafts.length} questions will be verified, images uploaded to storage (Google Drive / server), and saved live.`,
+      `${prepared.draft.drafts.length} questions will be verified, images and source Excel/ZIP archived directly to Google Drive, and test saved live.`,
       prepared.original ? 'Upload & update' : 'Upload & publish',
     )
     if (!ok) return
@@ -453,8 +453,26 @@ export function BulkUpload({ targetTestId = '' }: { targetTestId?: string }) {
         stage: 'Saving test to database…',
       })
       const { test } = await publish({ ...prepared.draft, drafts: approvedList }, api, prepared.original)
+      const archiveFiles = [sheetFile, zipFile].filter((f): f is File => Boolean(f))
+      let archivedCount = 0
+      for (const file of archiveFiles) {
+        setPublishProgress({
+          done: approvedList.length,
+          total: approvedList.length,
+          stage: `Archiving ${file.name} to Google Drive…`,
+        })
+        await api(
+          'admin/imports/archive?' + new URLSearchParams({ testId: test.id, filename: file.name }),
+          'POST',
+          file,
+        )
+        archivedCount++
+      }
       patch({ tests: [test, ...tests.filter((t) => t.id !== test.id)] })
-      notify(prepared.original ? `Updated ${test.title}` : `Published ${test.title}`)
+      notify(
+        `${prepared.original ? 'Updated' : 'Published'} ${test.title}` +
+          (archivedCount ? ` · ${archivedCount} source file${archivedCount > 1 ? 's' : ''} saved to Drive` : ''),
+      )
       clearAllFiles()
       go('library', 0, test.title)
     } catch (e) {
@@ -729,7 +747,7 @@ export function BulkUpload({ targetTestId = '' }: { targetTestId?: string }) {
               <div>
                 <h2>3. Upload Excel sheet &amp; Images ZIP</h2>
                 <p className="text-xs mt-0.5">
-                  Parsed safely in your browser first. Images only upload to storage when you approve &amp; publish.
+                  Parsed in your browser first. On publish, images and original Excel/ZIP go directly to Google Drive.
                 </p>
               </div>
               {parsing && (

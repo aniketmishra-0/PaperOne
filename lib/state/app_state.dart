@@ -622,7 +622,7 @@ class AppState extends ChangeNotifier {
   )..addListener(_updatePaidBatches);
   String _verifiedBatches = '';
   void _updatePaidBatches() {
-    final current = MockData.batches
+    final current = catalogBatches
         .where((b) => !b.isFree && pdfs.allowed(b.id))
         .map((b) => b.id)
         .join(',');
@@ -1180,7 +1180,6 @@ class AppState extends ChangeNotifier {
             .map((p) => (p['price'] as num?)?.round() ?? 0)
             .fold<int>(price, (a, b) => b > a ? b : a)
         : price;
-    final fallback = MockData.batches.where((b) => b.id == id).firstOrNull;
     final rawLectures = raw['lectures'] is List ? raw['lectures'] as List : const [];
     final parsedLectures = <Lecture>[
       for (var i = 0; i < rawLectures.length; i++)
@@ -1197,12 +1196,8 @@ class AppState extends ChangeNotifier {
             summary: '',
           ),
     ];
-    final lectures = parsedLectures.isNotEmpty
-        ? parsedLectures
-        : (fallback?.lectures ?? const <Lecture>[]);
-    final resolvedDppCount = hw.isNotEmpty
-        ? hw.length
-        : (fallback?.dppCount ?? 0);
+    final lectures = parsedLectures;
+    final resolvedDppCount = hw.length;
     return BatchCourse(
       id: id,
       title: title,
@@ -1975,7 +1970,7 @@ class AppState extends ChangeNotifier {
 
   final Set<String> _enrolledBatchIds = {'revision-free'};
   Set<String> get enrolledBatchIds => {
-    for (final b in MockData.batches)
+    for (final b in catalogBatches)
       if (isEnrolled(b.id)) b.id,
   };
 
@@ -2097,7 +2092,7 @@ class AppState extends ChangeNotifier {
 
   int get totalLecturesCount {
     final ids = <String>{};
-    for (final b in MockData.batches) {
+    for (final b in catalogBatches) {
       for (final l in b.lectures) {
         ids.add(l.id);
       }
@@ -2109,9 +2104,10 @@ class AppState extends ChangeNotifier {
 
   int get totalChaptersCount {
     final chapters = <String>{};
-    for (final b in MockData.batches) {
+    for (final b in catalogBatches) {
       for (final l in b.lectures) {
-        chapters.add(l.chapter);
+        final ch = l.chapter.trim();
+        if (ch.isNotEmpty) chapters.add(ch);
       }
     }
     return chapters.length;
@@ -2119,10 +2115,11 @@ class AppState extends ChangeNotifier {
 
   int get completedChaptersCount {
     final chapters = <String>{};
-    for (final b in MockData.batches) {
+    for (final b in catalogBatches) {
       for (final l in b.lectures) {
-        if (_completedLectureIds.contains(l.id)) {
-          chapters.add(l.chapter);
+        final ch = l.chapter.trim();
+        if (ch.isNotEmpty && _completedLectureIds.contains(l.id)) {
+          chapters.add(ch);
         }
       }
     }
@@ -2132,7 +2129,7 @@ class AppState extends ChangeNotifier {
   int get totalWatchMinutes {
     var total = 0;
     final seen = <String>{};
-    for (final b in MockData.batches) {
+    for (final b in catalogBatches) {
       for (final l in b.lectures) {
         if (!_completedLectureIds.contains(l.id) || !seen.add(l.id)) continue;
         final raw = l.duration.toLowerCase();

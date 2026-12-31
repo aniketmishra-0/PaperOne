@@ -241,3 +241,60 @@ test('ZIP import rejects traversal entries safely and parses Milestone headers w
   const { rows } = await importFiles([new File([csv], 'test.csv')])
   expect(rows[0]).toMatchObject({ q: 'Find $\\sqrt{16}$', opts: ['2', '4', '6', '8'], ans: 1, marks: 4, negativeMarks: 1 })
 })
+
+test('Archive endpoint validates admin/type and Smart Import keeps scan pointers instead of base64 in DB', async () => {
+  const app = (await import('./src/index')).default
+  const { db } = await import('./src/db')
+  const adminPin = process.env.ADMIN_PIN?.trim() || '2027'
+  const bytes = new Uint8Array([80, 75, 3, 4, 10, 0, 0, 0])
+  expect(
+    (
+      await app.fetch(
+        new Request('http://localhost/api/admin/imports/archive?testId=demo&filename=paper.zip', {
+          method: 'POST',
+          body: bytes,
+        }),
+      )
+    ).status,
+  ).toBe(401)
+  expect(
+    (
+      await app.fetch(
+        new Request('http://localhost/api/admin/imports/archive?testId=demo&filename=bad.exe', {
+          method: 'POST',
+          headers: { 'x-admin-pin': adminPin },
+          body: bytes,
+        }),
+      )
+    ).status,
+  ).toBe(400)
+  const ok = await app.fetch(
+    new Request('http://localhost/api/admin/imports/archive?testId=demo-1&filename=source%20sheet.xlsx', {
+      method: 'POST',
+      headers: { 'x-admin-pin': adminPin },
+      body: bytes,
+    }),
+  )
+  expect(ok.status).toBe(201)
+  const archived = (await ok.json()) as any
+  expect(archived).toMatchObject({ ok: true, driveOnly: true, bytes: bytes.length })
+  expect(String(archived.key)).toMatch(/^imports\/demo-1\/\d+-source_sheet\.xlsx$/)
+
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const job = await createImportJob({
+    title: 'Pointer Check',
+    mode: 'local_mac',
+    mathOcr: true,
+    language: 'auto',
+    items: [{ questionScan: tinyPng, optionCount: 4 }],
+  })
+  const rawRow = (await db
+    .query('SELECT question_scan FROM import_job_items WHERE job_id = ?')
+    .get(job!.id)) as { question_scan: string }
+  expect(rawRow.question_scan.startsWith('drive:import-scans/')).toBe(true)
+  expect(rawRow.question_scan).not.toContain('data:image/')
+  const claimed = await claimLocalWorkerItem('mac-pointer-test')
+  expect(claimed?.questionScan).toBe(tinyPng)
+  await controlImportJob(job!.id, 'cancel')
+})

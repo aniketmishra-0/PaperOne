@@ -169,7 +169,14 @@ export function client(cred: AdminCredential): Api {
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(binary || path === 'admin/scan-text' ? 120000 : 30000),
-      headers: { ...authHeader, 'Content-Type': binary ? 'application/pdf' : 'application/json' },
+      headers: {
+        ...authHeader,
+        'Content-Type': binary
+          ? path.startsWith('admin/imports/archive')
+            ? payload.type || 'application/octet-stream'
+            : 'application/pdf'
+          : 'application/json',
+      },
       body: binary ? payload : JSON.stringify(payload),
     })
     const data = await res.json().catch(() => null)

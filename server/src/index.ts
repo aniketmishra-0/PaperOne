@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit';
 import { readScans } from './scanText';
 import { approveQuestion, reviewProblem } from './questionReview';
 import {
@@ -212,6 +213,41 @@ app.post('/api/admin/import/retry-region', async c => {
     return c.json({error:'Region OCR failed.'},503);
   }
 });
+
+// Archive raw Excel/CSV/ZIP source packages directly to Google Drive (never server disk on cloud).
+const ARCHIVE_LIMIT = 50 * 1024 * 1024;
+const ARCHIVE_MIME: Record<string, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xls: 'application/vnd.ms-excel',
+  csv: 'text/csv; charset=utf-8',
+  tsv: 'text/tab-separated-values; charset=utf-8',
+  zip: 'application/zip',
+};
+app.post(
+  '/api/admin/imports/archive',
+  bodyLimit({ maxSize: ARCHIVE_LIMIT, onError: (c) => c.json({ error: 'Archive exceeds 50 MB limit.' }, 413) }),
+  async (c) => {
+    if (!isAuthorizedAdmin(c)) return c.json({ error: 'Admin access required.' }, 401);
+    const rawTestId = (c.req.query('testId') || 'general').trim().toLowerCase();
+    const testId = rawTestId.replace(/[^a-z0-9_-]/g, '').slice(0, 64) || 'general';
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(testId)) {
+      return c.json({ error: 'Invalid test ID.' }, 400);
+    }
+    const rawName = basename((c.req.query('filename') || '').trim());
+    const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
+    const ext = safeName.split('.').pop()?.toLowerCase() || '';
+    if (!safeName || !ARCHIVE_MIME[ext]) {
+      return c.json({ error: 'Only .xlsx, .xls, .csv, .tsv, or .zip archives are supported.' }, 400);
+    }
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (!bytes.length || bytes.length > ARCHIVE_LIMIT) {
+      return c.json({ error: 'Archive is empty or exceeds 50 MB.' }, 400);
+    }
+    const key = `imports/${testId}/${Date.now()}-${safeName}`;
+    await storeFile(key, ARCHIVE_MIME[ext], bytes, ['Imports', testId]);
+    return c.json({ ok: true, key, filename: safeName, bytes: bytes.length, driveOnly: true }, 201);
+  },
+);
 
 app.post('/api/admin/import/jobs', async c => {
   if (!isAuthorizedAdmin(c)) return c.json({error:'Admin access required.'},401);

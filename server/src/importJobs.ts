@@ -6,7 +6,42 @@
  */
 import { createHash } from 'node:crypto'
 import { db } from './db'
+import { readFile, storeFile } from './storage'
 import { analyzeQuestionScans, hashScanKey, smartWorkerHealth, type SmartQuestionResult } from './smartPipeline'
+
+const DRIVE_SCAN_PREFIX = 'drive:'
+const SCAN_EXT_TO_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+}
+
+async function saveScanToDrive(jobId: string, name: string, dataUrl: string): Promise<string | null> {
+  if (!dataUrl) return null
+  if (dataUrl.startsWith(DRIVE_SCAN_PREFIX)) return dataUrl
+  const m = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/)
+  if (!m) return null
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1]
+  const bytes = Buffer.from(m[2], 'base64')
+  const key = `import-scans/${jobId}/${name}.${ext}`
+  await storeFile(key, SCAN_EXT_TO_MIME[ext] || 'image/png', bytes, ['Import Scans', jobId])
+  return DRIVE_SCAN_PREFIX + key
+}
+
+async function loadScanFromDrive(stored: unknown): Promise<string> {
+  if (!stored) return ''
+  const raw = String(stored)
+  if (!raw.startsWith(DRIVE_SCAN_PREFIX)) return raw
+  const key = raw.slice(DRIVE_SCAN_PREFIX.length)
+  const ext = key.split('.').pop()?.toLowerCase() || 'png'
+  const mime = SCAN_EXT_TO_MIME[ext] || 'image/png'
+  const body = await readFile(key)
+  if (!body) return ''
+  const bytes = new Uint8Array(await new Response(body).arrayBuffer())
+  return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+}
 
 // Backward-compatible schema additions (existing tables untouched).
 await db.exec(`
@@ -144,6 +179,45 @@ export async function createImportJob(input: {
   const seenHashes = new Map<string, string>()
   let dupCount = 0
 
+  // Upload scans straight to Google Drive before opening DB transaction (no base64 blobs in DB).
+  const preparedItems: Array<{
+    index: number
+    sourceOrder: string
+    imgHash: string | null
+    qRef: string | null
+    sRef: string | null
+    optionCount: number
+    dupOf: string | null
+  }> = []
+  for (let i = 0; i < input.items.length; i++) {
+    const it = input.items[i]
+    const qScan = it.questionScan || ''
+    const sScan = it.solutionScan || ''
+    const imgHash = qScan || sScan ? hashScanKey([qScan, sScan]) : null
+    let dupOf: string | null = null
+    if (imgHash) {
+      if (seenHashes.has(imgHash)) {
+        dupOf = seenHashes.get(imgHash)!
+        dupCount++
+      } else {
+        seenHashes.set(imgHash, String(it.sourceOrder ?? i + 1))
+      }
+    }
+    const [qRef, sRef] = await Promise.all([
+      saveScanToDrive(jobId, `q${i}`, qScan),
+      saveScanToDrive(jobId, `s${i}`, sScan),
+    ])
+    preparedItems.push({
+      index: i,
+      sourceOrder: String(it.sourceOrder ?? i + 1),
+      imgHash,
+      qRef,
+      sRef,
+      optionCount: Math.max(2, Math.min(6, Number(it.optionCount) || 4)),
+      dupOf,
+    })
+  }
+
   await db.transaction(async (tx) => {
     await tx
       .query(
@@ -161,35 +235,22 @@ export async function createImportJob(input: {
         ts,
         ts,
       )
-    for (let i = 0; i < input.items.length; i++) {
-      const it = input.items[i]
-      const qScan = it.questionScan || ''
-      const sScan = it.solutionScan || ''
-      const imgHash = qScan || sScan ? hashScanKey([qScan, sScan]) : null
-      let dupOf: string | null = null
-      if (imgHash) {
-        if (seenHashes.has(imgHash)) {
-          dupOf = seenHashes.get(imgHash)!
-          dupCount++
-        } else {
-          seenHashes.set(imgHash, String(it.sourceOrder ?? i + 1))
-        }
-      }
+    for (const p of preparedItems) {
       await tx
         .query(
           'INSERT INTO import_job_items (id, job_id, item_index, source_order, image_hash, question_scan, solution_scan, option_count, status, duplicate_of, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
-          `${jobId}-${i}`,
+          `${jobId}-${p.index}`,
           jobId,
-          i,
-          String(it.sourceOrder ?? i + 1),
-          imgHash,
-          qScan || null,
-          sScan || null,
-          Math.max(2, Math.min(6, Number(it.optionCount) || 4)),
+          p.index,
+          p.sourceOrder,
+          p.imgHash,
+          p.qRef,
+          p.sRef,
+          p.optionCount,
           'queued',
-          dupOf,
+          p.dupOf,
           ts,
         )
     }
@@ -381,8 +442,10 @@ export function kickServerQueue() {
         if (!claimed.changes) continue
         await db.query("UPDATE import_jobs SET status = 'processing', updated_at = ? WHERE id = ? AND status = 'queued'").run(nowIso(), jobId)
 
-        const qScan = next.question_scan ? String(next.question_scan) : ''
-        const sScan = next.solution_scan ? String(next.solution_scan) : ''
+        const [qScan, sScan] = await Promise.all([
+          loadScanFromDrive(next.question_scan),
+          loadScanFromDrive(next.solution_scan),
+        ])
         const optCount = Number(next.option_count) || 4
         const mathOcr = Boolean(next.math_ocr)
         const language = String(next.language || 'auto')
@@ -499,13 +562,17 @@ export async function claimLocalWorkerItem(workerId: string) {
     .run(workerId.slice(0, 80), ts, String(next.id))
   if (!claimed.changes) return null
   await db.query("UPDATE import_jobs SET status = 'processing', updated_at = ? WHERE id = ?").run(ts, String(next.job_id))
+  const [questionScan, solutionScan] = await Promise.all([
+    loadScanFromDrive(next.question_scan),
+    loadScanFromDrive(next.solution_scan),
+  ])
   return {
     itemId: String(next.id),
     jobId: String(next.job_id),
     itemIndex: Number(next.item_index),
     sourceOrder: String(next.source_order),
-    questionScan: next.question_scan ? String(next.question_scan) : '',
-    solutionScan: next.solution_scan ? String(next.solution_scan) : '',
+    questionScan,
+    solutionScan,
     optionCount: Number(next.option_count) || 4,
     mathOcr: Boolean(next.math_ocr),
     language: String(next.language || 'auto'),
@@ -534,7 +601,11 @@ export async function completeLocalWorkerItem(
         nowIso(),
         itemId,
       )
-    const cacheKey = 'smart-v1:' + hashScanKey([item.question_scan || '', item.solution_scan || '', item.option_count, true, 'auto', 'local_mac'])
+    const [qScan, sScan] = await Promise.all([
+      loadScanFromDrive(item.question_scan),
+      loadScanFromDrive(item.solution_scan),
+    ])
+    const cacheKey = 'smart-v1:' + hashScanKey([qScan, sScan, item.option_count, true, 'auto', 'local_mac'])
     await setCachedOcr(cacheKey, payload.result.verificationMeta?.engines?.join('+') || 'local_mac', payload.result)
   } else {
     await db
