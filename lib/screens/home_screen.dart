@@ -1,6 +1,7 @@
 import '../models/student_layout.dart';
 import '../widgets/layout_cards.dart';
 import '../widgets/paperone_mark.dart';
+import '../widgets/personal_hero.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import '../data/mock_data.dart';
@@ -23,7 +24,6 @@ class HomeScreen extends StatelessWidget {
     final p = SoftPalette.of(context);
     final app = AppStateScope.of(context);
     final s = AppStrings.of(app.isHindi);
-    final firstName = app.userName.split(' ').first;
     final layout = app.layout;
     final batches = app.catalogBatches
         .where((b) => b.examId == app.selectedExamId)
@@ -239,57 +239,53 @@ class HomeScreen extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (MediaQuery.sizeOf(context).width >= 360 &&
-                  MediaQuery.sizeOf(context).width < 900 &&
-                  MediaQuery.textScalerOf(context).scale(16) <= 19) ...[
-                Semantics(
-                  label: 'PaperOne',
-                  image: true,
-                  child: const PaperOneMark(size: 38),
-                ),
-                const SizedBox(width: 10),
-              ],
+              Semantics(
+                label: 'PaperOne',
+                image: true,
+                child: const PaperOneMark(size: 36),
+              ),
+              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      layout.text('tabs', 'home', s.greeting(firstName)),
-                      style: text.headlineMedium,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Semantics(
-                      button: true,
-                      label: hi ? 'परीक्षा बदलें' : 'Change exam',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Scaffold.of(context).openEndDrawer(),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  '${app.selectedExam.shortName}  ·  ${app.examDaysLeft} ${hi ? "दिन बाकी" : "days left"}',
-                                  style: text.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Semantics(
+                    button: true,
+                    label: hi ? 'परीक्षा बदलें' : 'Change exam',
+                    child: SoftTap(
+                      borderRadius: 99,
+                      elevation: 0.45,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      onTap: () => Scaffold.of(context).openEndDrawer(),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${app.selectedExam.shortName} · ${app.examDaysLeft}d ${hi ? "बाकी" : "left"}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
                               ),
-                              Icon(
-                                Icons.expand_more_rounded,
-                                size: 17,
-                                color: p.textSecondary,
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.expand_more_rounded,
+                            size: 16,
+                            color: p.textSecondary,
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
+              const SizedBox(width: 10),
               Semantics(
                 label: 'Notifications',
                 button: true,
@@ -315,6 +311,12 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 16),
+          PersonalHeroCard(
+            customGreeting: layout.text('tabs', 'home', '').trim().isEmpty
+                ? null
+                : layout.text('tabs', 'home', ''),
           ),
           if (app.liveAnnouncementBanner != null) ...[
             const SizedBox(height: 14),

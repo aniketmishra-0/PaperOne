@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../services/student_session.dart';
 import '../models/student_layout.dart';
+import '../models/studio_vibe.dart';
 import '../services/batch_pdfs.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import '../services/live_notifications.dart';
@@ -230,6 +231,15 @@ class AppState extends ChangeNotifier {
         }
         if (m['lastServerVersion'] is num) {
           _lastServerVersion = (m['lastServerVersion'] as num).toInt();
+        }
+        if (m['studioVibeId'] is String) {
+          _studioVibeId = m['studioVibeId'] as String;
+        }
+        if (m['studioPatternId'] is String) {
+          _studioPatternId = m['studioPatternId'] as String;
+        }
+        if (m['studioMotto'] is String) {
+          _studioMotto = m['studioMotto'] as String;
         }
         if (m['downloads'] is List) {
           _downloads.addAll(
@@ -490,6 +500,9 @@ class AppState extends ChangeNotifier {
       'seenRemoteBatchIds': _seenRemoteBatchIds.take(100).toList(),
       'lastNotifiedAnnouncement': _lastNotifiedAnnouncement,
       'lastServerVersion': _lastServerVersion,
+      'studioVibeId': _studioVibeId,
+      'studioPatternId': _studioPatternId,
+      'studioMotto': _studioMotto,
       'planDate': _planDate,
       'planChecks': _planChecks.map(
         (exam, checks) => MapEntry(exam, checks.toList()),
@@ -1973,6 +1986,30 @@ class AppState extends ChangeNotifier {
 
   int _streakFreezes = 2;
   int get streakFreezes => _streakFreezes;
+
+  String _studioVibeId = 'auto';
+  String get studioVibeId => _studioVibeId;
+  String _studioPatternId = 'auto';
+  String get studioPatternId => _studioPatternId;
+  String _studioMotto = '';
+  String get studioMotto => _studioMotto;
+
+  StudioVibe get studioVibe => StudioVibe.resolve(
+    seed: '$_userName|$_userEmail|$_selectedExamId',
+    chosenId: _studioVibeId,
+  );
+  StudioPattern get studioPattern => StudioVibe.resolvePattern(
+    vibe: studioVibe,
+    chosenPattern: _studioPatternId,
+  );
+
+  void setStudioStyle({String? vibeId, String? patternId, String? motto}) {
+    triggerHaptic('select');
+    if (vibeId != null) _studioVibeId = vibeId;
+    if (patternId != null) _studioPatternId = patternId;
+    if (motto != null) _studioMotto = motto.trim();
+    notifyListeners();
+  }
 
   String _announcement =
       'Sunday 10 AM · All India Live Test #09 is open for registration!';
