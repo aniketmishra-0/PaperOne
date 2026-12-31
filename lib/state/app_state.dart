@@ -249,8 +249,16 @@ class AppState extends ChangeNotifier {
             ..addAll(
               (m['hiddenHomeCards'] as List)
                   .whereType<String>()
-                  .where((id) => defaultHomeCards.contains(id)),
+                  .where((id) => defaultHomeCards.contains(id) && id != 'welcome'),
             );
+        }
+        if (m['customExamDates'] is Map) {
+          _customExamDates.clear();
+          (m['customExamDates'] as Map).forEach((k, v) {
+            if (v is String && v.isNotEmpty) {
+              _customExamDates[k.toString()] = v;
+            }
+          });
         }
         if (m['downloads'] is List) {
           _downloads.addAll(
@@ -513,6 +521,7 @@ class AppState extends ChangeNotifier {
       'lastServerVersion': _lastServerVersion,
       'homeCardOrder': _homeCardOrder,
       'hiddenHomeCards': _hiddenHomeCards.toList(),
+      'customExamDates': _customExamDates,
       'planDate': _planDate,
       'planChecks': _planChecks.map(
         (exam, checks) => MapEntry(exam, checks.toList()),
@@ -1910,7 +1919,33 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  int get examDaysLeft => selectedExam.daysLeft;
+  final Map<String, String> _customExamDates = {};
+
+  DateTime? get customExamDate {
+    final raw = _customExamDates[_selectedExamId];
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
+  void setCustomExamDate(DateTime? date) {
+    triggerHaptic('select');
+    if (date == null) {
+      _customExamDates.remove(_selectedExamId);
+    } else {
+      final clean = DateTime(date.year, date.month, date.day);
+      _customExamDates[_selectedExamId] = clean.toIso8601String();
+    }
+    notifyListeners();
+  }
+
+  int get examDaysLeft {
+    final custom = customExamDate;
+    if (custom == null) return selectedExam.daysLeft;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(custom.year, custom.month, custom.day);
+    final diff = target.difference(today).inDays;
+    return diff < 0 ? 0 : diff;
+  }
 
   bool _isAuthenticated = false;
   bool get isAuthenticated => _isAuthenticated;
@@ -2005,33 +2040,44 @@ class AppState extends ChangeNotifier {
     'tasks',
   ];
   List<String> _homeCardOrder = List.of(defaultHomeCards);
-  List<String> get homeCardOrder => List.unmodifiable(_homeCardOrder);
+  List<String> get homeCardOrder => List.unmodifiable([
+    'welcome',
+    ..._homeCardOrder.where((id) => id != 'welcome'),
+  ]);
   final Set<String> _hiddenHomeCards = {};
   Set<String> get hiddenHomeCards => Set.unmodifiable(_hiddenHomeCards);
 
   List<String> get visibleHomeCards {
-    final vis = _homeCardOrder.where((id) => !_hiddenHomeCards.contains(id)).toList();
-    return vis.isEmpty ? [defaultHomeCards.first] : vis;
+    final extras = _homeCardOrder
+        .where((id) => id != 'welcome' && !_hiddenHomeCards.contains(id))
+        .toList();
+    return ['welcome', ...extras];
   }
 
   void toggleHomeCardVisibility(String cardId) {
-    if (!defaultHomeCards.contains(cardId)) return;
+    // 'welcome' stays permanently pinned as Card #1.
+    if (cardId == 'welcome' || !defaultHomeCards.contains(cardId)) return;
     triggerHaptic('select');
     if (_hiddenHomeCards.contains(cardId)) {
       _hiddenHomeCards.remove(cardId);
-    } else if (visibleHomeCards.length > 1) {
+    } else {
       _hiddenHomeCards.add(cardId);
     }
     notifyListeners();
   }
 
   void moveHomeCard(String cardId, int delta) {
-    final idx = _homeCardOrder.indexOf(cardId);
+    if (cardId == 'welcome') return;
+    final ordered = homeCardOrder;
+    final idx = ordered.indexOf(cardId);
     final next = idx + delta;
-    if (idx == -1 || next < 0 || next >= _homeCardOrder.length) return;
+    // Slot 0 is reserved for the pinned 'welcome' card.
+    if (idx <= 0 || next < 1 || next >= ordered.length) return;
     triggerHaptic('select');
-    final item = _homeCardOrder.removeAt(idx);
-    _homeCardOrder.insert(next, item);
+    final mutable = List.of(ordered);
+    final item = mutable.removeAt(idx);
+    mutable.insert(next, item);
+    _homeCardOrder = mutable;
     notifyListeners();
   }
 

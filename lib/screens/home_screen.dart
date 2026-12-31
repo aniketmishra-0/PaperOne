@@ -250,7 +250,7 @@ class HomeScreen extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Semantics(
                     button: true,
-                    label: hi ? 'परीक्षा बदलें' : 'Change exam',
+                    label: hi ? 'परीक्षा तारीख और लक्ष्य बदलें' : 'Set exam countdown',
                     child: SoftTap(
                       borderRadius: 99,
                       elevation: 0.45,
@@ -258,13 +258,13 @@ class HomeScreen extends StatelessWidget {
                         horizontal: 12,
                         vertical: 8,
                       ),
-                      onTap: () => Scaffold.of(context).openEndDrawer(),
+                      onTap: () => showExamCountdownSheet(context),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Flexible(
                             child: Text(
-                              '${app.selectedExam.shortName} · ${app.examDaysLeft}d ${hi ? "बाकी" : "left"}',
+                              '${app.selectedExam.shortName} · ${app.examDaysLeft} ${hi ? "दिन बाकी" : "left for exam"}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: text.bodySmall?.copyWith(

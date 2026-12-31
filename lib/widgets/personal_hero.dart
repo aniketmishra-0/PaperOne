@@ -9,8 +9,23 @@ import '../state/app_state.dart';
 import '../theme/soft_theme.dart';
 import 'neumorphic.dart';
 
+/// Opens the exam date countdown & quick goal picker (replacing the drawer
+/// hijack when tapping the top `JEE · 34 days left` pill).
+void showExamCountdownSheet(BuildContext context) {
+  final app = AppStateScope.of(context);
+  app.triggerHaptic('select');
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 520),
+    backgroundColor: Colors.transparent,
+    builder: (_) => _ExamCountdownSheet(app: app),
+  );
+}
+
 /// Opens the Home Card Deck customizer so each student can hide/show or reorder
-/// which cards appear in their swipeable top card deck.
+/// the swipeable follow-up cards (keeping Personal Overview pinned first).
 void showHomeDeckEditorSheet(BuildContext context) {
   final app = AppStateScope.of(context);
   app.triggerHaptic('select');
@@ -115,21 +130,22 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 156,
+          height: 170,
           child: PageView.builder(
             controller: _pageCtrl,
+            clipBehavior: Clip.none,
             itemCount: cards.length,
             onPageChanged: (i) {
               HapticFeedback.selectionClick();
               setState(() => _activeIndex = i);
             },
             itemBuilder: (context, index) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
               child: _buildCard(context, app, p, cards[index], hi),
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
@@ -245,7 +261,7 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
 
     return SoftSurface(
       borderRadius: 28,
-      elevation: 0.9,
+      elevation: p.isDark ? 0.45 : 0.72,
       padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -329,7 +345,7 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
 
     return SoftTap(
       borderRadius: 28,
-      elevation: 0.9,
+      elevation: p.isDark ? 0.45 : 0.72,
       padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
       onTap: () {
         if (batch != null) {
@@ -406,7 +422,7 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
 
     return SoftTap(
       borderRadius: 28,
-      elevation: 0.9,
+      elevation: p.isDark ? 0.45 : 0.72,
       padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
       onTap: () {
         if (test == null) {
@@ -483,7 +499,7 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
 
     return SoftSurface(
       borderRadius: 28,
-      elevation: 0.9,
+      elevation: p.isDark ? 0.45 : 0.72,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -580,7 +596,7 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
     final pct = tasks.isEmpty ? 0.0 : done / tasks.length;
     return SoftTap(
       borderRadius: 28,
-      elevation: 0.9,
+      elevation: p.isDark ? 0.45 : 0.72,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       onTap: () => showDailyGoalSheet(context),
       child: Column(
@@ -627,6 +643,217 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
   }
 }
 
+class _ExamCountdownSheet extends StatelessWidget {
+  const _ExamCountdownSheet({required this.app});
+  final AppState app;
+
+  String _fmtDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SoftPalette.of(context);
+    final hi = app.isHindi;
+
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final custom = app.customExamDate;
+        final days = app.examDaysLeft;
+        return Material(
+          color: p.background,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: p.divider,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              hi ? 'परीक्षा काउंटडाउन' : 'Exam countdown',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              custom != null
+                                  ? '${app.selectedExam.name} · ${_fmtDate(custom)}'
+                                  : '${app.selectedExam.name} · ${hi ? "डिफ़ॉल्ट तारीख" : "Default date"}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      SoftRecessed(
+                        borderRadius: 16,
+                        depth: 0.55,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              '$days',
+                              style: TextStyle(
+                                fontSize: 20,
+                                height: 1.0,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              hi ? 'दिन बाकी' : 'LEFT',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    hi ? 'तेज़ी से तारीख चुनें' : 'QUICK SET',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                      color: p.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 9,
+                    runSpacing: 9,
+                    children: [
+                      for (final d in const [15, 30, 60, 90, 180])
+                        SoftChip(
+                          label: hi ? '+$d दिन' : '+$d days',
+                          onTap: () => app.setCustomExamDate(
+                            DateTime.now().add(Duration(days: d)),
+                          ),
+                        ),
+                      if (custom != null)
+                        SoftChip(
+                          label: hi ? 'डिफ़ॉल्ट' : 'Reset',
+                          onTap: () => app.setCustomExamDate(null),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        side: BorderSide(color: p.divider),
+                        foregroundColor: p.textPrimary,
+                      ),
+                      icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                      label: Text(
+                        hi ? 'अपनी परीक्षा तारीख चुनें' : 'Pick exact exam date',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      onPressed: () async {
+                        final now = DateTime.now();
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: custom != null && custom.isAfter(now)
+                              ? custom
+                              : now.add(Duration(days: days > 0 ? days : 30)),
+                          firstDate: now,
+                          lastDate: now.add(const Duration(days: 1500)),
+                        );
+                        if (picked != null) {
+                          app.setCustomExamDate(picked);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    hi ? 'परीक्षा लक्ष्य बदलें' : 'SWITCH EXAM GOAL',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                      color: p.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 9,
+                    runSpacing: 9,
+                    children: [
+                      for (final exam in app.availableExams)
+                        SoftChip(
+                          label: exam.shortName,
+                          isActive: exam.id == app.selectedExamId,
+                          accent: exam.id == app.selectedExamId,
+                          onTap: () {
+                            if (exam.id != app.selectedExamId) {
+                              app.selectExam(exam.id);
+                            }
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accent,
+                        foregroundColor: p.onAccent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(
+                        hi ? 'सेव करें' : 'Done',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _HomeDeckEditorSheet extends StatelessWidget {
   const _HomeDeckEditorSheet({required this.app});
   final AppState app;
@@ -641,7 +868,6 @@ class _HomeDeckEditorSheet extends StatelessWidget {
       builder: (context, _) {
         final order = app.homeCardOrder;
         final hidden = app.hiddenHomeCards;
-        final visibleCount = app.visibleHomeCards.length;
 
         return ConstrainedBox(
           constraints: BoxConstraints(
@@ -700,13 +926,13 @@ class _HomeDeckEditorSheet extends StatelessWidget {
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, i) {
                           final id = order[i];
-                          final isVisible = !hidden.contains(id);
-                          final lockLast = isVisible && visibleCount <= 1;
+                          final isPinned = id == 'welcome';
+                          final isVisible = isPinned || !hidden.contains(id);
 
                           return SoftSurface(
                             borderRadius: 20,
-                            elevation: isVisible ? 0.55 : 0.25,
-                            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                            elevation: isVisible ? 0.5 : 0.2,
+                            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
                             child: Row(
                               children: [
                                 SoftRecessed(
@@ -739,7 +965,11 @@ class _HomeDeckEditorSheet extends StatelessWidget {
                                         ),
                                       ),
                                       Text(
-                                        _cardHint(id, hi),
+                                        isPinned
+                                            ? (hi
+                                                ? 'हमेशा पहला कार्ड रहेगा'
+                                                : 'Always stays pinned first')
+                                            : _cardHint(id, hi),
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           color: p.textMuted,
@@ -748,45 +978,76 @@ class _HomeDeckEditorSheet extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Move up',
-                                  onPressed: i > 0
-                                      ? () => app.moveHomeCard(id, -1)
-                                      : null,
-                                  icon: const Icon(
-                                    Icons.keyboard_arrow_up_rounded,
-                                    size: 20,
+                                if (isPinned)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.recessed,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.push_pin_rounded,
+                                          size: 13,
+                                          color: p.textSecondary,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          hi ? 'पिन्ड' : 'Pinned',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else ...[
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Move up',
+                                    onPressed: i > 1
+                                        ? () => app.moveHomeCard(id, -1)
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.keyboard_arrow_up_rounded,
+                                      size: 20,
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Move down',
-                                  onPressed: i < order.length - 1
-                                      ? () => app.moveHomeCard(id, 1)
-                                      : null,
-                                  icon: const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 20,
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Move down',
+                                    onPressed: i < order.length - 1
+                                        ? () => app.moveHomeCard(id, 1)
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 20,
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: isVisible
-                                      ? (hi ? 'हाइड करें' : 'Hide card')
-                                      : (hi ? 'दिखाएँ' : 'Show card'),
-                                  onPressed: lockLast
-                                      ? null
-                                      : () => app.toggleHomeCardVisibility(id),
-                                  icon: Icon(
-                                    isVisible
-                                        ? Icons.visibility_rounded
-                                        : Icons.visibility_off_outlined,
-                                    size: 20,
-                                    color: isVisible
-                                        ? p.textPrimary
-                                        : p.textMuted,
+                                  IconButton(
+                                    tooltip: isVisible
+                                        ? (hi ? 'हाइड करें' : 'Hide card')
+                                        : (hi ? 'दिखाएँ' : 'Show card'),
+                                    onPressed: () =>
+                                        app.toggleHomeCardVisibility(id),
+                                    icon: Icon(
+                                      isVisible
+                                          ? Icons.visibility_rounded
+                                          : Icons.visibility_off_outlined,
+                                      size: 20,
+                                      color: isVisible
+                                          ? p.textPrimary
+                                          : p.textMuted,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           );
