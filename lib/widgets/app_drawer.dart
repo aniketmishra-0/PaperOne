@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../screens/pass_screen.dart';
 import '../screens/pw_sheets.dart';
+import '../screens/settings_screen.dart';
 import '../screens/tests_screen.dart';
 import '../state/app_state.dart';
 import '../theme/soft_theme.dart';
@@ -161,6 +162,29 @@ class PaperOneDrawer extends StatelessWidget {
                         ],
                       ),
                     ),
+                    Semantics(
+                      button: true,
+                      label: app.isHindi ? 'सेटिंग्स' : 'Settings',
+                      child: SoftTap(
+                        width: 36,
+                        height: 36,
+                        isCircle: true,
+                        elevation: 0.45,
+                        onTap: () => closeAndRun(
+                          (ctx) => Navigator.of(ctx).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AppSettingsScreen(),
+                            ),
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.settings_outlined,
+                          size: 18,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     SoftTap(
                       width: 36,
                       height: 36,
@@ -498,143 +522,48 @@ class PaperOneDrawer extends StatelessWidget {
                     ),
                     const SizedBox(height: 18),
 
-                    // Quick Preferences section
-                    _DrawerLabel(text: s.preferences),
-                    const SizedBox(height: 8),
-                    SoftSurface(
-                      borderRadius: 22,
-                      elevation: 0.65,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      child: Column(
+                    // All app settings moved into the dedicated Settings screen (gear icon at top)
+                    SoftTap(
+                      borderRadius: 20,
+                      elevation: 0.55,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      onTap: () => closeAndRun(
+                        (ctx) => Navigator.of(ctx).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AppSettingsScreen(),
+                          ),
+                        ),
+                      ),
+                      child: Row(
                         children: [
-                          _DrawerActionRow(
-                            icon: Icons.cloud_done_outlined,
-                            label: app.isHindi ? 'क्लाउड सिंक' : 'Cloud Sync',
-                            subtitle: app.serverOnline
-                                ? (app.isHindi ? 'लाइव अपडेट चालू' : 'Live updates active')
-                                : (app.isHindi ? 'ऑफ़लाइन — सेव डेटा उपलब्ध' : 'Offline — saved data ready'),
-                            trailingText: app.serverOnline ? 'Live' : 'Offline',
-                            accentTrailing: app.serverOnline,
-                            onTap: () => closeAndRun((ctx) async {
-                              final ok = await app.syncFromServer();
-                              if (ctx.mounted) {
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      ok
-                                          ? (app.isHindi ? 'सब अपडेटेड है' : 'Everything is up to date')
-                                          : (app.isHindi ? 'इंटरनेट जाँचें' : 'Offline — showing saved data'),
-                                    ),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                              }
-                            }),
-                          ),
-                          _hairline(p),
-                          _DrawerActionRow(
-                            icon: Icons.translate_rounded,
-                            label: s.language,
-                            trailingText: app.isHindi ? 'हिन्दी' : 'English',
-                            onTap: app.toggleLanguage,
-                          ),
-                          _hairline(p),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                            child: Row(
+                          _drawerIcon(p, Icons.settings_outlined),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _drawerIcon(p, Icons.vibration_rounded),
-                                const SizedBox(width: 11),
-                                Expanded(
-                                  child: Text(
-                                    s.haptics,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
-                                    ),
+                                Text(
+                                  app.isHindi ? 'सेटिंग्स' : 'App Settings',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
                                   ),
                                 ),
-                                SizedBox(
-                                  height: 30,
-                                  child: Transform.scale(
-                                    scale: 0.84,
-                                    child: Switch(
-                                      value: app.hapticsEnabled,
-                                      activeThumbColor: p.accent,
-                                      onChanged: (v) => app.toggleHaptics(v),
-                                    ),
-                                  ),
+                                Text(
+                                  app.isHindi
+                                      ? 'थीम, भाषा, होम कार्ड्स, अकाउंट और सुरक्षा'
+                                      : 'Theme, language, Home cards, account & legal',
+                                  style: TextStyle(fontSize: 10.8, color: p.textMuted),
                                 ),
                               ],
                             ),
                           ),
-                          _hairline(p),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                            child: Row(
-                              children: [
-                                _drawerIcon(p, Icons.notifications_active_outlined),
-                                const SizedBox(width: 11),
-                                Expanded(
-                                  child: Text(
-                                    s.reminders,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  height: 30,
-                                  child: Transform.scale(
-                                    scale: 0.84,
-                                    child: Switch(
-                                      value: app.remindersEnabled,
-                                      activeThumbColor: p.accent,
-                                      onChanged: (v) => app.toggleReminders(v),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          _hairline(p),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                            child: Row(
-                              children: [
-                                _drawerIcon(p, Icons.auto_awesome_rounded),
-                                const SizedBox(width: 11),
-                                Expanded(
-                                  child: Text(
-                                    'OneAI shortcut',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  height: 30,
-                                  child: Transform.scale(
-                                    scale: 0.84,
-                                    child: Switch(
-                                      value: app.showFloatingAi,
-                                      activeThumbColor: p.accent,
-                                      onChanged: (v) => app.toggleFloatingAi(v),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          Icon(Icons.chevron_right_rounded, size: 18, color: p.textMuted),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
 
                     // Sign Out lives INSIDE the scroll view (revealed on scroll!)
                     SoftTap(

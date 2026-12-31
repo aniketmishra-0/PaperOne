@@ -183,39 +183,6 @@ class _PersonalHomeDeckState extends State<PersonalHomeDeck> {
                   ),
                 ),
               ),
-              Semantics(
-                button: true,
-                label: hi ? 'कार्ड एडिट या हाइड करें' : 'Edit or hide cards',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => showHomeDeckEditorSheet(context),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.edit_outlined,
-                          size: 13.5,
-                          color: p.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          hi ? 'एडिट' : 'Edit',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         ),
