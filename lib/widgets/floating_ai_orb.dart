@@ -241,58 +241,61 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
   }
 
   Widget _header(SoftPalette p, bool hasChat) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
-      child: Row(
-        children: [
-          if (hasChat) ...[
-            const OneAiMark(size: 36),
+    return SizedBox(
+      height: 58,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
+        child: Row(
+          children: [
+            const OneAiMark(size: 34),
             const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'OneAI',
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 21,
-                    letterSpacing: -.8,
-                    fontWeight: FontWeight.w800,
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'OneAI',
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 20,
+                      letterSpacing: -.7,
+                      fontWeight: FontWeight.w800,
+                      height: 1.1,
+                    ),
                   ),
-                ),
-                Text(
-                  '${widget.app.selectedExam.shortName} ${hi ? "· अध्ययन सहायक" : "· Study assistant"}',
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: p.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                  Text(
+                    '${widget.app.selectedExam.shortName} ${hi ? "· अध्ययन सहायक" : "· Study assistant"}',
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (hasChat)
+            if (hasChat)
+              IconButton(
+                tooltip: hi ? 'चैट हटाएँ' : 'Clear chat',
+                onPressed: _sending ? null : _confirmClear,
+                icon: const Icon(Icons.delete_outline_rounded, size: 21),
+              ),
             IconButton(
-              tooltip: hi ? 'चैट हटाएँ' : 'Clear chat',
-              onPressed: _sending ? null : _confirmClear,
-              icon: const Icon(Icons.delete_outline_rounded, size: 21),
+              tooltip: hi ? 'बंद करें' : 'Close OneAI',
+              onPressed: () => Navigator.pop(context),
+              icon: SoftSurface(
+                isCircle: true,
+                width: 36,
+                height: 36,
+                elevation: .5,
+                child: Icon(Icons.close_rounded, size: 19, color: p.textPrimary),
+              ),
             ),
-          IconButton(
-            tooltip: hi ? 'बंद करें' : 'Close OneAI',
-            onPressed: () => Navigator.pop(context),
-            icon: SoftSurface(
-              isCircle: true,
-              width: 36,
-              height: 36,
-              elevation: .5,
-              child: Icon(Icons.close_rounded, size: 19, color: p.textPrimary),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -538,9 +541,9 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
     );
   }
 
-  Widget _composer(SoftPalette p, bool compact) {
+  Widget _composer(SoftPalette p, bool compact, bool keyboardOpen) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(14, 8, 14, compact ? 4 : 12),
+      padding: EdgeInsets.fromLTRB(14, 8, 14, keyboardOpen ? 8 : (compact ? 6 : 12)),
       child: SoftRecessed(
         depth: .65,
         borderRadius: 28,
@@ -622,23 +625,27 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
   Widget build(BuildContext context) {
     final p = SoftPalette.of(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: LayoutBuilder(
-        builder: (_, box) {
-          final compact = box.maxHeight < 370;
-          return SizedBox(
-            height: keyboard > 0 || compact
-                ? box.maxHeight
-                : box.maxHeight * .92,
-            child: Material(
-              color: p.background,
-              clipBehavior: Clip.antiAlias,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(30),
-              ),
+    final keyboardOpen = keyboard > 0;
+    return LayoutBuilder(
+      builder: (_, box) {
+        // Keep the outer sheet height & top edge completely locked whether the
+        // keyboard is open, closed, or streaming — prevents jumping while typing.
+        final sheetHeight = box.maxHeight * .94;
+        final visibleHeight = (sheetHeight - keyboard).clamp(0.0, sheetHeight);
+        final compact = visibleHeight < 370;
+        return SizedBox(
+          height: sheetHeight,
+          child: Material(
+            color: p.background,
+            clipBehavior: Clip.antiAlias,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(30),
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: keyboard),
               child: SafeArea(
                 top: false,
+                bottom: !keyboardOpen,
                 child: ListenableBuilder(
                   listenable: widget.app.oneAiRevision,
                   builder: (context, _) {
@@ -721,16 +728,16 @@ class _AiTutorSheetState extends State<_AiTutorSheet> {
                               ],
                             ),
                           ),
-                        _composer(p, compact),
+                        _composer(p, compact, keyboardOpen),
                       ],
                     );
                   },
                 ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }
